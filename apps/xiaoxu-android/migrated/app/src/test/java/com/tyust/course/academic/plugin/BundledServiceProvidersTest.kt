@@ -31,10 +31,14 @@ class BundledServiceProvidersTest {
             BundledServiceProviders.resolveNativePageId(pkg, "unlisted-page"))
         for (placement in listOf("schedule", "grades")) {
             val entries = ServiceEntryPreferences.declared(listOf(pkg), school, placement)
-            assertEquals(1, entries.size)
-            assertEquals("消息中心", entries.single().declaration.getString("title"))
+            assertEquals(setOf("消息中心", "任务中心"),
+                entries.map { it.declaration.getString("title") }.toSet())
+            val messageEntry = entries.single { it.declaration.getString("title") == "消息中心" }
+            val taskEntry = entries.single { it.declaration.getString("title") == "任务中心" }
             assertEquals(BundledServiceProviders.CLOUD_MESSAGES_PAGE,
-                entries.single().declaration.getString("pageId"))
+                messageEntry.declaration.getString("pageId"))
+            assertEquals(BundledServiceProviders.TASK_CENTER_PAGE,
+                taskEntry.declaration.getString("pageId"))
         }
     }
 
