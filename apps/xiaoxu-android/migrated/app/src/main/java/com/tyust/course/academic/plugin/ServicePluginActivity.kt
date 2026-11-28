@@ -115,6 +115,12 @@ class ServicePluginActivity : ComponentActivity() {
                 accountScope = openedScope.orEmpty(),
                 onBack = { finish() }
             )
+        } else if (native != null && nativePageId == BundledServiceProviders.CAMPUS_UTILITIES_PAGE) {
+            CampusUtilitiesServiceScreen(
+                title = "校园水电",
+                schoolName = native.manifest.school.getString("name"),
+                onBack = { finish() }
+            )
         } else if (native != null) {
             CloudServiceScreen(
                 title = native.manifest.name,
