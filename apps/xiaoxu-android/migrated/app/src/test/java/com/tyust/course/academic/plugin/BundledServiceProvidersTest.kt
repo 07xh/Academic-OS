@@ -20,13 +20,18 @@ class BundledServiceProvidersTest {
         val school = SchoolConfig("ncwu", "华北水利水电大学", "jwmis.ncwu.edu.cn", "https")
         assertTrue(ServicePluginContract.matches(pkg.manifest, school))
         val home = ServiceEntryPreferences.declared(listOf(pkg), school, "home")
-        assertEquals(setOf("消息中心", "第二课堂", "任务中心"),
+        assertEquals(setOf("消息中心", "第二课堂", "任务中心", "校园水电"),
             home.map { it.declaration.getString("title") }.toSet())
         val taskEntry = home.single { it.declaration.getString("title") == "任务中心" }
+        val utilitiesEntry = home.single { it.declaration.getString("title") == "校园水电" }
         assertEquals(BundledServiceProviders.TASK_CENTER_PAGE,
             taskEntry.declaration.getString("pageId"))
+        assertEquals(BundledServiceProviders.CAMPUS_UTILITIES_PAGE,
+            utilitiesEntry.declaration.getString("pageId"))
         assertEquals(BundledServiceProviders.SECOND_CLASS_PAGE,
             BundledServiceProviders.resolveNativePageId(pkg, BundledServiceProviders.SECOND_CLASS_PAGE))
+        assertEquals(BundledServiceProviders.CAMPUS_UTILITIES_PAGE,
+            BundledServiceProviders.resolveNativePageId(pkg, BundledServiceProviders.CAMPUS_UTILITIES_PAGE))
         assertEquals(BundledServiceProviders.CLOUD_MESSAGES_PAGE,
             BundledServiceProviders.resolveNativePageId(pkg, "unlisted-page"))
         for (placement in listOf("schedule", "grades")) {
