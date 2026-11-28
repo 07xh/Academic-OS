@@ -68,4 +68,30 @@ class LocalScheduleStoreTest {
         assertEquals("custom:local-course-002", ui.id)
         assertEquals("custom:local-course-002", ui.record().id)
     }
+    @Test
+    fun legacyScheduleWithoutStoredIdsLoadsAndUpgradesWithoutDroppingCourses() {
+        val legacy = org.json.JSONArray().put(
+            org.json.JSONObject()
+                .put("name", "高等数学")
+                .put("teacher", "王老师")
+                .put("position", "教学楼 A101")
+                .put("day", 1)
+                .put("startSection", 1)
+                .put("endSection", 2)
+                .put("weeks", org.json.JSONArray((1..16).toList()))
+        )
+        context.getSharedPreferences("xiaoxu-local-schedule-v1", Context.MODE_PRIVATE)
+            .edit().putString("meetings", legacy.toString()).commit()
+
+        val loaded = LocalScheduleStore.load(context).single()
+        assertEquals("高等数学", loaded.title)
+        val generatedId = loaded.id
+
+        LocalScheduleStore.saveEdited(context, listOf(loaded.copy(location = "教学楼 A102")))
+        val restored = LocalScheduleStore.load(context).single()
+        assertEquals(generatedId, restored.id)
+        assertEquals("高等数学", restored.title)
+        assertEquals("教学楼 A102", restored.location)
+    }
+
 }
