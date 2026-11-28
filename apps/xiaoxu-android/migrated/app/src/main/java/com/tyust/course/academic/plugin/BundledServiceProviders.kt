@@ -13,6 +13,7 @@ object BundledServiceProviders {
     const val CLOUD_MESSAGES_PAGE = "messages"
     const val SECOND_CLASS_PAGE = "secondclass"
     const val TASK_CENTER_PAGE = "tasks"
+    const val CAMPUS_UTILITIES_PAGE = "campus_utilities"
 
     fun resolveNativePageId(pkg: PluginPackage, requested: String?): String {
         require(pkg.bundled && pkg.manifest.id == CLOUD_MESSAGES_ID && pkg.manifest.isService)
@@ -70,7 +71,10 @@ object BundledServiceProviders {
                         .put("title", "第二课堂"))
                     .put(JSONObject()
                         .put("id", TASK_CENTER_PAGE)
-                        .put("title", "任务中心")))
+                        .put("title", "任务中心"))
+                    .put(JSONObject()
+                        .put("id", CAMPUS_UTILITIES_PAGE)
+                        .put("title", "校园水电")))
                 .put("entries", JSONArray()
                     .put(JSONObject()
                         .put("id", "messages")
@@ -93,7 +97,14 @@ object BundledServiceProviders {
                         .put("pageId", TASK_CENTER_PAGE)
                         .put("icon", "calendar")
                         .put("order", 19)
-                        .put("placements", JSONArray().put("home").put("schedule").put("grades"))))
+                        .put("placements", JSONArray().put("home").put("schedule").put("grades")))
+                    .put(JSONObject()
+                        .put("id", CAMPUS_UTILITIES_PAGE)
+                        .put("title", "校园水电")
+                        .put("pageId", CAMPUS_UTILITIES_PAGE)
+                        .put("icon", "activity")
+                        .put("order", 22)
+                        .put("placements", JSONArray().put("home"))))
                 .put("actions", JSONArray()))
             put("files", JSONObject().put(
                 "index.js", PluginJson.sha256(source.toByteArray(Charsets.UTF_8))
