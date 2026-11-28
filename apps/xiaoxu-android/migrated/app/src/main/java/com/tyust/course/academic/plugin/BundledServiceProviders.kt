@@ -91,7 +91,7 @@ object BundledServiceProviders {
                         .put("id", TASK_CENTER_PAGE)
                         .put("title", "任务中心")
                         .put("pageId", TASK_CENTER_PAGE)
-                        .put("icon", "check")
+                        .put("icon", "calendar")
                         .put("order", 19)
                         .put("placements", JSONArray().put("home").put("schedule").put("grades"))))
                 .put("actions", JSONArray()))
