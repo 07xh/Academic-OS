@@ -200,6 +200,14 @@ internal fun SecondClassServiceScreen(
         }
     }
     LaunchedEffect(Unit) {
+        // Render the last verified snapshot before starting network work. The
+        // previous ordering waited for the HTTP read before loading Room, making
+        // the page look empty on entry even when a valid local snapshot existed.
+        records = withContext(Dispatchers.IO) {
+            dao.snapshot().filter { it.provider == "second_class" }
+        }
+        revision++
+
         SecondClassAutoRefresh.reconcile(app)
         when (val outcome = SecondClassAutoRefresh.refreshIfDue(app)) {
             is SecondClassReadOutcome.Failed -> message = when (outcome.status) {
@@ -209,7 +217,10 @@ internal fun SecondClassServiceScreen(
             }
             else -> Unit
         }
-        reload()
+        records = withContext(Dispatchers.IO) {
+            dao.snapshot().filter { it.provider == "second_class" }
+        }
+        revision++
     }
 
     fun launchWork(work: suspend () -> Unit) {
