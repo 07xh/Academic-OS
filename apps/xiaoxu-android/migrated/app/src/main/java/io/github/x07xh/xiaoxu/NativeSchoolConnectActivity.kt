@@ -18,6 +18,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -25,6 +26,12 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.lifecycleScope
 import io.github.x07xh.xiaoxu.data.ChaoxingWebNavigation
+import io.github.x07xh.xiaoxu.data.CampusUtilitiesException
+import io.github.x07xh.xiaoxu.data.CampusUtilitiesReadOnlyClient
+import io.github.x07xh.xiaoxu.data.CampusUtilitiesWebViewTransport
+import io.github.x07xh.xiaoxu.data.CampusUtilityKind
+import io.github.x07xh.xiaoxu.data.CampusUtilityRoom
+import io.github.x07xh.xiaoxu.data.CampusUtilitiesPortal
 import io.github.x07xh.xiaoxu.data.ChaoxingWebSession
 import io.github.x07xh.xiaoxu.data.ChaoxingLocalReader
 import io.github.x07xh.xiaoxu.data.ChaoxingReadFailure
@@ -33,6 +40,7 @@ import io.github.x07xh.xiaoxu.data.NativeSchoolRecord
 import io.github.x07xh.xiaoxu.data.nativeChaoxingVisibleStatus
 import io.github.x07xh.xiaoxu.data.SecondClassAutoRefresh
 import java.security.MessageDigest
+import java.time.YearMonth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
@@ -65,7 +73,8 @@ class NativeSchoolConnectActivity : ComponentActivity() {
                 "?service=https%3A%2F%2Ffysso.chaoxing.com%2Fcassso%2Fncwu"
         private val entries = mapOf(
             "chaoxing" to "https://i.chaoxing.com/base",
-            "second_class" to "https://dekt.ncwu.edu.cn/sys/stu/score"
+            "second_class" to "https://dekt.ncwu.edu.cn/sys/stu/score",
+            "campus_utilities" to CampusUtilitiesPortal.HOME
         )
         private val schools = setOf(
             "authserver.ncwu.edu.cn",
@@ -88,8 +97,24 @@ class NativeSchoolConnectActivity : ComponentActivity() {
                     else -> ChaoxingWebNavigation.target(raw) == raw
                 }
                 "second_class" -> host in schools
+                "campus_utilities" -> when (host) {
+                    "mobile-ykt.ncwu.edu.cn" -> uri.port == -1 || uri.port == 443
+                    "authserver.ncwu.edu.cn" ->
+                        (uri.port == -1 || uri.port == 443) &&
+                            uri.path == "/authserver/login" &&
+                            uri.getQueryParameters("service").size == 1 &&
+                            CampusUtilitiesWebViewTransport.isOfficialOrigin(
+                                uri.getQueryParameter("service").orEmpty())
+                    else -> false
+                }
                 else -> false
             }
+        }
+        fun extractionAllowed(provider: String, raw: String?): Boolean {
+            if (!navigationAllowed(provider, raw)) return false
+            val uri = runCatching { Uri.parse(raw ?: "") }.getOrNull() ?: return false
+            return provider == "campus_utilities" &&
+                uri.host?.lowercase() == "mobile-ykt.ncwu.edu.cn"
         }
     }
 
@@ -104,6 +129,11 @@ class NativeSchoolConnectActivity : ComponentActivity() {
     private var savedKind = ""
     private var savedCount = 0
     private var manualReservation = false
+    private var campusKind = CampusUtilityKind.ELECTRIC
+    private var campusRoomInput: EditText? = null
+    private var campusMonthInput: EditText? = null
+    private var campusReadJob: Job? = null
+    private var captureEpoch = 0L
 
     private var chaoxingReadJob: Job? = null
     private var chaoxingWebSession: ChaoxingWebSession? = null
@@ -115,6 +145,12 @@ class NativeSchoolConnectActivity : ComponentActivity() {
 
     private fun tell(message: String) {
         status.text = message
+    }
+
+    private fun abortCampusRead() {
+        captureEpoch += 1
+        campusReadJob?.cancel()
+        campusReadJob = null
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -144,6 +180,8 @@ class NativeSchoolConnectActivity : ComponentActivity() {
             text = "学习通正常登录后点「读取全部」，读取通知、学习计划和课程作业。"
             setPadding(8, 4, 8, 8)
             if (loginOnly) text = "请在华水官方页面登录，返回后在第二课堂同步数据。"
+            if (provider == "campus_utilities") text =
+                "请在学校官方校园生活页面正常登录，再填写本人有权限的房间坐标和月份进行只读查询。"
         }
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fun control(label: String, action: () -> Unit): Button =
@@ -155,14 +193,20 @@ class NativeSchoolConnectActivity : ComponentActivity() {
             }
         control("返回") {
             abortTaskDiscovery()
+            abortCampusRead()
             if (browser.canGoBack()) browser.goBack() else finish()
         }
         control("刷新页面") {
             abortTaskDiscovery()
+            abortCampusRead()
             browser.reload()
         }
-        extract = control("读取全部") { startOwnerTaskDiscovery() }
+        extract = control("读取全部") {
+            if (provider == "campus_utilities") captureCampusUtilities()
+            else startOwnerTaskDiscovery()
+        }
         extract.isEnabled = false
+        if (provider == "campus_utilities") extract.text = "读取本月用量"
         if (loginOnly) extract.visibility = View.GONE
         val ncwuSsoShortcut = if (provider == "chaoxing") Button(this).apply {
             text = "华水统一身份认证（学习通）"
@@ -217,6 +261,7 @@ class NativeSchoolConnectActivity : ComponentActivity() {
                     return !allowed
                 }
                 override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                    abortCampusRead()
                     loaded = false
                     pageFailed = false
                     extract.isEnabled = false
@@ -236,6 +281,16 @@ class NativeSchoolConnectActivity : ComponentActivity() {
                     loaded = !pageFailed && navigationAllowed(provider, url)
                     if (loaded) CookieManager.getInstance().flush()
                     val host = Uri.parse(url ?: "").host
+                    if (provider == "campus_utilities") {
+                        extract.isEnabled = loaded && extractionAllowed(provider, url) &&
+                            campusReadJob?.isActive != true
+                        extract.text = "读取本月用量"
+                        tell(if (pageFailed) "学校官方校园生活页面加载失败，请重试。"
+                            else if (extract.isEnabled)
+                                "学校官方页面已打开。确认本人登录后，填写房间六段坐标和月份，再点「读取本月用量」。"
+                            else "请在学校官方页面完成本人登录；只有官方校园服务域名允许查询。")
+                        return
+                    }
                     if (loginOnly) {
                         extract.isEnabled = false
                         finishAndReturn.isEnabled = loaded && host == "dekt.ncwu.edu.cn"
@@ -257,6 +312,7 @@ class NativeSchoolConnectActivity : ComponentActivity() {
                     view: WebView, request: WebResourceRequest, error: WebResourceError
                 ) {
                     if (request.isForMainFrame) {
+                        abortCampusRead()
                         pageFailed = true
                         if (chaoxingReadJob?.isActive == true) {
                             abortTaskDiscovery()
@@ -272,6 +328,7 @@ class NativeSchoolConnectActivity : ComponentActivity() {
                 ) {
                     handler.cancel()
                     abortTaskDiscovery()
+                    abortCampusRead()
                     pageFailed = true
                     loaded = false
                     extract.isEnabled = false
@@ -290,6 +347,31 @@ class NativeSchoolConnectActivity : ComponentActivity() {
             }
         }
         root.addView(controls)
+        if (provider == "campus_utilities") {
+            val campusInputs = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            campusRoomInput = EditText(this).apply {
+                hint = "本人有权限的房间六段坐标（05-02-01-1-3-0301）"
+                setSingleLine(true)
+                inputType = android.text.InputType.TYPE_CLASS_TEXT
+            }
+            campusMonthInput = EditText(this).apply {
+                hint = "月份 YYYY-MM"
+                setSingleLine(true)
+                inputType = android.text.InputType.TYPE_CLASS_TEXT
+                setText(YearMonth.now().toString())
+            }
+            campusInputs.addView(campusRoomInput)
+            campusInputs.addView(campusMonthInput)
+            campusInputs.addView(Button(this).apply {
+                text = "当前：电费（点此切换水费）"
+                setOnClickListener {
+                    campusKind = if (campusKind == CampusUtilityKind.ELECTRIC)
+                        CampusUtilityKind.WATER else CampusUtilityKind.ELECTRIC
+                    text = "当前：" + campusKind.title + "（点此切换）"
+                }
+            })
+            root.addView(campusInputs)
+        }
         if (provider == "chaoxing") {
             val more = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -312,6 +394,60 @@ class NativeSchoolConnectActivity : ComponentActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         browser.loadUrl(entry)
+    }
+
+    /**
+     * Read monthly usage through the student's own official WebView session.
+     * The access token remains in the school origin; only the sanitized result
+     * is displayed locally. No balance or room ownership is inferred.
+     */
+    private fun captureCampusUtilities() {
+        if (provider != "campus_utilities" || !loaded || pageFailed ||
+            !extractionAllowed(provider, browser.url) || campusReadJob?.isActive == true
+        ) {
+            tell("请先在校园生活官网登录，确认学校页面已加载。")
+            return
+        }
+        val room = CampusUtilityRoom.parse(campusRoomInput?.text?.toString().orEmpty())
+        val month = runCatching {
+            YearMonth.parse(campusMonthInput?.text?.toString().orEmpty())
+        }.getOrNull()
+        if (room == null || month == null) {
+            tell("房间坐标应为六段，月份格式为 YYYY-MM。")
+            return
+        }
+        val queryEpoch = captureEpoch
+        val selectedKind = campusKind
+        extract.isEnabled = false
+        tell("正在以当前学校官方页面的本人会话只读查询" + selectedKind.title + "…")
+        campusReadJob = lifecycleScope.launch {
+            try {
+                val adapter = CampusUtilitiesWebViewTransport(browser) {
+                    queryEpoch == captureEpoch && loaded && !pageFailed &&
+                        extractionAllowed(provider, browser.url)
+                }
+                val result = CampusUtilitiesReadOnlyClient(adapter).readMonth(
+                    utility = selectedKind,
+                    room = room,
+                    month = month
+                )
+                if (queryEpoch == captureEpoch) tell(
+                    result.utility.title + "（" + result.month + "） · 总用量：" +
+                        (result.totalUsed ?: "校方未提供") +
+                        " · 明细记录：" + (result.recordCount?.toString() ?: "校方未提供") +
+                        "\n本次结果仅在当前页面显示；余额及房间所有权不做推断。"
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: CampusUtilitiesException) {
+                if (queryEpoch == captureEpoch) tell(e.message ?: "学校只读查询失败")
+            } catch (_: Exception) {
+                if (queryEpoch == captureEpoch) tell("学校页面查询失败；不保存未验证数据。")
+            } finally {
+                if (queryEpoch == captureEpoch)
+                    extract.isEnabled = loaded && extractionAllowed(provider, browser.url)
+            }
+        }
     }
 
     /** The sole App Chaoxing reader uses the official login's own cookie jar. */
@@ -403,6 +539,7 @@ class NativeSchoolConnectActivity : ComponentActivity() {
 
     override fun onDestroy() {
         abortTaskDiscovery()
+        abortCampusRead()
         if (::browser.isInitialized) {
             (browser.parent as? ViewGroup)?.removeView(browser)
             browser.stopLoading()
