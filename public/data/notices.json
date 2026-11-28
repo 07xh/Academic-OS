@@ -2,7 +2,7 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-11-28T10:31:40.117Z",
+  "lastSuccessAt": "2026-11-28T22:30:30.262Z",
   "sources": [
     {
       "id": "jwc",
@@ -29,28 +29,28 @@
       "id": "jwc-api",
       "name": "教务处公开公告（代理兜底）",
       "status": "ok",
-      "lastSuccessAt": "2026-11-28T10:31:40.117Z",
+      "lastSuccessAt": "2026-11-28T22:30:30.262Z",
       "count": 27
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-11-28T10:31:40.117Z",
+      "lastSuccessAt": "2026-11-28T22:30:30.262Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-11-28T10:31:40.117Z",
+      "lastSuccessAt": "2026-11-28T22:30:30.262Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-11-28T10:31:40.117Z",
+      "lastSuccessAt": "2026-11-28T22:30:30.262Z",
       "count": 10
     }
   ],
@@ -248,6 +248,15 @@
       "id": "ncwu-4b5194194c764ae6",
       "title": "关于举办第十二届国际大学生智能农业装备创新大赛的通知",
       "url": "https://www2.ncwu.edu.cn/gcxlzx/info/1027/2202.htm",
+      "date": null,
+      "sourceId": "gcxlzx",
+      "sourceName": "工程实践与创新中心通知",
+      "category": "校园"
+    },
+    {
+      "id": "ncwu-33c500b6c88fa43b",
+      "title": "工程实践与创新中心党总支关于巡察整改落实情况的报告",
+      "url": "https://www2.ncwu.edu.cn/gcxlzx/info/1027/2211.htm",
       "date": null,
       "sourceId": "gcxlzx",
       "sourceName": "工程实践与创新中心通知",
