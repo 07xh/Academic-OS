@@ -474,7 +474,7 @@ class NativeSchoolConnectActivity : ComponentActivity() {
                 passwordInput.text.clear()
                 dialog.dismiss()
                 if (username.isBlank() || password.isEmpty()) {
-                    password.fill('\\u0000')
+                    password.fill('\u0000')
                     tell("请输入学习通账号和密码。")
                 } else {
                     performChaoxingPasswordLogin(username, password)
@@ -486,7 +486,7 @@ class NativeSchoolConnectActivity : ComponentActivity() {
 
     private fun performChaoxingPasswordLogin(username: String, password: CharArray) {
         if (chaoxingLoginJob?.isActive == true) {
-            password.fill('\\u0000')
+            password.fill('\u0000')
             tell("学习通登录请求正在进行，请稍候。")
             return
         }
@@ -523,7 +523,7 @@ class NativeSchoolConnectActivity : ComponentActivity() {
                 tell("学习通登录或身份核验失败；可改用官方二维码/网页登录。")
                 browser.loadUrl(CHAOXING_LOGIN_URL)
             } finally {
-                password.fill('\\u0000')
+                password.fill('\u0000')
                 if (chaoxingLoginJob === currentCoroutineContext()[Job]) chaoxingLoginJob = null
                 if (!isFinishing && !isDestroyed) {
                     val host = runCatching { Uri.parse(browser.url.orEmpty()).host?.lowercase() }.getOrNull()
