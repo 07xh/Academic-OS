@@ -227,7 +227,7 @@ class NativeSchoolConnectActivity : ComponentActivity() {
         if (loginOnly) extract.visibility = View.GONE
         val ncwuSsoShortcut = if (provider == "chaoxing") Button(this).apply {
             text = "华水统一身份认证（学习通）"
-            setOnClickListener { browser.loadUrl(CHAOXING_SCHOOL_SSO) }
+            setOnClickListener { openChaoxingOfficialPage(CHAOXING_SCHOOL_SSO) }
         } else null
         finishAndReturn = Button(this).apply {
             text = if (loginOnly) "返回校序继续同步" else "返回校序查看已保存数据"
@@ -377,7 +377,7 @@ class NativeSchoolConnectActivity : ComponentActivity() {
             }
             loginControls.addView(Button(this).apply {
                 text = "官方扫码登录"
-                setOnClickListener { browser.loadUrl(CHAOXING_LOGIN_URL) }
+                setOnClickListener { openChaoxingOfficialPage(CHAOXING_LOGIN_URL) }
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             loginControls.addView(Button(this).apply {
                 text = "账号密码登录"
@@ -432,6 +432,13 @@ class NativeSchoolConnectActivity : ComponentActivity() {
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
         browser.loadUrl(entry)
+    }
+
+    private fun openChaoxingOfficialPage(url: String) {
+        val previous = chaoxingLoginJob
+        chaoxingLoginJob = null
+        previous?.cancel()
+        browser.loadUrl(url)
     }
 
     private fun showChaoxingPasswordLoginDialog() {
