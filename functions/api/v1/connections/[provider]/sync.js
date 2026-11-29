@@ -11,6 +11,6 @@ export async function onRequestPost(context){
    secret:context.env?.SCHOOL_SESSION_KEY}));
  }catch(e){
   const code=e instanceof SchoolLoginError?e.code:'sync_failed';
-  return json({error:code},code==='session_expired'?409:code==='sync_failed'?502:503);
+  return json({error:code},['session_expired','grades_blocked_by_evaluation','grades_review_pending','exams_review_pending'].includes(code)?409:code==='sync_failed'?502:503);
  }
 }
