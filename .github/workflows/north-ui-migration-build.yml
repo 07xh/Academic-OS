@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'apps/xiaoxu-android/migrated/**'
+      - '.github/scripts/north-ui-emulator-smoke.sh'
       - '.github/workflows/north-ui-migration-build.yml'
   workflow_dispatch:
 
