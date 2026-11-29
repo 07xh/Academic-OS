@@ -202,8 +202,37 @@ for node in tree.iter('node'):
         labels.append(label)
 expected = ('数据结构', '概率论', '学术英语', '人工智能', '操作系统')
 visible = [name for name in expected if any(name in label for label in labels)]
+
+# The emulator's current date can be Sunday. The original timetable defaults
+# to day view, where the local demo fixture intentionally has no Sunday class.
+# Switch to the original week-view control before treating an empty day as a
+# broken timetable. This exercises the upstream UI rather than changing data.
 if not visible:
-    raise SystemExit('Timetable screen opened but no known local demo course labels were exposed.')
+    week_view = next((node for node in tree.iter('node')
+                      if node.attrib.get('text', '').strip() == '周视图'
+                      or node.attrib.get('content-desc', '').strip() == '周视图'), None)
+    if week_view is not None:
+        bounds = week_view.attrib.get('bounds', '')
+        numbers = bounds.replace('][', ',').strip('[]').split(',')
+        if len(numbers) != 4 or not all(value.isdigit() for value in numbers):
+            raise SystemExit('Original week-view toggle has invalid UI bounds.')
+        x1, y1, x2, y2 = map(int, numbers)
+        subprocess.run([
+            'adb', 'shell', 'input', 'tap',
+            str((x1 + x2) // 2), str((y1 + y2) // 2)
+        ], check=True)
+        time.sleep(3)
+        tree = dump('/tmp/xiaoxu-smoke/schedule-week.xml')
+        labels = []
+        for node in tree.iter('node'):
+            label = (node.attrib.get('text', '') + ' ' +
+                     node.attrib.get('content-desc', '')).strip()
+            if label:
+                labels.append(label)
+        visible = [name for name in expected if any(name in label for label in labels)]
+
+if not visible:
+    raise SystemExit('Timetable week view opened but no known local demo course labels were exposed.')
 
 subprocess.run(['adb', 'shell', 'screencap', '-p', '/sdcard/schedule.png'], check=True)
 subprocess.run(['adb', 'pull', '/sdcard/schedule.png',
