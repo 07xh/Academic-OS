@@ -1,7 +1,6 @@
 package com.tyust.course.ui
 
 import android.graphics.Bitmap
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -13,10 +12,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.platform.LocalDensity
@@ -53,7 +50,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import kotlin.math.hypot
 
 @RunWith(AndroidJUnit4::class)
 class MotionPolishDeviceTest {
@@ -400,101 +396,6 @@ class MotionPolishDeviceTest {
     }
 
     /** An overlay can dim a stripe, but cannot move a dark stripe into a light stripe. */
-    @Test fun primaryButtonRefractsTextureAtRestAndUnderPressure() {
-        val shown = mutableStateOf(false)
-        val dark = mutableStateOf(false)
-        val texture = mutableIntStateOf(0)
-        val oldGlass = AppearanceSettingsManager.glassEffectEnabled
-        AppearanceSettingsManager.updateGlassEffect(true)
-        compose.setContent {
-            CourseSelectorTheme(darkTheme = dark.value) {
-                GlassWindowHost {
-                    val source = rememberLayerBackdrop()
-                    val density = LocalDensity.current
-                    val bitmapWallpaper = remember {
-                        Bitmap.createBitmap(360, 800, Bitmap.Config.ARGB_8888).apply {
-                            for (y in 0 until height) for (x in 0 until width) {
-                                val darkLine = kotlin.math.sin((x + y * 0.35) / 7.0) > 0.35
-                                setPixel(x, y, if (darkLine) 0xFF193A52.toInt() else 0xFFF3EBE0.toInt())
-                            }
-                        }.asImageBitmap()
-                    }
-                    val anchor = rememberGlassLensRegion("primary-probe", texture.intValue) { coordinates ->
-                        drawBackdropSource(source, density, coordinates)
-                    }
-                    CompositionLocalProvider(LocalAppBackdrop provides source, LocalControlBackdrop provides source,
-                        LocalGlassLensAnchor provides anchor) {
-                        Box(Modifier.fillMaxSize().glassLensAnchor(anchor), contentAlignment = Alignment.Center) {
-                            Canvas(Modifier.fillMaxSize().layerBackdrop(source)) {
-                                drawRect(Color(0xFFF3F4F6))
-                                val cell = 8.dp.toPx()
-                                if (texture.intValue == 2) {
-                                    drawImage(bitmapWallpaper, dstSize = IntSize(size.width.toInt(), size.height.toInt()))
-                                } else if (texture.intValue == 1) {
-                                    for (x in 0..(size.width / cell).toInt()) for (y in 0..(size.height / cell).toInt()) {
-                                        if ((x + y) % 2 == 0) drawRect(Color(0xFF263344), Offset(x * cell, y * cell), Size(cell, cell))
-                                    }
-                                } else {
-                                    for (x in -(size.height / cell).toInt()..(size.width / cell).toInt()) {
-                                        drawLine(Color(0xFF263344), Offset(x * cell * 2, 0f),
-                                            Offset(x * cell * 2 + size.height, size.height), cell * 0.7f)
-                                    }
-                                }
-                            }
-                            Box(Modifier.size(128.dp).testTag("optical-fixture"), contentAlignment = Alignment.Center) {
-                                if (shown.value) LiquidTaskButton("开始", "准备就绪", false, false, true, {}, false, 0f, {})
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        try {
-            for (isDark in listOf(false, true)) for (pattern in 0..2) {
-                val kind = listOf("diagonal", "checker", "image")[pattern]
-                compose.runOnIdle { dark.value = isDark; texture.intValue = pattern; shown.value = false }
-                val source = capture("source-$isDark-$kind")
-                compose.runOnIdle { shown.value = true }
-                val resting = capture("rest-$isDark-$kind")
-                val restMoved = movedStripeFraction(source, resting)
-                if (!isDark && pattern == 1) {
-                    Thread.sleep(700)
-                    val idle = capture("idle-$isDark-$kind")
-                    assertTrue("Refraction must remain visible without another pointer event",
-                        movedStripeFraction(source, idle) > 0.025f)
-                }
-                compose.mainClock.autoAdvance = false
-                compose.onNodeWithTag("grab-primary-action").performTouchInput { down(center + Offset(8f, -8f)) }
-                compose.mainClock.advanceTimeBy(180)
-                val pressed = capture("press-$isDark-$kind")
-                compose.onNodeWithTag("grab-primary-action").performTouchInput { up() }
-                compose.mainClock.autoAdvance = true
-                val pressMoved = movedStripeFraction(source, pressed)
-                Log.i("MotionPolish", "refraction dark=$isDark texture=$kind rest=$restMoved press=$pressMoved")
-                assertTrue("Resting texture must be displaced: $restMoved", restMoved > 0.025f)
-                assertTrue("Pressed texture must be displaced: $pressMoved", pressMoved > 0.025f)
-            }
-            compose.runOnIdle { AppearanceSettingsManager.updateGlassEffect(false); texture.intValue = 0 }
-            val solid = captureNode("grab-primary-action", "primary-glass-off-diagonal")
-            compose.runOnIdle { texture.intValue = 1 }
-            val otherTexture = captureNode("grab-primary-action", "primary-glass-off-checker")
-            val center = solid.width / 2f
-            for (y in 0 until solid.height) for (x in 0 until solid.width) {
-                if (hypot(x - center, y - center) < center * 0.85f) {
-                    assertEquals("Glass-off action must use an opaque, stable surface",
-                        solid.getPixel(x, y), otherTexture.getPixel(x, y))
-                }
-            }
-        } finally {
-            compose.mainClock.autoAdvance = true
-            compose.runOnIdle { AppearanceSettingsManager.updateGlassEffect(oldGlass) }
-        }
-    }
-
-    private fun capture(name: String): Bitmap {
-        return captureNode("optical-fixture", name)
-    }
-
     private fun captureNode(tag: String, name: String): Bitmap {
         compose.waitForIdle()
         if (android.os.Build.VERSION.SDK_INT in 31..32) Thread.sleep(100)
@@ -506,25 +407,5 @@ class MotionPolishDeviceTest {
 
     private fun movieFrames(count: Int) {
         repeat(count) { compose.mainClock.advanceTimeByFrame(); compose.waitForIdle(); android.os.SystemClock.sleep(16) }
-    }
-
-    private fun movedStripeFraction(source: Bitmap, result: Bitmap): Float {
-        val center = source.width / 2f
-        val radius = source.width / 4f
-        var samples = 0
-        var moved = 0
-        fun light(pixel: Int) = (android.graphics.Color.red(pixel) + android.graphics.Color.green(pixel) + android.graphics.Color.blue(pixel)) / 3
-        for (x in 0 until source.width) for (y in 0 until source.height) {
-            val r = hypot(x - center, y - center) / radius
-            // Exclude glyph, contour and antialiased silhouette; inspect the optical interior.
-            if (r !in 0.50f..0.87f) continue
-            val a = light(source.getPixel(x, y))
-            val b = light(result.getPixel(x, y))
-            if (a < 90 || a > 190) {
-                samples++
-                if ((a < 90 && b > 165) || (a > 190 && b < 105)) moved++
-            }
-        }
-        return moved.toFloat() / samples.coerceAtLeast(1)
     }
 }

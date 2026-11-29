@@ -25,13 +25,14 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 @SdkSuppress(minSdkVersion = 31, maxSdkVersion = 32)
 class GlassPageEntranceDeviceTest {
-    @Test fun captureGrabEntranceFrames() = captureEntrance("抢课", "精确执行")
-    @Test fun captureScheduleEntranceFrames() = captureEntrance("课表", "本学期")
+    private val gradesSegment = "seg-学期_总体_考试"
+
+    @Test fun captureGradesEntranceFrames() = captureEntrance("成绩", "学期", gradesSegment)
 
     @Test fun selectedLabelsSurviveRepeatedPageChangesAndIdle() {
         val captures = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Bitmap>>()
         com.tyust.course.ui.system.glass.GlassLensCaptureObserver.onCaptured = { tag, frame, bitmap ->
-            if (tag.startsWith("seg-")) captures[tag] = "$frame" to bitmap
+            if (tag == gradesSegment) captures[tag] = "$frame" to bitmap
         }
         try {
             DemoUiDriver().use { ui ->
@@ -45,43 +46,40 @@ class GlassPageEntranceDeviceTest {
                 val rounds = InstrumentationRegistry.getArguments().getString("captureRounds")
                     ?.toIntOrNull()?.coerceIn(1, 20) ?: 5
                 repeat(rounds) { round ->
-                    for ((page, label, tag) in listOf(
-                        Triple("课表", "本学期", "seg-本学期_下学期"),
-                        Triple("抢课", "精确执行", "seg-精确执行_模糊监控")
-                    )) {
-                        ui.navigate(page)
-                        val bounds = Rect(ui.boundsOf(label)).apply {
-                            offset(-origin[0], -origin[1])
-                            inset(width() / 8, height() / 5)
+                    ui.navigate("课表")
+                    ui.navigate("成绩")
+                    ui.click("学期")
+                    val bounds = Rect(ui.boundsOf("学期")).apply {
+                        offset(-origin[0], -origin[1])
+                        inset(width() / 8, height() / 5)
+                    }
+                    for (idleMillis in listOf(0L, 1_500L, 4_000L)) {
+                        SystemClock.sleep(idleMillis)
+                        ui.waitSelected("成绩")
+                        val name = "$prefix-$round-grades-$idleMillis"
+                        ui.screenshot(name)
+                        val bitmap = BitmapFactory.decodeFile(File(directory, "$name.png").absolutePath)
+                        var glyphPixels = 0
+                        for (y in bounds.top until bounds.bottom) for (x in bounds.left until bounds.right) {
+                            val color = bitmap.getPixel(x, y)
+                            if (Color.blue(color) > Color.red(color) + 60 && Color.blue(color) > Color.green(color) + 25) glyphPixels++
                         }
-                        for (idleMillis in listOf(0L, 1_500L, 4_000L)) {
-                            SystemClock.sleep(idleMillis)
-                            ui.waitSelected(page)
-                            val name = "$prefix-$round-${if (page == "课表") "schedule" else "grab"}-$idleMillis"
-                            ui.screenshot(name)
-                            val bitmap = BitmapFactory.decodeFile(File(directory, "$name.png").absolutePath)
-                            var glyphPixels = 0
-                            for (y in bounds.top until bounds.bottom) for (x in bounds.left until bounds.right) {
-                                val color = bitmap.getPixel(x, y)
-                                if (Color.blue(color) > Color.red(color) + 60 && Color.blue(color) > Color.green(color) + 25) glyphPixels++
+                        bitmap.recycle()
+                        var sourceGlyphPixels = 0
+                        captures[gradesSegment]?.let { (info, source) ->
+                            File(directory, "$name-source.png").outputStream().use { source.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                            File(directory, "$name-source.txt").writeText(info)
+                            for (y in 0 until source.height) for (x in 0 until source.width) {
+                                val color = source.getPixel(x, y)
+                                if (Color.alpha(color) > 100 && Color.blue(color) > Color.red(color) + 60 &&
+                                    Color.blue(color) > Color.green(color) + 25) sourceGlyphPixels++
                             }
-                            bitmap.recycle()
-                            var sourceGlyphPixels = 0
-                            captures[tag]?.let { (info, source) ->
-                                File(directory, "$name-source.png").outputStream().use { source.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                                File(directory, "$name-source.txt").writeText(info)
-                                for (y in 0 until source.height) for (x in 0 until source.width) {
-                                    val color = source.getPixel(x, y)
-                                    if (Color.alpha(color) > 100 && Color.blue(color) > Color.red(color) + 60 &&
-                                        Color.blue(color) > Color.green(color) + 25) sourceGlyphPixels++
-                                }
-                            }
-                            metadata.put(JSONObject().put("file", "$name.png").put("glyphPixels", glyphPixels)
-                                .put("sourceGlyphPixels", sourceGlyphPixels))
-                            File(directory, "$prefix-counts.json").writeText(metadata.toString(2))
-                            if (glyphPixels <= 50) failures += "$name: $glyphPixels"
-                            if (sourceGlyphPixels <= 50) failures += "$name optical source: $sourceGlyphPixels"
                         }
+                        metadata.put(JSONObject().put("file", "$name.png").put("glyphPixels", glyphPixels)
+                            .put("sourceGlyphPixels", sourceGlyphPixels))
+                        File(directory, "$prefix-counts.json").writeText(metadata.toString(2))
+                        if (glyphPixels <= 50) failures += "$name: $glyphPixels"
+                        if (sourceGlyphPixels <= 50) failures += "$name optical source: $sourceGlyphPixels"
                     }
                 }
                 assertTrue("Selected labels vanished after repeated tab changes: $failures", failures.isEmpty())
@@ -89,26 +87,28 @@ class GlassPageEntranceDeviceTest {
         } finally { com.tyust.course.ui.system.glass.GlassLensCaptureObserver.onCaptured = null }
     }
 
-    private fun captureEntrance(page: String, selectedLabel: String) {
+    private fun captureEntrance(page: String, selectedLabel: String, segment: String) {
         val sources = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Bitmap>>())
         com.tyust.course.ui.system.glass.GlassLensCaptureObserver.onCaptured = { tag, frame, bitmap ->
-            if (tag == "seg-精确执行_模糊监控" || tag == "seg-本学期_下学期")
+            if (tag == segment)
                 sources += "${SystemClock.uptimeMillis()}: $frame" to bitmap
         }
         try {
         DemoUiDriver().use { ui ->
+            ui.navigate(page)
+            ui.click(selectedLabel)
             ui.navigate("课程")
             val activity = requireNotNull(ui.main)
             val decor = activity.window.decorView
             val origin = IntArray(2)
             ui.onMain { decor.getLocationOnScreen(origin) }
-            val grab = ui.boundsOf(page, bottomMost = true)
+            val tabBounds = ui.boundsOf(page, bottomMost = true)
             val frames = mutableListOf<Pair<Long, Bitmap>>()
             val started = SystemClock.uptimeMillis()
             fun touch(action: Int) {
                 ui.onMain {
                     MotionEvent.obtain(started, SystemClock.uptimeMillis(), action,
-                        (grab.centerX() - origin[0]).toFloat(), (grab.centerY() - origin[1]).toFloat(), 0).also {
+                        (tabBounds.centerX() - origin[0]).toFloat(), (tabBounds.centerY() - origin[1]).toFloat(), 0).also {
                         decor.dispatchTouchEvent(it)
                         it.recycle()
                     }
@@ -132,8 +132,7 @@ class GlassPageEntranceDeviceTest {
                 frames += (SystemClock.uptimeMillis() - released) to bitmap
             }
             ui.waitSelected(page)
-            val prefix = (InstrumentationRegistry.getArguments().getString("capturePrefix") ?: "entrance") +
-                if (page == "课表") "-schedule" else ""
+            val prefix = (InstrumentationRegistry.getArguments().getString("capturePrefix") ?: "entrance") + "-grades"
             val directory = File(activity.getExternalFilesDir(null), "entrance-validation").apply { mkdirs() }
             val metadata = JSONArray()
             val labelBounds = Rect(ui.boundsOf(selectedLabel)).apply {

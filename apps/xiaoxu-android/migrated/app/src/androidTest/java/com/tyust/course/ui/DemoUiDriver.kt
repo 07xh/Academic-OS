@@ -91,8 +91,7 @@ internal class DemoUiDriver : AutoCloseable {
         }
         val display = foreground?.display?.displayId ?: return emptyList()
         val roots = instrumentation.uiAutomation.windowsOnAllDisplays.get(display).orEmpty().mapNotNull { it.root }
-        // Ask the accessibility provider first. Walking every course and log entry can
-        // outlast a short demo run before the stop button is even inspected.
+        // Try the accessibility provider's lookup before walking the full node tree.
         val direct = roots.flatMap { it.findAccessibilityNodeInfosByText(text) }.filter(::matches)
         if (direct.isNotEmpty()) return if (firstOnly) direct.take(1) else direct
         val result = mutableListOf<AccessibilityNodeInfo>()
@@ -160,7 +159,7 @@ internal class DemoUiDriver : AutoCloseable {
     }
     fun navigate(text: String) {
         if (!hasText(text)) {
-            listOf("课程", "课表", "抢课", "成绩", "设置").firstOrNull(::hasText)?.let {
+            listOf("课程", "课表", "成绩", "设置").firstOrNull(::hasText)?.let {
                 click(it, bottomMost = true)
                 SystemClock.sleep(500)
             }

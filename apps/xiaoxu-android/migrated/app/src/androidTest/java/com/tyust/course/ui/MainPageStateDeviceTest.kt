@@ -10,10 +10,10 @@ import org.junit.runner.RunWith
 /** Main-window state uses real display time; deterministic gestures have their own fixtures. */
 @RunWith(AndroidJUnit4::class)
 class MainPageStateDeviceTest {
-    @Test fun captureFiveMainPages() {
+    @Test fun captureDefaultMainPages() {
         DemoUiDriver().use { ui ->
             val prefix = InstrumentationRegistry.getArguments().getString("capturePrefix") ?: "pages"
-            listOf("课程", "课表", "抢课", "成绩", "设置").forEachIndexed { index, page ->
+            listOf("课程", "课表", "成绩", "设置").forEachIndexed { index, page ->
                 ui.navigate(page)
                 ui.screenshot("$prefix-$index")
             }

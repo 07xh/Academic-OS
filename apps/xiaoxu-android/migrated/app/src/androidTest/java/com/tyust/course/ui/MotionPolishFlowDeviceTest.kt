@@ -42,7 +42,7 @@ class MotionPolishFlowDeviceTest {
                     SystemClock.sleep(delay)
                 }
                 DisplayRecording(requireNotNull(ui.main), "motion-01-navigation-segments").use {
-                    listOf("课表", "抢课", "成绩", "设置", "课程").forEach { label ->
+                    listOf("课表", "成绩", "设置", "课程").forEach { label ->
                         ui.navigate(label)
                         tap(ui.boundsOf(label, bottomMost = true), 650)
                     }
@@ -111,25 +111,21 @@ class MotionPolishFlowDeviceTest {
                     }
                     ui.onMain { ui.main!!.requestedOrientation = oldOrientation }
                 }
-                ui.navigate("抢课")
-                DisplayRecording(requireNotNull(ui.main), "motion-03-start-button").use {
-                    ui.screenshot("motion-start-light")
-                    ui.longClick("开始执行")
-                    ui.screenshot("motion-start-fan")
-                    ui.click("切换为模糊监控")
-                    ui.click("精确执行")
+                ui.navigate("课表")
+                DisplayRecording(requireNotNull(ui.main), "motion-03-schedule-appearance").use {
+                    ui.screenshot("motion-schedule-light")
                     ui.onMain { AppearanceSettingsManager.updateThemeMode(AppThemeMode.Dark) }
                     SystemClock.sleep(1000)
-                    ui.screenshot("motion-start-dark")
+                    ui.screenshot("motion-schedule-dark")
                     ui.onMain { AppearanceSettingsManager.updateGlassEffect(false) }
                     SystemClock.sleep(800)
-                    ui.screenshot("motion-start-glass-off")
+                    ui.screenshot("motion-schedule-glass-off")
                     ui.onMain {
                         AppearanceSettingsManager.updateGlassEffect(true)
                         AppearanceSettingsManager.updateThemeMode(AppThemeMode.Light)
                     }
                     SystemClock.sleep(1000)
-                    ui.screenshot("motion-start-restored")
+                    ui.screenshot("motion-schedule-restored")
                 }
             }
         } finally {

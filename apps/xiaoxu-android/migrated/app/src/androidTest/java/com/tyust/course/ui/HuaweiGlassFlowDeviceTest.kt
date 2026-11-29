@@ -44,7 +44,7 @@ class HuaweiGlassFlowDeviceTest {
                 fun capture(step: String) {
                     ui.screenshot("$prefix-$step")
                     captures.forEach { (tag, captured) ->
-                        if (tag == "navbar" || tag.startsWith("seg-") || tag == "grab-controls") {
+                        if (tag == "navbar" || tag.startsWith("seg-")) {
                             File(directory, "$prefix-$step-source-$tag.png").outputStream().use {
                                 captured.first.compress(Bitmap.CompressFormat.PNG, 100, it)
                             }
@@ -53,15 +53,15 @@ class HuaweiGlassFlowDeviceTest {
                     }
                 }
                 repeat(3) { round ->
-                    ui.navigate("抢课")
-                    capture("matching-fresh-$round")
+                    ui.navigate("课表")
+                    capture("schedule-fresh-$round")
                     repeat(2) {
                         ui.shell("input -d $display swipe ${width / 2} ${height * 3 / 4} ${width / 2} ${height / 3} 350")
                     }
                     ui.shell("input -d $display swipe ${width / 2} ${height / 2} ${width / 2} ${height * 3 / 4} 300")
-                    capture("matching-scroll-$round")
+                    capture("schedule-scroll-$round")
                     SystemClock.sleep(800)
-                    capture("matching-settled-$round")
+                    capture("schedule-settled-$round")
                     ui.navigate("课程")
                     ui.navigate("成绩")
                 }
@@ -132,14 +132,7 @@ class HuaweiGlassFlowDeviceTest {
                 restored.recycle()
             }
             expected.recycle()
-            ui.navigate("抢课")
-            ui.screenshot("$prefix-start-rest")
-            ui.longClick("开始执行")
-            ui.waitText("关闭操作菜单")
-            ui.screenshot("$prefix-start-fan")
-            ui.back()
-            ui.waitText("关闭操作菜单", false)
-            ui.screenshot("$prefix-start-restored")
+
         }
     }
 }
