@@ -4,6 +4,7 @@ import {
  parseNcwuExamRounds,parseNcwuExamScheduleStatus,parseNcwuGradeAccessStatus
 } from '../lib/academic-ncwu-academic-candidates.mjs';
 import {makeNcwuQingguoServerAdapter} from '../lib/academic-ncwu-qingguo-server.mjs';
+import {collectVerifiedNcwu} from '../lib/academic-ncwu-verified-sync.mjs';
 
 const student='20260001';
 const password='SYNTHETIC-ONLY-PASSWORD';
@@ -186,6 +187,18 @@ assert.equal(gradeReview.status,'schema_review_required');
 await assert.rejects(()=>nonEmptyReader.readSection({
  kind:'grades',session:nonEmptyProof.session
 }),e=>e.code==='grades_review_pending');
+
+const reviewReader={
+ provider:'ncwu',
+ verifySession:async()=>({authorized:true,scope:'self',school:'ncwu',provider:'ncwu',
+  identityBound:true,principalBoundTo:'owner-candidate',
+  officialOrigin:SCHOOL,session:{studentId:student,semester:'2026-2027-1'}}),
+ readSection:async()=>{const error=new Error('grades_blocked_by_evaluation');
+  error.code='grades_blocked_by_evaluation';throw error;}
+};
+await assert.rejects(()=>collectVerifiedNcwu(reviewReader,'owner-candidate',{kinds:['grades']}),
+ e=>e.code==='grades_blocked_by_evaluation',
+ 'business restrictions must remain distinct from upstream failures');
 
 const wrongPrincipal=school({principalId:'OTHER_STUDENT'});
 const wrongAdapter=makeNcwuQingguoServerAdapter({
