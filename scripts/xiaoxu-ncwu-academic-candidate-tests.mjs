@@ -165,8 +165,8 @@ await assert.rejects(()=>reader.readExamCandidate({session:{
  }}),e=>e.code==='authorization_failed');
 assert.ok(emptySchool.calls.every(call=>call.host==='jwmis.ncwu.edu.cn'));
 assert.ok(emptySchool.calls.some(call=>call.path==='/hsjw/STU_DynamicInitDataAction.do'&&call.method==='POST'));
-assert.equal(emptySchool.calls.filter(call=>call.path==='/hsjw/student/ksap.ksapb_date.jsp').length,2);
-assert.equal(emptySchool.calls.filter(call=>call.path==='/hsjw/student/xscj.stuckcj_data.jsp').length,1);
+assert.equal(emptySchool.calls.filter(call=>call.path==='/hsjw/student/ksap.ksapb_date.jsp').length,4,\n 'readSection re-reads both rounds instead of trusting a cached candidate');
+assert.equal(emptySchool.calls.filter(call=>call.path==='/hsjw/student/xscj.stuckcj_data.jsp').length,2,\n 'readSection rechecks the live grade-access state');
 assert.ok(emptySchool.calls.every(call=>call.path!=='/hsjw/jw/output/excel.action'),
  'the candidate reader never calls the Excel export endpoint');
 
