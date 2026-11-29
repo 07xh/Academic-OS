@@ -51,8 +51,7 @@ adb shell am start -W -n io.github.x07xh.xiaoxu.northui/com.tyust.course.MainAct
 cat "$SMOKE_DIR/activity-start.txt"
 sleep 8
 
-# Dismiss the optional first-run usage notice by its visible label. This keeps
-# the smoke test deterministic without supplying credentials or accepting it.
+# Dismiss only the optional first-run notice's explicit "not now" control.
 adb shell uiautomator dump /sdcard/window-before.xml >/dev/null
 adb pull /sdcard/window-before.xml "$SMOKE_DIR/window-before.xml"
 python3 - <<'PY'
@@ -77,83 +76,118 @@ for node in tree.iter('node'):
 else:
     print('No first-run usage notice was present.')
 PY
-sleep 3
+sleep 2
 
-adb shell uiautomator dump /sdcard/window.xml >/dev/null
-adb pull /sdcard/window.xml "$SMOKE_DIR/window.xml"
-adb shell screencap -p /sdcard/screen.png
-adb pull /sdcard/screen.png "$SMOKE_DIR/screen.png"
-adb shell dumpsys activity activities > "$SMOKE_DIR/activities.txt"
-test -s "$SMOKE_DIR/screen.png"
-
+# Use the app's explicit read-only demo entry point. DemoData.school() uses
+# demo.invalid and in-memory/sample records; no school credentials or write APIs.
 python3 - <<'PY'
-import re
+import subprocess
+import time
 import xml.etree.ElementTree as ET
 
-activity_text = open('/tmp/xiaoxu-smoke/activities.txt', encoding='utf-8').read()
-top_line = next((line.strip() for line in activity_text.splitlines()
+def dump(path):
+    subprocess.run(['adb', 'shell', 'uiautomator', 'dump', '/sdcard/current.xml'],
+                   check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(['adb', 'pull', '/sdcard/current.xml', path],
+                   check=True, stdout=subprocess.DEVNULL)
+    return ET.parse(path)
+
+size = subprocess.check_output(['adb', 'shell', 'wm', 'size'], text=True)
+import re
+match = re.search(r'(\d+)x(\d+)', size)
+if not match:
+    raise SystemExit('Could not determine emulator display dimensions.')
+width, height = map(int, match.groups())
+
+demo_node = None
+for attempt in range(8):
+    tree = dump(f'/tmp/xiaoxu-smoke/login-scroll-{attempt}.xml')
+    for node in tree.iter('node'):
+        if node.attrib.get('text', '').strip() == '体验只读演示模式':
+            demo_node = node
+            break
+    if demo_node is not None:
+        break
+    subprocess.run([
+        'adb', 'shell', 'input', 'swipe',
+        str(width // 2), str(height * 4 // 5),
+        str(width // 2), str(height // 4), '400'
+    ], check=True)
+    time.sleep(0.6)
+
+if demo_node is None:
+    raise SystemExit('Read-only demo entry was not found after scrolling the login screen.')
+
+bounds = demo_node.attrib.get('bounds', '')
+numbers = bounds.replace('][', ',').strip('[]').split(',')
+if len(numbers) != 4 or not all(value.isdigit() for value in numbers):
+    raise SystemExit('Read-only demo entry has invalid UI bounds.')
+x1, y1, x2, y2 = map(int, numbers)
+subprocess.run([
+    'adb', 'shell', 'input', 'tap',
+    str((x1 + x2) // 2), str((y1 + y2) // 2)
+], check=True)
+print('Entered the app-provided local read-only demo mode.')
+time.sleep(6)
+
+activities = subprocess.check_output(
+    ['adb', 'shell', 'dumpsys', 'activity', 'activities'], text=True
+)
+with open('/tmp/xiaoxu-smoke/activities-after-demo.txt', 'w', encoding='utf-8') as f:
+    f.write(activities)
+top_line = next((line.strip() for line in activities.splitlines()
                  if 'topResumedActivity=' in line), '')
-tree = ET.parse('/tmp/xiaoxu-smoke/window.xml')
+if 'com.tyust.course.MainActivity' not in top_line:
+    raise SystemExit('Demo entry did not reach foreground MainActivity: ' + top_line)
+
+tree = dump('/tmp/xiaoxu-smoke/main-before-schedule.xml')
+schedule_node = None
+for node in tree.iter('node'):
+    label = (node.attrib.get('text', '') + ' ' +
+             node.attrib.get('content-desc', '')).strip()
+    if label == '课表' or label.startswith('课表 '):
+        schedule_node = node
+        break
+if schedule_node is None:
+    raise SystemExit('Original bottom navigation timetable tab was not found.')
+
+bounds = schedule_node.attrib.get('bounds', '')
+numbers = bounds.replace('][', ',').strip('[]').split(',')
+if len(numbers) != 4 or not all(value.isdigit() for value in numbers):
+    raise SystemExit('Timetable navigation node has invalid UI bounds.')
+x1, y1, x2, y2 = map(int, numbers)
+subprocess.run([
+    'adb', 'shell', 'input', 'tap',
+    str((x1 + x2) // 2), str((y1 + y2) // 2)
+], check=True)
+time.sleep(5)
+
+tree = dump('/tmp/xiaoxu-smoke/schedule.xml')
 labels = []
-schedule = []
 for node in tree.iter('node'):
     label = (node.attrib.get('text', '') + ' ' +
              node.attrib.get('content-desc', '')).strip()
     if label:
         labels.append(label)
-    if '课表' in label:
-        bounds = node.attrib.get('bounds', '')
-        numbers = bounds.replace('][', ',').strip('[]').split(',')
-        if len(numbers) == 4 and all(value.isdigit() for value in numbers):
-            x1, y1, x2, y2 = map(int, numbers)
-            schedule.append((y1, (x1 + x2) // 2, (y1 + y2) // 2))
+expected = ('数据结构', '概率论', '学术英语', '人工智能', '操作系统')
+visible = [name for name in expected if any(name in label for label in labels)]
+if not visible:
+    raise SystemExit('Timetable screen opened but no known local demo course labels were exposed.')
 
-if 'com.tyust.course.LoginActivity' in top_line:
-    if not any(any(key in label for key in ('学号', '密码', '登录教务系统', 'Cookie 登录'))
-               for label in labels):
-        raise SystemExit('LoginActivity is top-resumed but expected login controls are absent.')
-    with open('/tmp/xiaoxu-smoke/smoke-summary.txt', 'w', encoding='utf-8') as out:
-        out.write('result=login_required\n')
-        out.write('top_activity=LoginActivity\n')
-        out.write('schedule_ui=not_tested_no_credentials\n')
-    print('Fresh emulator correctly reached the login gate. No school credentials were injected; authenticated timetable UI is explicitly not claimed.')
-elif 'com.tyust.course.MainActivity' in top_line:
-    if not schedule:
-        raise SystemExit('MainActivity is top-resumed but the original timetable tab is missing.')
-    _, x, y = max(schedule)
-    import subprocess, time
-    subprocess.run(['adb', 'shell', 'input', 'tap', str(x), str(y)], check=True)
-    time.sleep(5)
-    subprocess.run(['adb', 'shell', 'uiautomator', 'dump', '/sdcard/schedule.xml'],
-                   check=True, stdout=subprocess.DEVNULL)
-    subprocess.run(['adb', 'pull', '/sdcard/schedule.xml',
-                    '/tmp/xiaoxu-smoke/schedule.xml'], check=True)
-    size = subprocess.check_output(['adb', 'shell', 'wm', 'size'], text=True)
-    match = re.search(r'(\d+)x(\d+)', size)
-    if not match:
-        raise SystemExit('Could not determine emulator display dimensions.')
-    width, height = map(int, match.groups())
-    subprocess.run(['adb', 'shell', 'input', 'swipe',
-                    str(width // 2), str(height * 4 // 5),
-                    str(width // 2), str(height * 9 // 20), '350'], check=True)
-    subprocess.run(['adb', 'shell', 'input', 'swipe',
-                    str(width * 4 // 5), str(height * 2 // 3),
-                    str(width // 5), str(height * 2 // 3), '350'], check=True)
-    time.sleep(2)
-    subprocess.run(['adb', 'shell', 'screencap', '-p', '/sdcard/schedule.png'], check=True)
-    subprocess.run(['adb', 'pull', '/sdcard/schedule.png',
-                    '/tmp/xiaoxu-smoke/schedule.png'], check=True)
-    with open('/tmp/xiaoxu-smoke/smoke-summary.txt', 'w', encoding='utf-8') as out:
-        out.write('result=authenticated_main_ui\n')
-        out.write('top_activity=MainActivity\n')
-        out.write('schedule_ui=captured\n')
-    print('Captured the original timetable route and performed in-bounds, non-destructive scroll/swipe smoke gestures.')
-else:
-    raise SystemExit('Unexpected top-resumed activity; see activities.txt: ' + top_line)
+subprocess.run(['adb', 'shell', 'screencap', '-p', '/sdcard/schedule.png'], check=True)
+subprocess.run(['adb', 'pull', '/sdcard/schedule.png',
+                '/tmp/xiaoxu-smoke/schedule.png'], check=True)
+with open('/tmp/xiaoxu-smoke/smoke-summary.txt', 'w', encoding='utf-8') as out:
+    out.write('result=demo_schedule_captured\n')
+    out.write('top_activity=MainActivity\n')
+    out.write('data_source=local_read_only_DemoData\n')
+    out.write('schedule_ui=captured\n')
+    out.write('visible_demo_courses=' + ','.join(visible) + '\n')
+print('Captured original timetable UI using local demo data only: ' + ', '.join(visible))
 PY
 
 adb shell dumpsys gfxinfo io.github.x07xh.xiaoxu.northui framestats \
-  > "$SMOKE_DIR/frame-stats-after-gate.txt"
+  > "$SMOKE_DIR/frame-stats-after-demo-schedule.txt"
 
 adb shell am instrument -w -r \
   -e class 'io.github.x07xh.xiaoxu.data.CampusRunEncryptedStorageTest,io.github.x07xh.xiaoxu.data.CampusUtilitiesEncryptedStorageTest' \
