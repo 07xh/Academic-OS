@@ -4,6 +4,12 @@
 
     <uses-sdk tools:overrideLibrary="org.mozilla.geckoview" />
 
+    <!-- ContextCompat.RECEIVER_NOT_EXPORTED requires an app-owned signature permission on API 26-32. -->
+    <permission
+        android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="${applicationId}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" />
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
