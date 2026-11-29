@@ -308,7 +308,7 @@ class NativeSchoolConnectActivity : ComponentActivity() {
                             else "请在学校官方页面完成本人登录；只有官方校园服务域名允许查询。")
                         return
                     }
-                    if (provider == "chaoxing" &&
+                    if (provider == "chaoxing" && host != null &&
                         host in setOf("passport2.chaoxing.com", "authserver.ncwu.edu.cn", "fysso.chaoxing.com")) {
                         extract.isEnabled = false
                         tell(if (pageFailed) "学习通官方登录页面加载失败，请重试。"
@@ -472,6 +472,10 @@ class NativeSchoolConnectActivity : ComponentActivity() {
             .setNegativeButton("取消", null)
             .setPositiveButton("登录", null)
             .create()
+        dialog.setOnDismissListener {
+            usernameInput.text.clear()
+            passwordInput.text.clear()
+        }
         dialog.setOnShowListener {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val username = usernameInput.text.toString().trim()
@@ -534,7 +538,7 @@ class NativeSchoolConnectActivity : ComponentActivity() {
                 if (chaoxingLoginJob === currentCoroutineContext()[Job]) chaoxingLoginJob = null
                 if (!isFinishing && !isDestroyed) {
                     val host = runCatching { Uri.parse(browser.url.orEmpty()).host?.lowercase() }.getOrNull()
-                    extract.isEnabled = loaded && !pageFailed &&
+                    extract.isEnabled = loaded && !pageFailed && host != null &&
                         host !in setOf("passport2.chaoxing.com", "authserver.ncwu.edu.cn", "fysso.chaoxing.com")
                 }
             }
