@@ -46,13 +46,11 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -102,7 +100,6 @@ import androidx.fragment.app.FragmentActivity
 import com.tyust.course.activation.ActivationManager
 import com.tyust.course.activation.ActivationScreen
 import com.tyust.course.manager.AppearanceSettingsManager
-import com.tyust.course.manager.SmartSelector
 import com.tyust.course.manager.UserManager
 import com.tyust.course.ui.screen.OnboardingScreen
 import com.tyust.course.ui.screen.SchoolAdaptationCompletionReminder
@@ -139,9 +136,6 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.shadow.Shadow
 import androidx.compose.ui.platform.LocalContext
-import com.tyust.course.ui.system.SystemDialog
-import com.tyust.course.ui.system.SystemPrimaryButton
-import com.tyust.course.ui.system.SystemSecondaryButton
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import com.tyust.course.manager.StartupPage
@@ -174,7 +168,6 @@ class MainActivity : FragmentActivity() {
             userManager.startDemoSession(com.tyust.course.demo.DemoData.school())
         }
 
-        SmartSelector.getInstance().init(this)
         com.tyust.course.network.CourseApiClient.getInstance().init(this)
 
         if (!userManager.isLoggedIn && !(userManager.hasSavedCookie() && userManager.sessionState.state.value.expired)) {
@@ -217,7 +210,6 @@ class MainActivity : FragmentActivity() {
                         MainScreen(fragmentActivity = this@MainActivity)
                     }
                 }
-                com.tyust.course.ui.screen.UsageNotice()
             }
         }
     }
@@ -239,13 +231,12 @@ sealed class BottomNavItem(
     val icon: ImageVector get() = symbol.outline
     object Courses : BottomNavItem(StartupPage.Courses, AppSymbolSpec.Courses)
     object Schedule : BottomNavItem(StartupPage.Schedule, AppSymbolSpec.Schedule)
-    object Grab : BottomNavItem(StartupPage.Grab, AppSymbolSpec.Grab)
     object Grades : BottomNavItem(StartupPage.Grades, AppSymbolSpec.Grades)
     object Settings : BottomNavItem(StartupPage.Settings, AppSymbolSpec.Settings)
     class Extension(route: String, label: String) : BottomNavItem(null, AppSymbolSpec.Courses, route, label)
 
     companion object {
-        val entries: List<BottomNavItem> get() = listOf(Courses, Schedule, Grab, Grades, Settings)
+        val entries: List<BottomNavItem> get() = listOf(Courses, Schedule, Grades, Settings)
     }
 }
 
@@ -254,7 +245,6 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
     val context = LocalContext.current
     val appWallpaper = com.tyust.course.ui.theme.rememberAppWallpaperStyle()
     val isDemoMode = remember { UserManager.getInstance().isDemoMode }
-    val prefs = remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
     val pageRevision by PluginPages.revision.collectAsState()
     val registeredPages = remember(pageRevision) { PluginPages.registry.pages() }
     val routes = registeredPages.map { it.id }
@@ -262,10 +252,6 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
         BottomNavItem.entries.firstOrNull { it.route == route } ?: PluginPages.registry.page(route)?.let { BottomNavItem.Extension(it.id, it.title) }
     } }
     
-    val hasStarred = prefs.getBoolean("has_starred", false)
-    val dismissCount = prefs.getInt("star_dismiss_count", 0)
-    val shouldShowStarDialog = !isDemoMode && !hasStarred && dismissCount < 3
-    var showStarDialog by rememberSaveable { mutableStateOf(false) }
     var startupOverlaysReady by remember { mutableStateOf(false) }
     val announcementFeed by AnnouncementManager.state.collectAsState()
     var announcementClock by remember { androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis()) }
@@ -276,13 +262,6 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
     val sessionStore = UserManager.getInstance().sessionState
     val session by sessionStore.state.collectAsState()
     val currentAccountStorageKey = session.token.accountStorageKey
-    val surveyModel: com.tyust.course.survey.SurveyViewModel = viewModel()
-    val surveyRepository = surveyModel.forAccount(currentAccountStorageKey, UserManager.getInstance().currentSchool?.baseUrl)
-    val surveyFeed by surveyRepository.state.collectAsState()
-    val surveyVisit by com.tyust.course.survey.SurveyVisitTracker.visit.collectAsState()
-    val surveyUsagePreferences by com.tyust.course.usage.UsageStatsManager.preferences.collectAsState()
-    var showSurveyCenter by rememberSaveable(currentAccountStorageKey) { mutableStateOf(false) }
-    var initialSurveyId by rememberSaveable(currentAccountStorageKey) { mutableStateOf<String?>(null) }
     val accessibility = rememberGlassAccessibilityMode()
     val pageDataViewModel: PageDataViewModel = viewModel()
     val pageData = remember(currentAccountStorageKey) { pageDataViewModel.forAccount(currentAccountStorageKey) }
@@ -344,7 +323,6 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
         } else if (action.kind == "screen") when (action.target) {
             "schedule" -> openPage("app.schedule")
             "grades" -> openPage("app.grades")
-            "selection" -> openPage("app.grab")
             "settings" -> openPage("app.settings")
             "services" -> openPage("app.services")
             "plugins" -> context.startActivity(Intent(context, com.tyust.course.academic.plugin.PluginCenterActivity::class.java))
@@ -385,9 +363,6 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
         }
         fragmentActivity.lifecycle.addObserver(observer)
         onDispose { fragmentActivity.lifecycle.removeObserver(observer) }
-    }
-    LaunchedEffect(surveyRepository, foreground, surveyVisit) {
-        if (foreground) surveyRepository.refresh()
     }
     LaunchedEffect(foreground) {
         if (foreground) while (true) {
@@ -448,11 +423,10 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
         }
     }
 
-    LaunchedEffect(shouldShowStarDialog) {
+    LaunchedEffect(Unit) {
         withFrameNanos { }
         delay(1_600)
         startupOverlaysReady = true
-        if (shouldShowStarDialog) showStarDialog = true
     }
 
     LaunchedEffect(session.token, session.expired) {
@@ -471,7 +445,7 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
 
     val updateInfo = updateState.updateInfo()
     SchoolAdaptationCompletionReminder(
-        enabled = !isDemoMode && !session.expired && startupOverlaysReady && !showStarDialog && !updateState.showDialog(),
+        enabled = !isDemoMode && !session.expired && startupOverlaysReady && !updateState.showDialog(),
         accountScopeKey = currentAccountStorageKey
     )
     GlassOverlayHost(modifier = Modifier.fillMaxSize()) {
@@ -649,7 +623,7 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
                                 }
                             ) { page ->
                               val route = routes.getOrElse(page) { PluginPages.registry.fallback() }
-                              val academicPage = route in setOf("app.courses", "app.grab", "app.grades", "app.schedule")
+                              val academicPage = route in setOf("app.courses", "app.grades", "app.schedule")
                               savedPages.SaveableStateProvider(route) {
                                  com.tyust.course.ui.system.InitialPageLoad(
                                     // Local settings/service pages need no provider preparation.
@@ -675,11 +649,8 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
                                 when (route) {
                                     "app.courses" -> com.tyust.course.ui.route.CourseListRoute(isActive = selectedPage == route)
                                     "app.schedule" -> com.tyust.course.ui.route.ScheduleRoute(isActive = selectedPage == route)
-                                    "app.grab" -> com.tyust.course.ui.route.GrabProRoute()
                                     "app.grades" -> com.tyust.course.ui.route.GradesRoute(isActive = selectedPage == route)
                                     "app.settings" -> com.tyust.course.ui.route.SettingsRoute(
-                                        onSurveyCenter = { initialSurveyId = null; showSurveyCenter = true },
-                                        surveyUnreadCount = surveyFeed.unreadCount(System.currentTimeMillis()),
                                         onAnnouncementCenter = { initialAnnouncementId = null; showAnnouncementCenter = true },
                                         announcementUnreadCount = announcementUnread
                                     )
@@ -725,28 +696,12 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
             GlassToastHost(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = navBarContentInset + if (selectedPage == "app.grab")
-                        com.tyust.course.ui.system.TaskControlsReservedHeight + 12.dp else 12.dp)
+                    .padding(bottom = navBarContentInset + 12.dp)
             )
 
             DialogHost(
                 state = dialogHostState,
                 modifier = Modifier.fillMaxSize()
-            )
-            if (showSurveyCenter) {
-                key(currentAccountStorageKey) {
-                    com.tyust.course.ui.system.GlassSubpage(onDismiss = { showSurveyCenter = false; initialSurveyId = null }) { close ->
-                        com.tyust.course.ui.route.SurveyCenterRoute(surveyRepository, onBack = close, initialSurveyId = initialSurveyId)
-                    }
-                }
-            }
-            com.tyust.course.ui.screen.SurveyReminder(
-                repository = surveyRepository,
-                canPresent = startupOverlaysReady && !session.expired && !showStarDialog && !updateState.showDialog() &&
-                    !dialogHostState.hasBlockingSurfaceExcept("survey-reminder") && !showSurveyCenter && !showAnnouncementCenter && selectedPage != "app.grab" &&
-                    (surveyUsagePreferences.noticeSeen || isDemoMode),
-                foreground = foreground,
-                onOpen = { id -> initialSurveyId = id; showSurveyCenter = true }
             )
             if (showAnnouncementCenter) {
                 com.tyust.course.ui.system.GlassSubpage(onDismiss = { showAnnouncementCenter = false; initialAnnouncementId = null }) { close ->
@@ -754,9 +709,8 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
                 }
             }
             com.tyust.course.announcement.AnnouncementReminder(
-                canPresent = startupOverlaysReady && !session.expired && !showStarDialog && !updateState.showDialog() &&
-                    !dialogHostState.hasBlockingSurfaceExcept("app-announcement") && !showSurveyCenter && !showAnnouncementCenter && selectedPage != "app.grab" &&
-                    (surveyUsagePreferences.noticeSeen || isDemoMode),
+                canPresent = startupOverlaysReady && !session.expired && !updateState.showDialog() &&
+                    !dialogHostState.hasBlockingSurfaceExcept("app-announcement") && !showAnnouncementCenter,
                 foreground = foreground,
                 onOpen = { id -> initialAnnouncementId = id; showAnnouncementCenter = true },
                 onAction = onAnnouncementAction
@@ -791,67 +745,6 @@ fun MainScreen(fragmentActivity: FragmentActivity) {
                 )
             }
 
-            if (!session.expired && showStarDialog && !updateState.showDialog()) {
-                val dialogTitle = when (dismissCount) {
-                    0 -> "在 GitHub 上支持这个项目"
-                    1 -> "一个 Star，就是最好的反馈"
-                    else -> "最后一次邀请"
-                }
-
-                val dialogText = when (dismissCount) {
-                    0 -> "感谢使用教务助手。\n\n如果它帮到了你，欢迎去 GitHub 仓库点一个 Star，支持项目继续维护。"
-                    1 -> "我们仍在持续优化体验。\n\n如果这个应用对你有用，花几秒钟给仓库点个 Star，就是对作者最好的支持。"
-                    else -> "这是最后一次提示。\n\n如果你愿意，欢迎去 GitHub 留下一个 Star；无论如何，都感谢你的使用。"
-                }
-
-                // 走 DialogHost portal（同窗口渲染），玻璃采样与按钮显示才正确
-                SystemDialog(
-                    onDismissRequest = {}, // 点击外部或按返回键不响应，防止误触
-                    title = {
-                        Text(
-                            text = dialogTitle,
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    },
-                    dismissButton = {
-                        SystemSecondaryButton(
-                            text = "暂不",
-                            onClick = {
-                                showStarDialog = false
-                                prefs.edit().putInt("star_dismiss_count", dismissCount + 1).apply()
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    },
-                    confirmButton = {
-                        SystemPrimaryButton(
-                            text = "去点 Star",
-                            onClick = {
-                                showStarDialog = false
-                                prefs.edit().putBoolean("has_starred", true).apply()
-                                try {
-                                    val intent = android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("https://github.com/znjhahaha/zhengfang-apk.git")).apply {
-                                        flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
-                                    }
-                                    context.startActivity(intent)
-                                } catch (e: Exception) {
-                                    android.widget.Toast.makeText(context, "无法打开浏览器", android.widget.Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                ) {
-                    Text(
-                        text = dialogText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        lineHeight = 20.sp
-                    )
-                }
-            }
         }
     }
 }

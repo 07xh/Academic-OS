@@ -2,9 +2,6 @@ package com.tyust.course.academic
 
 import com.tyust.course.model.SchoolConfig
 import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
@@ -113,107 +110,5 @@ class IssueRegressionTest {
                 assertFalse(e.message.orEmpty().contains("无法识别的列表"))
             }
         }
-    }
-
-    private open class FixtureAdapter : AcademicProtocolAdapter {
-        var sections = listOf(CourseSection("CLASS", "COURSE", "班一", "教师甲", "周一", raw = mapOf("jxb_id" to "CLASS"), selectionId = "new-token"))
-        val writes = mutableListOf<String>()
-        override suspend fun login(credentials: Credentials) = LoginResult(AcademicStatus.SUCCESS)
-        override suspend fun validateSession() = LoginResult(AcademicStatus.SUCCESS)
-        override suspend fun loadCourseContext() = CourseContext(0, listOf(CourseScope("round", "选课")))
-        override suspend fun listCourses(context: CourseContext, query: CourseQuery) = listOf(CourseOffer("COURSE", "课程", scopeId = "round", raw = mapOf("academic_system" to "zf")))
-        override suspend fun listSections(course: CourseOffer) = sections
-        override suspend fun select(target: SelectionTarget): SelectionResult { writes += target.section.selectionId; return SelectionResult(AcademicStatus.SUCCESS) }
-        override suspend fun selected(context: CourseContext) = emptyList<SelectedCourse>()
-        override suspend fun drop(target: SelectionTarget) = OperationResult(AcademicStatus.SUCCESS)
-    }
-    private val saved = AcademicGrabItem("account", "fixture", "课程", "教师甲", "星期一", "COURSE", "old-token", "round", useExactMatch = true, sectionName = "班一")
-
-    @Test fun oldTokenRebindsOnlyToOneMatchingClassWhileStableTargetsNeverRebind() = runBlocking {
-        val adapter = FixtureAdapter()
-        assertTrue(ProtocolGrabRunner(adapter).runOnce(saved, true) is GrabRunEvent.Success)
-        assertEquals(listOf("new-token"), adapter.writes)
-        adapter.writes.clear()
-        assertTrue(ProtocolGrabRunner(adapter).runOnce(saved.copy(sectionIdentityKnown = true), true) is GrabRunEvent.Paused)
-        assertTrue(adapter.writes.isEmpty())
-        adapter.sections = adapter.sections + adapter.sections[0].copy(stableId = "OTHER", selectionId = "other-token")
-        val result = ProtocolGrabRunner(adapter).runOnce(saved, true)
-        assertTrue(result is GrabRunEvent.Paused && result.message.contains("多个"))
-        assertTrue(adapter.writes.isEmpty())
-    }
-
-    @Test fun duplicatesDoNotMakeTheSameClassAmbiguous() = runBlocking {
-        val adapter = FixtureAdapter().apply { sections = sections + sections }
-        assertTrue(ProtocolGrabRunner(adapter).runOnce(saved.copy(stableSectionId = "CLASS", sectionIdentityKnown = true), true) is GrabRunEvent.Success)
-        assertEquals(1, adapter.writes.size)
-    }
-
-    @Test fun refreshedTokensDoNotChangeTheSavedClassAndSameNamesDoNotChooseAnotherCourse() = runBlocking {
-        val adapter = FixtureAdapter()
-        val item = saved.copy(stableSectionId = "CLASS", sectionIdentityKnown = true)
-        ProtocolGrabRunner(adapter).runOnce(item, true)
-        adapter.sections = adapter.sections.map { it.copy(selectionId = "refreshed-token") }
-        ProtocolGrabRunner(adapter).runOnce(item, true)
-        assertEquals(listOf("new-token", "refreshed-token"), adapter.writes)
-        val ambiguous = object : FixtureAdapter() {
-            override suspend fun listCourses(context: CourseContext, query: CourseQuery) =
-                super.listCourses(context, query) + CourseOffer("OTHER", "课程", scopeId = "round")
-        }
-        val result = ProtocolGrabRunner(ambiguous).runOnce(item.copy(stableCourseId = ""), true)
-        assertTrue(result is GrabRunEvent.Paused && result.message.contains("同名"))
-        assertTrue(ambiguous.writes.isEmpty())
-    }
-
-    @Test fun targetOnSecondPageIsFoundWithoutChangingTheCourseOrRound() = runBlocking {
-        val starts = mutableListOf<Int>()
-        val adapter = object : FixtureAdapter() {
-            override suspend fun listCourses(context: CourseContext, query: CourseQuery): List<CourseOffer> {
-                starts += query.start
-                return if (query.start == 0) (1..50).map { CourseOffer("OTHER-$it", "课程", scopeId = "round") }
-                    else super.listCourses(context, query)
-            }
-        }
-        assertTrue(ProtocolGrabRunner(adapter).runOnce(saved.copy(stableSectionId = "CLASS"), true) is GrabRunEvent.Success)
-        assertEquals(listOf(0, 50), starts)
-    }
-
-    @Test fun fiveCoursesAllGetATurnWithOneOrTwoWorkersAndKeepIndividualLimits() = runTest {
-        for (workers in 1..2) {
-            val gate = Semaphore(workers)
-            val calls = mutableListOf<Int>()
-            var active = 0; var maximum = 0
-            coroutineScope {
-                (1..5).map { id -> launch {
-                    val adapter = object : FixtureAdapter() {
-                        override suspend fun select(target: SelectionTarget): SelectionResult {
-                            calls += id; active++; maximum = maxOf(maximum, active)
-                            delay(100); active--
-                            return SelectionResult(AcademicStatus.NO_CAPACITY)
-                        }
-                    }
-                    ProtocolGrabRunner(adapter).runUntilDone(saved.copy(stableSectionId = "CLASS"),
-                        GrabRunPolicy(500, 3), withAttempt = { attempt -> gate.withPermit { attempt() } }) { }
-                } }.joinAll()
-            }
-            assertEquals(setOf(1,2,3,4,5), calls.take(5).toSet())
-            assertEquals((1..5).associateWith { 3 }, calls.groupingBy { it }.eachCount())
-            assertTrue(maximum <= workers)
-        }
-    }
-
-    @Test fun blockingFailureStopsWaitingCoursesBeforeTheyMakeRequests() = runTest {
-        val gate = Semaphore(1); var halted = false; var writes = 0
-        coroutineScope {
-            (1..5).map { launch {
-                val adapter = object : FixtureAdapter() {
-                    override suspend fun select(target: SelectionTarget): SelectionResult { writes++; return SelectionResult(AcademicStatus.CAPTCHA_REQUIRED) }
-                }
-                ProtocolGrabRunner(adapter, canContinue = { !halted }).runUntilDone(saved.copy(stableSectionId = "CLASS"),
-                    GrabRunPolicy(500, 3), withAttempt = { attempt -> gate.withPermit { attempt() } }) {
-                    if (it is GrabRunEvent.Paused) halted = true
-                }
-            } }.joinAll()
-        }
-        assertEquals(1, writes)
     }
 }

@@ -19,7 +19,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.tyust.course.demo.DemoData
 import com.tyust.course.manager.CourseCacheManager
-import com.tyust.course.manager.SmartSelector
 import com.tyust.course.manager.UserManager
 import com.tyust.course.model.Course
 import com.tyust.course.model.SchoolConfig
@@ -1208,7 +1207,7 @@ fun CourseListRoute(isActive: Boolean = true) {
                 course.isSelected = true
                 courses = courses.toList()
                 allCourses = allCourses.toList()
-                GlassToaster.show("演示抢课成功：${course.name}")
+                GlassToaster.show("演示选课成功：${course.name}")
                 return
             }
             val userManager = UserManager.getInstance()
@@ -1247,7 +1246,7 @@ fun CourseListRoute(isActive: Boolean = true) {
                 selectedCourses.forEach { it.isSelected = true }
                 courses = courses.toList()
                 allCourses = allCourses.toList()
-                GlassToaster.show("演示批量抢课完成：成功 ${selectedCourses.size} 门")
+                GlassToaster.show("演示批量选课完成：成功 ${selectedCourses.size} 门")
                 return
             }
             val userManager = UserManager.getInstance()
@@ -1255,7 +1254,7 @@ fun CourseListRoute(isActive: Boolean = true) {
             val requestAccountKey = userManager.currentAccountStorageKey
             val paramsSnapshot = courseParams?.toMap()
             isBatchSelecting = true
-            GlassToaster.show("开始批量抢课，共 ${selectedCourses.size} 门课程")
+            GlassToaster.show("开始批量选课，共 ${selectedCourses.size} 门课程")
             
             scope.launch(Dispatchers.IO) {
                 if (!isCurrentAccount(requestAccountKey)) return@launch
@@ -1267,7 +1266,7 @@ fun CourseListRoute(isActive: Boolean = true) {
                     if (!isCurrentAccount(requestAccountKey)) return@launch
                     withContext(Dispatchers.Main) {
                         if (!isCurrentAccount(requestAccountKey)) return@withContext
-                        GlassToaster.show("正在抢课 (${index + 1}/${selectedCourses.size}): ${course.name}")
+                        GlassToaster.show("正在选课 (${index + 1}/${selectedCourses.size}): ${course.name}")
                     }
                     
                     val result = logic.performSelectionSync(course)
@@ -1280,7 +1279,7 @@ fun CourseListRoute(isActive: Boolean = true) {
                 withContext(Dispatchers.Main) {
                     if (!isCurrentAccount(requestAccountKey)) return@withContext
                     isBatchSelecting = false
-                    GlassToaster.show("批量抢课完成！成功：$successCount 门，失败：$failCount 门")
+                    GlassToaster.show("批量选课完成！成功：$successCount 门，失败：$failCount 门")
                 }
             }
         }
@@ -1538,9 +1537,6 @@ fun CourseListRoute(isActive: Boolean = true) {
                                 scope.launch { performSelection(course) }
                             }
                         },
-                        onAutoGrab = { course ->
-                            scope.launch { performSelection(course) }
-                        },
                         onFetchDetails = { classes, onComplete ->
                            fetchDetailsForClasses(classes, onComplete)
                         },
@@ -1549,58 +1545,6 @@ fun CourseListRoute(isActive: Boolean = true) {
                         isPreloading = isPreloading,
                         preloadProgress = preloadProgress,
                         preloadedGroupIds = preloadedGroupIds,
-                        onAddToQueue = { course ->
-                            if (isDemoMode) {
-                                val added = DemoData.addToGrabQueue(course)
-                                GlassToaster.show(if (added) "已加入演示抢课队列：${course.name}" else "已经在演示队列中：${course.name}")
-                            } else {
-                                val success = SmartSelector.getInstance().addToQueue(course)
-                                if (success) {
-                                // 🔧 重置该课程在 UI 中的状态，防止显示之前的抢课结果
-                                try {
-                                    val prefs = context.getSharedPreferences("grab_pro_prefs", Context.MODE_PRIVATE)
-                                    val statusKey = "queue_item_statuses_${UserManager.getInstance().currentAccountStorageKey}"
-                                    val savedStatuses = prefs.getString(statusKey, "") ?: ""
-                                    val courseKey = "${course.name ?: ""}_${course.teacher ?: ""}_${course.time ?: ""}"
-                                    
-                                    val statusMap = mutableMapOf<String, String>()
-                                    if (savedStatuses.isNotEmpty()) {
-                                        savedStatuses.split(";").forEach { pair ->
-                                            val parts = pair.split("=")
-                                            if (parts.size == 2) statusMap[parts[0]] = parts[1]
-                                        }
-                                    }
-                                    statusMap[courseKey] = "WAITING"
-                                    
-                                    val newSaved = statusMap.entries.joinToString(";") { "${it.key}=${it.value}" }
-                                    prefs.edit().putString(statusKey, newSaved).apply()
-                                } catch (e: Exception) {
-                                    Log.e("CourseListRoute", "Error resetting queue status: ${e.message}")
-                                }
-                                
-                                GlassToaster.show("已加入抢课队列：${course.name}")
-                            } else {
-                                GlassToaster.show("已经在队列中：${course.name}")
-                            }
-                            }
-                        },
-                        onSetTargetCourse = { course ->
-                            if (isDemoMode) {
-                                GlassToaster.show("演示目标课程：${course.name}")
-                            } else {
-                                SmartSelector.getInstance().setTargetCourse(course)
-                                GlassToaster.show("已设为目标课程：${course.name}")
-                            }
-                        },
-                        // 🔧 模糊匹配目标设置
-                        onSetFuzzyMatchTarget = { courseId, courseName, xkkzId, kklxdm ->
-                            if (isDemoMode) {
-                                GlassToaster.show("演示捡漏目标：$courseName")
-                            } else {
-                                SmartSelector.getInstance().setFuzzyMatchTarget(courseId, courseName, xkkzId, kklxdm)
-                                GlassToaster.show("已设为监控目标：$courseName")
-                            }
-                        },
                         isMultiSelectMode = isMultiSelectMode,
                         selectedClassIds = selectedClassIds,
                         onToggleSelection = { classId, isSelected ->
@@ -1643,7 +1587,7 @@ fun CourseListRoute(isActive: Boolean = true) {
                     },
                     confirmButton = {
                         SystemPrimaryButton(
-                            text = "立即抢课",
+                            text = "立即选课",
                             onClick = {
                                 selectedCourseForDetails = null
                                 scope.launch { performSelection(course) }
@@ -1651,21 +1595,6 @@ fun CourseListRoute(isActive: Boolean = true) {
                             modifier = Modifier.fillMaxWidth()
                         )
                     },
-                    dismissButton = {
-                        SystemSecondaryButton(
-                            text = "加入队列",
-                            onClick = {
-                                selectedCourseForDetails = null
-                                val added = if (isDemoMode) {
-                                    DemoData.addToGrabQueue(course)
-                                } else {
-                                    SmartSelector.getInstance().addToQueue(course)
-                                }
-                                GlassToaster.show(if (added) "已加入抢课队列：${course.name}" else "已经在队列中：${course.name}")
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("教师：${course.teacher}", style = MaterialTheme.typography.bodyLarge)
@@ -1676,7 +1605,7 @@ fun CourseListRoute(isActive: Boolean = true) {
                 }
             }
 
-            // 底部 accessory 玻璃胶囊：多选批量抢课（替代 FAB）
+            // 底部 accessory 玻璃胶囊：多选批量选课（替代 FAB）
             androidx.compose.animation.AnimatedVisibility(
                 visible = isMultiSelectMode && selectedClassIds.isNotEmpty() && !showSelectedCourses,
                 modifier = Modifier
@@ -1705,7 +1634,7 @@ fun CourseListRoute(isActive: Boolean = true) {
                         modifier = Modifier.size(20.dp)
                     )
                     Text(
-                        text = "批量抢课 (${selectedClassIds.size})",
+                        text = "批量选课 (${selectedClassIds.size})",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                     )

@@ -56,7 +56,6 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.roundToInt
 
-val TaskControlsReservedHeight = TaskButtonDiameter + 12.dp
 private val TaskOrbitDiameter = 48.dp
 
 data class TaskQuickAction(

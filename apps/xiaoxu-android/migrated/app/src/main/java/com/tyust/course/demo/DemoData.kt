@@ -14,26 +14,12 @@ import com.tyust.course.utils.CourseParser
  * 宣传片和首次体验共用的本地演示内容。
  *
  * 每个读取函数都返回新对象，因为 [Course] 是可变模型；页面中的选课等演示操作
- * 不应修改下一次进入演示模式时的基线数据。抢课队列只记录当前演示会话的班级 ID。
+ * 不应修改下一次进入演示模式时的基线数据。
  */
 object DemoData {
     const val SCHOOL_ID = "demo"
     const val ACCOUNT_KEY = "demo::preview"
     val currentTerm = com.tyust.course.academic.AcademicTerm("2025-2026-2")
-
-    private val defaultGrabClassIds = linkedSetOf("CS204-01", "AI310-01", "DES116-01", "PSY108-01", "PE087-01")
-    private var sessionGrabClassIds = defaultGrabClassIds.toMutableSet()
-
-    @Synchronized
-    fun resetSession() {
-        sessionGrabClassIds = defaultGrabClassIds.toMutableSet()
-    }
-
-    @Synchronized
-    fun addToGrabQueue(course: Course): Boolean {
-        val classId = course.classId.takeIf(String::isNotBlank) ?: return false
-        return sessionGrabClassIds.add(classId)
-    }
 
     fun school(): SchoolConfig = SchoolConfig(
         SCHOOL_ID,
@@ -60,11 +46,6 @@ object DemoData {
         course("OS301", "OS301-01", "操作系统", "叶星河", "周二 5-6节", "信息楼 404", "3.5", 55, 52, "01", selected = true),
         course("NET302", "NET302-02", "计算机网络", "陆明川", "周四 3-4节", "信息楼 406", "3.0", 55, 54, "01", selected = true)
     )
-
-    @Synchronized
-    fun grabQueue(): List<Course> = availableCourses()
-        .filter { it.classId in sessionGrabClassIds }
-        .map(Course::copy)
 
     fun scheduleCourses(): List<ScheduleCourseUi> = listOf(
         schedule("数据结构", "陈思远", "博学楼 A203", 1, 1, 2, Color(0xFF5C6BC0)),

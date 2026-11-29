@@ -30,8 +30,7 @@ class CoursePagingUiTest {
         compose.setContent { androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f,fontScale)) {
             MaterialTheme { GlassOverlayHost { Box(Modifier.width(360.dp)) {
-            CourseListScreen(courses=rows,isLoading=false,onRefresh={},onSearch={},onCourseSelect={},onAutoGrab={},
-                browserState=state,onLoadMore=onMore,onExpandAll=onExpand,isDetailsReady=true)
+            CourseListScreen(courses=rows,isLoading=false,onRefresh={},onSearch={},onCourseSelect={},browserState=state,onLoadMore=onMore,onExpandAll=onExpand,isDetailsReady=true)
         } } } } }
     }
     @Test fun largeFontEmptyListRetainsReachablePagingButton() {

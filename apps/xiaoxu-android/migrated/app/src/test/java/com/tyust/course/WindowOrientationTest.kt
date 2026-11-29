@@ -52,10 +52,10 @@ class WindowOrientationTest {
     }
 
     @Test
-    fun manifestLeavesOrientationToRuntimeForAllFiveActivities() {
+    fun manifestLeavesOrientationToRuntimeForCoreActivities() {
         val app = RuntimeEnvironment.getApplication()
         for (name in listOf("MainActivity", "LoginActivity", "CookieWebViewActivity",
-                "AcademicWebViewActivity", "SurveyWebViewActivity")) {
+                "AcademicWebViewActivity")) {
             val info = app.packageManager.getActivityInfo(ComponentName(app.packageName, "com.tyust.course.$name"), 0)
             assertEquals(name, ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED, info.screenOrientation)
         }

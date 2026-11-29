@@ -18,7 +18,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.tyust.course.model.Course
 import com.tyust.course.ui.screen.AcademicSupportDialog
 import com.tyust.course.ui.screen.CourseListScreen
-import com.tyust.course.ui.screen.GrabProScreen
 import com.tyust.course.ui.system.GlassWindowHost
 import com.tyust.course.ui.theme.CourseSelectorTheme
 import org.junit.Assert.*
@@ -55,27 +54,6 @@ class AcademicParityDeviceTest {
         compose.onNodeWithText("四类教务支持与限制").assertDoesNotExist()
     }
 
-    @Test fun immediateManualQueueAndSmartTargetBothReachTheirStartActions() {
-        val fuzzy = mutableStateOf(false)
-        var starts = 0
-        var monitors = 0
-        val manual = Course().apply { name = "高等数学"; teacher = ""; time = ""; classId = "" }
-        compose.setContent { CourseSelectorTheme { GlassWindowHost {
-            GrabProScreen(isRunning = false, successCount = 0, failCount = 0, retryCount = 0,
-                targetCourseName = if (fuzzy.value) "高等数学" else null, targetCourseTeacher = "", logText = "",
-                interval = "1500", onIntervalChange = {}, maxRetry = "100", onMaxRetryChange = {},
-                onStart = { starts++ }, onStop = {}, onClearLog = {}, queue = listOf(manual),
-                supportsParallel = false, supportsImmediateManual = true, systemNotice = "旧强智按账号串行提交",
-                isFuzzyMatchMode = fuzzy.value, fuzzyMatchTarget = if (fuzzy.value) "高等数学" else null,
-                onStartFuzzyMatch = { monitors++ })
-        } } }
-        compose.onNodeWithText("开始执行").performScrollTo().assertIsEnabled().performClick()
-        compose.runOnIdle { assertEquals(1, starts); fuzzy.value = true }
-        compose.onNodeWithText("开始监控").performScrollTo().assertIsEnabled().performClick()
-        compose.runOnIdle { assertEquals(1, monitors) }
-        capture("smart-target")
-    }
-
     @Test fun supportControlsFitANarrowAndShortViewport() {
         val open = mutableStateOf(true)
         compose.setContent {
@@ -106,7 +84,7 @@ class AcademicParityDeviceTest {
         val selected = mutableStateOf(emptySet<String>())
         compose.setContent { CourseSelectorTheme { GlassWindowHost {
             CourseListScreen(courses = courses, isLoading = false, onRefresh = {}, onSearch = {},
-                onCourseSelect = {}, onAutoGrab = {}, isDetailsReady = true, isMultiSelectMode = true,
+                onCourseSelect = {}, isDetailsReady = true, isMultiSelectMode = true,
                 selectedClassIds = selected.value, onToggleSelection = { id, checked ->
                     selected.value = if (checked) selected.value - id else selected.value + id
                 })

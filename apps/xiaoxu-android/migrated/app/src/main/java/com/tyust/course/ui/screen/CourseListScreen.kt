@@ -43,10 +43,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Flag
-import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Place
@@ -119,7 +116,6 @@ fun CourseListScreen(
     onRefresh: () -> Unit,
     onSearch: (String) -> Unit,
     onCourseSelect: (Course) -> Unit,
-    onAutoGrab: (Course) -> Unit,
     onBatchSelect: (List<Course>) -> Unit = {},
     isBatchSelecting: Boolean = false,
     onFetchDetails: (List<Course>, (Boolean) -> Unit) -> Unit = { _, callback -> callback(true) },
@@ -127,9 +123,6 @@ fun CourseListScreen(
     preloadProgress: Float = 0f,
     preloadedGroupIds: Set<String> = emptySet(),
     isDetailsReady: Boolean = false,
-    onAddToQueue: (Course) -> Unit = {},
-    onSetTargetCourse: (Course) -> Unit = {},
-    onSetFuzzyMatchTarget: ((String, String, String?, String?) -> Unit)? = null,
     isMultiSelectMode: Boolean = false,
     selectedClassIds: Set<String> = emptySet(),
     onToggleSelection: (String, Boolean) -> Unit = { _, _ -> },
@@ -147,7 +140,6 @@ fun CourseListScreen(
     isFilterOptionsLoading: Boolean = false,
     filterOptionsMessage: String = "筛选条件加载失败，请下拉刷新重试",
     filterCategories: List<CourseParser.FilterCategory> = emptyList(),
-    showTargetAction: Boolean = true,
     browserState: CourseBrowserState? = null,
     onVisibleGroups: (Set<String>) -> Unit = {},
     onToggleGroup: (String) -> Unit = {},
@@ -338,11 +330,6 @@ fun CourseListScreen(
                                     onToggleSelection = onToggleSelection,
                                     onEnterMultiSelect = onEnterMultiSelect,
                                     onCourseSelect = onCourseSelect,
-                                    onAutoGrab = onAutoGrab,
-                                    onAddToQueue = onAddToQueue,
-                                    onSetTargetCourse = onSetTargetCourse,
-                                    showTargetAction = showTargetAction,
-                                    onSetFuzzyMatchTarget = onSetFuzzyMatchTarget
                                 )
                             }
                             if (browserState != null) item(key = "course-pagination-footer") {
@@ -513,11 +500,6 @@ fun CourseGroupItem(
     onToggleSelection: (String, Boolean) -> Unit,
     onEnterMultiSelect: (String) -> Unit,
     onCourseSelect: (Course) -> Unit,
-    onAutoGrab: (Course) -> Unit,
-    onAddToQueue: (Course) -> Unit = {},
-    onSetTargetCourse: (Course) -> Unit = {},
-    onSetFuzzyMatchTarget: ((String, String, String?, String?) -> Unit)? = null,
-    showTargetAction: Boolean = true,
     modifier: Modifier = Modifier,
     detail: CourseDetails? = null
 ) {
@@ -603,18 +585,6 @@ fun CourseGroupItem(
                     Row(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (onSetFuzzyMatchTarget != null && !hasSelected) {
-                            com.tyust.course.ui.system.SystemIconButton(
-                                icon = Icons.Default.MyLocation,
-                                contentDescription = "设为监控目标",
-                                onClick = {
-                                    val xkkzId = firstCourse?.completeParams?.get("academic_scope_id") ?: firstCourse?._xkkz_id
-                                    val kklxdm = firstCourse?.kklxdm
-                                    onSetFuzzyMatchTarget(courseId, courseName, xkkzId, kklxdm)
-                                }
-                            )
-                        }
-
                         IconButton(onClick = onExpandClick, enabled = isDetailsReady && (!isLoading || detail != null)) {
                             com.tyust.course.ui.system.AnimatedLineIcon(
                                 com.tyust.course.ui.system.AnimatedIconSpec.Expand, Modifier.size(20.dp),
@@ -661,10 +631,6 @@ fun CourseGroupItem(
                             onToggleSelection = { onToggleSelection(course.catalogSelectionKey(), it) },
                             onLongClick = { onEnterMultiSelect(course.catalogSelectionKey()) },
                             onClick = { onCourseSelect(course) },
-                            onAutoGrab = { onAutoGrab(course) },
-                            onAddToQueue = { onAddToQueue(course) },
-                            onSetTargetCourse = { onSetTargetCourse(course) },
-                            showTargetAction = showTargetAction
                         )
                         if (index < classes.size - 1) {
                             HorizontalDivider(modifier = Modifier.padding(horizontal = 14.dp), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
@@ -685,10 +651,6 @@ fun TeachingClassRow(
     onToggleSelection: (Boolean) -> Unit,
     onLongClick: () -> Unit,
     onClick: () -> Unit,
-    onAutoGrab: () -> Unit,
-    onAddToQueue: () -> Unit = {},
-    onSetTargetCourse: () -> Unit = {},
-    showTargetAction: Boolean = true
 ) {
     val teacher = course.teacher.ifBlank { "未提供教师" }
     val displayName = course.jxbmc.ifBlank { teacher }
@@ -756,18 +718,6 @@ fun TeachingClassRow(
             }
             if (course.isSelected) {
                 SystemStatusBadge("已选", SystemTone.Success)
-            } else if (!isMultiSelectMode) {
-                if (showTargetAction) com.tyust.course.ui.system.SystemIconButton(
-                    onClick = onSetTargetCourse,
-                    icon = Icons.Default.Flag,
-                    contentDescription = "设为目标课程"
-                )
-                com.tyust.course.ui.system.SystemIconButton(
-                    onClick = onAddToQueue,
-                    icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                    contentDescription = "加入抢课队列",
-                    tint = NeuPrimary
-                )
             }
         }
         CourseDetailLine(Icons.Default.Schedule, course.time.ifBlank { "时间未安排" })

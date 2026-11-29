@@ -404,7 +404,7 @@ class ScheduleMotionDeviceTest {
         compose.setContent {
             CourseSelectorTheme {
                 Box(Modifier.size(320.dp, 560.dp)) {
-                    CourseListScreen(emptyList(), false, {}, {}, {}, {}, activeFilter = CourseFilter(
+                    CourseListScreen(emptyList(), false, {}, {}, {}, activeFilter = CourseFilter(
                         kkbmIdList = listOf("计算机科学与技术学院", "外国语学院", "机械工程学院", "材料科学学院")))
                 }
             }

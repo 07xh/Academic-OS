@@ -9,7 +9,7 @@ if($taskActual -ne [string]$Api){throw 'Unexpected Android API level'}
 if($LASTEXITCODE -ne 0){throw 'Preview APK installation failed'}
 & $taskAdb -s $Serial install -r (Join-Path $taskRoot 'app/build/outputs/apk/androidTest/uiPreview/app-uiPreview-androidTest.apk')
 if($LASTEXITCODE -ne 0){throw 'Test APK installation failed'}
-$taskClasses='com.tyust.course.academic.plugin.PluginSchoolBindingDeviceTest,com.tyust.course.ui.SurveyReminderDeviceTest,com.tyust.course.ui.ScheduleAdaptationDeviceTest#headerUsesParentWidthAndWeekdaysStayAlignedWithEveryCourseColumn,com.tyust.course.ui.ScheduleAdaptationDeviceTest#collapsedActionsRemainReachableAndControlsRestoreAfterReversingDrag'
+$taskClasses='com.tyust.course.academic.plugin.PluginSchoolBindingDeviceTest,com.tyust.course.ui.ScheduleAdaptationDeviceTest#headerUsesParentWidthAndWeekdaysStayAlignedWithEveryCourseColumn,com.tyust.course.ui.ScheduleAdaptationDeviceTest#collapsedActionsRemainReachableAndControlsRestoreAfterReversingDrag'
 $taskExpected=9
 $taskLabel='school bindings, survey reminders and schedule header'
 $taskPrefix='final-regression'

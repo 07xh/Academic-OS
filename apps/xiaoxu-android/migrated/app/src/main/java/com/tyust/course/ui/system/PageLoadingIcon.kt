@@ -58,13 +58,6 @@ val LocalLoadingActive = compositionLocalOf { true }
                 drawLine(tint, Offset(7 * u, (11 + i * 5) * u), Offset(12 * u, (12 + i * 5) * u), 1.8f * u, StrokeCap.Round)
                 drawLine(tint, Offset(20 * u, (12 + i * 5) * u), Offset(25 * u, (11 + i * 5) * u), 1.8f * u, StrokeCap.Round)
             }
-        } else if (route.contains("grab")) {
-            val bolt = Path().apply {
-                moveTo(19 * u, 3 * u); lineTo(6 * u, 18 * u); lineTo(14 * u, 18 * u)
-                lineTo(12 * u, 29 * u); lineTo(26 * u, 13 * u); lineTo(18 * u, 13 * u); close()
-            }
-            drawPath(bolt, color.copy(alpha = if (running) 0.15f + wave(0) * 0.35f else 0.25f))
-            drawPath(bolt, color, style = Stroke(2 * u, cap = StrokeCap.Round))
         } else {
             drawRoundRect(color, Offset(4 * u, 6 * u), Size(24 * u, 23 * u), CornerRadius(5 * u), style = Stroke(2 * u))
             if (route.contains("schedule")) {

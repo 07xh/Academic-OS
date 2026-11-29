@@ -287,7 +287,6 @@ class LoginActivity : ComponentActivity() {
                         !isAutoValidating
                 )
                 if (showBindingManager) com.tyust.course.ui.system.BindingManagementDialog { showBindingManager = false }
-                com.tyust.course.ui.screen.UsageNotice()
             }
         }
     }
@@ -367,7 +366,6 @@ class LoginActivity : ComponentActivity() {
     }
 
     private fun handleDemoMode() {
-        DemoData.resetSession()
         UserManager.getInstance().startDemoSession(DemoData.school())
         Toast.makeText(this, "已进入本地演示模式，不会连接教务系统", Toast.LENGTH_SHORT).show()
         startActivity(Intent(this, MainActivity::class.java))

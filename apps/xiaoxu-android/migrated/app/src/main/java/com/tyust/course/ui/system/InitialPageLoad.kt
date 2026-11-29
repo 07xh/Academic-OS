@@ -97,7 +97,7 @@ fun InitialPageLoad(key: String, title: String, active: Boolean, transitionFinis
 /** Stable placeholders preserve layout while the destination's own icon indicates progress. */
 @Composable
 private fun PageSkeleton(route: String, title: String, error: Boolean, onRetry: () -> Unit) {
-    val heading = when (route) { "app.grades" -> "成绩与考试"; "app.grab" -> "抢课工作台"; else -> title }
+    val heading = when (route) { "app.grades" -> "成绩与考试"; else -> title }
     val tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.07f)
     @Composable fun Block(modifier: Modifier) {
         Box(modifier.background(tint, RoundedCornerShape(20.dp)).clearAndSetSemantics { })
@@ -136,9 +136,9 @@ private fun PageSkeleton(route: String, title: String, error: Boolean, onRetry: 
                         repeat(7) { Block(Modifier.weight(1f).fillMaxHeight()) }
                     }
                 }
-                "app.courses", "app.grab" -> {
+                "app.courses" -> {
                     Block(Modifier.fillMaxWidth().height(52.dp))
-                    repeat(3) { Block(Modifier.fillMaxWidth().height(if (route == "app.grab") 112.dp else 96.dp)) }
+                    repeat(3) { Block(Modifier.fillMaxWidth().height(96.dp)) }
                 }
                 else -> repeat(3) { Block(Modifier.fillMaxWidth().height(72.dp)) }
             }

@@ -24,7 +24,7 @@ class SettingsExitTest {
         var exits=0
         compose.setContent { MaterialTheme { GlassOverlayHost {
             SettingsScreen(studentName="模拟",studentId="synthetic",schoolName="模拟学校",
-                onSchoolSelect={},onCookieConfig={},onClearCache={},onCheckUpdate={},onAbout={},onCredits={},
+                onSchoolSelect={},onCookieConfig={},onClearCache={},onCheckUpdate={},onCredits={},
                 isDemoMode=preview,onLogout={ exits++ })
         } } }
         compose.onNodeWithText(if(preview)"退出预览" else "退出登录").performScrollTo().performClick()

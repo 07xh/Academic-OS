@@ -30,7 +30,6 @@ import com.tyust.course.manager.WallpaperMode
 import com.tyust.course.model.SchoolConfig
 import com.tyust.course.ui.screen.AddSchoolDialog
 import com.tyust.course.ui.screen.EditSchoolConfigDialog
-import com.tyust.course.ui.screen.UsageNoticeDialog
 import com.tyust.course.ui.screen.MeasuredGradesHeader
 import com.tyust.course.ui.screen.WeekHeaderCompact
 import com.tyust.course.ui.system.*
@@ -267,25 +266,6 @@ class FeedbackFixesDeviceTest {
             assertEquals(AcademicSystem.LEGACY_ZF.id, saved?.academicSystem)
             assertEquals("/custom/list", saved?.courseListPath)
         }
-    }
-
-    @Test fun privacyExplanationIsReadableAtLargeFontAndDefaultsOn() {
-        var choice: Boolean? = null
-        compose.setContent {
-            val density = LocalDensity.current.density
-            CompositionLocalProvider(LocalDensity provides Density(density, 1.6f)) {
-                CourseSelectorTheme {
-                    Box(Modifier.requiredWidth(320.dp).height(560.dp).testTag("feedback-frame")) {
-                        GlassWindowHost { UsageNoticeDialog { choice = it } }
-                    }
-                }
-            }
-        }
-        compose.onNodeWithText("匿名使用统计").assertIsDisplayed()
-        compose.onNodeWithText("参与匿名统计").performScrollTo().assertIsDisplayed()
-        capture("usage-notice-320-large")
-        compose.onNodeWithTag("usage-notice-confirm").assertIsDisplayed().performClick()
-        compose.runOnIdle { assertEquals(true, choice) }
     }
 
     @Test fun circularQuarterMenuRecordsLongPressDragAndWaitsForRetraction() {

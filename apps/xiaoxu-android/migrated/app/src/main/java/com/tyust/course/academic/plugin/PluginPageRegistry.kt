@@ -45,7 +45,7 @@ class PluginPageRegistry(initial: JSONObject = JSONObject(), private val persist
         state.put("startup", selected).put("startupPreferenceVersion", 1); save()
     }
     @Synchronized fun startup(): String = preferredStartup().takeIf { it in catalog } ?: SCHEDULE
-    @Synchronized fun preferredStartup(): String = state.optString("startup").ifBlank { SCHEDULE }
+    @Synchronized fun preferredStartup(): String = state.optString("startup").takeUnless { it.isBlank() || it == "app.grab" } ?: SCHEDULE
     @Synchronized fun fallback(): String = defaults.firstOrNull { it != SETTINGS && it in pinned() } ?: SETTINGS
     @Synchronized fun register(pluginId: String, templateId: String, instanceId: String, title: String? = null, params: JSONObject = JSONObject()): PluginPage {
         val manifest = manifests[pluginId]?.takeIf { pluginId in enabled } ?: invalid("插件已停用")
@@ -102,8 +102,9 @@ class PluginPageRegistry(initial: JSONObject = JSONObject(), private val persist
         const val SETTINGS = "app.settings"
         const val SERVICES = "app.services"
         const val SCHEDULE = "app.schedule"
-        val defaults = listOf("app.courses", SCHEDULE, "app.grab", "app.grades", SETTINGS)
-        val builtins = listOf(PluginPage("app.courses", "课程"), PluginPage(SCHEDULE, "课表"), PluginPage("app.grab", "抢课"), PluginPage("app.grades", "成绩"), PluginPage(SETTINGS, "设置"), PluginPage(SERVICES, "服务中心"))
-        fun legacyTab(index: Int) = defaults.getOrElse(index) { SCHEDULE }
+        val defaults = listOf("app.courses", SCHEDULE, "app.grades", SETTINGS)
+        val builtins = listOf(PluginPage("app.courses", "课程"), PluginPage(SCHEDULE, "课表"), PluginPage("app.grades", "成绩"), PluginPage(SETTINGS, "设置"), PluginPage(SERVICES, "服务中心"))
+        private val legacyTabs = listOf("app.courses", SCHEDULE, SCHEDULE, "app.grades", SETTINGS)
+        fun legacyTab(index: Int) = legacyTabs.getOrElse(index) { SCHEDULE }
     }
 }

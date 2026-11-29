@@ -81,7 +81,7 @@ class MotionPolishDeviceTest {
     }
 
     @Test fun everyNavigationIconReplaysWithoutRepeatingNavigation() {
-        val destinations = listOf(BottomNavItem.Courses, BottomNavItem.Schedule, BottomNavItem.Grab, BottomNavItem.Grades, BottomNavItem.Settings)
+        val destinations = listOf(BottomNavItem.Courses, BottomNavItem.Schedule, BottomNavItem.Grades, BottomNavItem.Settings)
         val selected = mutableIntStateOf(0)
         var calls = 0
         compose.setContent {
@@ -115,7 +115,7 @@ class MotionPolishDeviceTest {
                 assertTrue("${item.label} must settle exactly", baseline.sameAs(captureNode("navigation-fixture", "nav-$index-settled")))
             }
         }
-        assertEquals(4, calls)
+        assertEquals(destinations.lastIndex, calls)
         compose.mainClock.autoAdvance = true
     }
 

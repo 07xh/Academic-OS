@@ -46,6 +46,20 @@ class ScheduleStartupTest {
         assertEquals("removed.plugin/home", unknown.preferredStartup())
     }
 
+    @Test fun removedGrabRouteFallsBackWithoutReorderingOtherPinnedPages() {
+        val state = JSONObject()
+            .put("startup", "app.grab")
+            .put("startupPreferenceVersion", 1)
+            .put("pinned", org.json.JSONArray(listOf("app.grades", "app.grab", PluginPageRegistry.SETTINGS)))
+        val registry = PluginPageRegistry(state)
+
+        assertNull(registry.page("app.grab"))
+        assertEquals(PluginPageRegistry.SCHEDULE, registry.startup())
+        assertEquals(PluginPageRegistry.SCHEDULE, registry.preferredStartup())
+        assertEquals(listOf("app.grades", PluginPageRegistry.SETTINGS), registry.pinned())
+        assertEquals("app.grades", PluginPageRegistry.legacyTab(3))
+    }
+
     @Test fun temporarilyDisabledPluginKeepsItsPreferenceUntilAvailableAgain() {
         val manifest = PluginManifest(JSONObject("""{"id":"demo.plugin","name":"Demo","version":"1.0.0","kind":"native","apiVersion":3,"capabilities":["ui.init","ui.reduce"],"permissions":[],"network":[],"contributes":{"pages":[{"id":"home","title":"Home"}],"entries":[]}}"""))
         var saved = JSONObject()

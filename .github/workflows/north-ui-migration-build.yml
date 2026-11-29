@@ -24,22 +24,19 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Verify original navigation and schedule UI sources are unchanged
+      - name: Verify reused navigation and schedule components match upstream
         run: |
           set -euo pipefail
           upstream=apps/xiaoxu-android/upstream/zhengfang-apk-v1.0.135/app/src/main/java/com/tyust/course
           working=apps/xiaoxu-android/migrated/app/src/main/java/com/tyust/course
           for file in \
-            MainActivity.kt \
             ui/theme/NavigationMotion.kt \
             ui/system/CapsuleNavigationBar.kt \
             ui/screen/ScheduleAgendaScreen.kt \
             ui/screen/ScheduleScreen.kt \
             ui/screen/ScheduleSettingsScreen.kt \
             ui/screen/ScheduleCourseEditor.kt \
-            ui/screen/ScheduleCourseSheet.kt \
-            ui/route/SettingsRoute.kt \
-            ui/screen/SettingsScreen.kt; do
+            ui/screen/ScheduleCourseSheet.kt; do
             cmp "$upstream/$file" "$working/$file"
             echo "UPSTREAM IDENTICAL: $file"
           done

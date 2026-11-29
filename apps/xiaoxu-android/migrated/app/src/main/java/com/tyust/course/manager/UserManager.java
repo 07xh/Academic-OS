@@ -822,7 +822,6 @@ public class UserManager {
             runtimeSchool = currentSchool;
             sessionState.replace(account);
             if (appContext != null) com.tyust.course.academic.plugin.widget.PluginWidgets.INSTANCE.academicAccountChanged(appContext);
-            if (accountChanged) SmartSelector.getInstance().reloadForCurrentAccount();
         } catch (Exception e) {
             Log.w(TAG, "刷新账号运行态失败: " + e.getMessage());
         }
@@ -912,7 +911,6 @@ public class UserManager {
         currentAccountKey = "demo::preview";
         selectedCourses = new ArrayList<>();
         isDemoMode = true;
-        com.tyust.course.usage.UsageStatsManager.refreshEligibility();
         isLoggedIn = true;
         if (!sessionState.getToken().getAccountStorageKey().equals(getCurrentAccountStorageKey())) {
             sessionState.replace(getCurrentAccountStorageKey());
@@ -921,7 +919,6 @@ public class UserManager {
 
     public void setDemoMode(boolean demoMode) {
         this.isDemoMode = demoMode;
-        com.tyust.course.usage.UsageStatsManager.refreshEligibility();
     }
 
     public boolean isDemoMode() {

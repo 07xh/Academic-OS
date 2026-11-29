@@ -65,7 +65,7 @@ class NavigationIconPlaybackDeviceTest {
     @Test fun finalFramesAndStaticCopiesAgreeInBothThemes() {
         val phase = mutableFloatStateOf(0f)
         val dark = mutableStateOf(false)
-        val symbols = listOf(AppSymbolSpec.Courses, AppSymbolSpec.Schedule, AppSymbolSpec.Grab, AppSymbolSpec.Grades, AppSymbolSpec.Settings)
+        val symbols = listOf(AppSymbolSpec.Courses, AppSymbolSpec.Schedule, AppSymbolSpec.Grades, AppSymbolSpec.Settings)
         compose.setContent {
             Row(Modifier.background(if (dark.value) Color(0xFF18191C) else Color.White).testTag("glyphs")) {
                 symbols.forEach { symbol ->

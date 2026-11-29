@@ -93,8 +93,8 @@ fun OnboardingScreen(
             ),
             OnboardingPage(
                 icon = Icons.AutoMirrored.Outlined.PlaylistAddCheck,
-                title = "选课与抢课",
-                description = "支持单门、队列与定时任务，按你设定的规则持续尝试，成功后自动推进到下一个目标。"
+                title = "课程与选课",
+                description = "查看可选课程、教学班和已选课程。选课时间与名额以学校开放情况为准。"
             ),
             OnboardingPage(
                 icon = Icons.Outlined.Shield,

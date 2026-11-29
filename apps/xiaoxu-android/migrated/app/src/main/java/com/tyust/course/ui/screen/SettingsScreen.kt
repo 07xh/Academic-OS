@@ -28,13 +28,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ExitToApp
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.AssignmentInd
-import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Campaign
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.ContentPasteSearch
 import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.outlined.Delete
-import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.ManageAccounts
 import androidx.compose.material.icons.outlined.Map
@@ -81,7 +79,6 @@ fun SettingsScreen(
     savedAccountCount: Int = 0,
     onClearCache: () -> Unit,
     onCheckUpdate: () -> Unit,
-    onAbout: () -> Unit,
     onCredits: () -> Unit,
     onLogout: () -> Unit,
     isDemoMode: Boolean = false,
@@ -90,8 +87,6 @@ fun SettingsScreen(
     onLogExport: () -> Unit = {},
     onErrorReport: () -> Unit = {},
     onSchoolAdaptation: () -> Unit = {},
-    onSurveyCenter: () -> Unit = {},
-    surveyUnreadCount: Int = 0,
     onAnnouncementCenter: () -> Unit = {},
     announcementUnreadCount: Int = 0,
     onWallpaperSelect: () -> Unit = {},
@@ -104,8 +99,6 @@ fun SettingsScreen(
     onGlassEffectChange: (Boolean) -> Unit = {},
     navBarAutoCollapseEnabled: Boolean = true,
     onNavBarAutoCollapseChange: (Boolean) -> Unit = {},
-    usageEnabled: Boolean = true,
-    onUsageEnabledChange: (Boolean) -> Unit = {},
     classQuietSummary: String = "按课表静音，下课恢复原来的声音模式",
     onClassQuietSettings: () -> Unit = {},
     isSuper: Boolean = false,
@@ -116,8 +109,7 @@ fun SettingsScreen(
     onAcademicSupport: () -> Unit = {},
     onAcademicPlugins: () -> Unit = {},
     onCampusServices: () -> Unit = {},
-    onMapServices: () -> Unit = {},
-    onQuickFeedback: () -> Unit = {}
+    onMapServices: () -> Unit = {}
 ) {
     val scrollState = rememberScrollState()
     // 折叠进度随滚动偏移连续变化（约 96px 行程），全程跟手
@@ -284,19 +276,6 @@ fun SettingsScreen(
                         }
                     }
                 )
-                InsetGroupedRow(
-                    icon = Icons.Outlined.Assignment,
-                    iconTint = MaterialTheme.colorScheme.primary,
-                    title = "问卷中心",
-                    subtitle = if (surveyUnreadCount > 0) "有 $surveyUnreadCount 份新问卷" else "查看问卷、收藏与填写记录",
-                    onClick = onSurveyCenter,
-                    trailing = {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            if (surveyUnreadCount > 0) Box(Modifier.size(8.dp).background(SemanticDanger, CircleShape))
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
-                        }
-                    }
-                )
                 SettingsRow(
                     icon = Icons.Outlined.Home,
                     iconTint = Color(0xFF5E5CE6),
@@ -310,13 +289,6 @@ fun SettingsScreen(
                     title = "检查更新",
                     subtitle = "当前版本 $currentVersion",
                     onClick = onCheckUpdate
-                )
-                SettingsRow(
-                    icon = Icons.Outlined.ContentPasteSearch,
-                    iconTint = Color(0xFF18796B),
-                    title = "快捷反馈",
-                    subtitle = "无需 GitHub 账号，可在站内查看回复",
-                    onClick = onQuickFeedback
                 )
                 SettingsRow(
                     icon = Icons.Outlined.ContentPasteSearch,
@@ -340,13 +312,6 @@ fun SettingsScreen(
                     onClick = onSchoolAdaptation
                 )
                 SettingsRow(
-                    icon = Icons.Outlined.Info,
-                    iconTint = Color(0xFF8E8E93),
-                    title = "更新历史",
-                    subtitle = "应用的更新日志与时间线",
-                    onClick = onAbout
-                )
-                SettingsRow(
                     icon = Icons.Outlined.FavoriteBorder,
                     iconTint = Color(0xFFFF375F),
                     title = "致谢与关于",
@@ -357,11 +322,6 @@ fun SettingsScreen(
             }
 
             InsetGroupedSection(Modifier.moduleEntrance(3), header = "数据与安全") {
-                InsetGroupedRow(
-                    title = "匿名使用统计",
-                    subtitle = "统计每日活跃与问卷入口点击；关闭后停止上报",
-                    trailing = { LiquidSwitch(checked = usageEnabled, onCheckedChange = onUsageEnabledChange) }
-                )
                 SettingsRow(
                     icon = Icons.Outlined.Delete,
                     iconTint = Color(0xFFFF9F0A),
@@ -373,7 +333,7 @@ fun SettingsScreen(
             }
 
             WallpaperCaption(
-                text = "教务助手 · $currentVersion",
+                text = "校序 · $currentVersion",
                 style = MaterialTheme.typography.labelMedium,
                 modifier = Modifier.align(Alignment.CenterHorizontally)
             )

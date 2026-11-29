@@ -26,7 +26,7 @@ class ClassQuietSettingsUiTest {
             var show by remember { mutableStateOf(false) }
             SettingsScreen(studentName = "测试", studentId = "", schoolName = "测试学校",
                 onSchoolSelect = {}, onCookieConfig = {}, onClearCache = {}, onCheckUpdate = {},
-                onAbout = {}, onCredits = {}, onLogout = {}, classQuietSummary = manager.status.summary,
+                onCredits = {}, onLogout = {}, classQuietSummary = manager.status.summary,
                 onClassQuietSettings = { show = true })
             if (show) ClassQuietSettingsDialog { show = false }
         } } }

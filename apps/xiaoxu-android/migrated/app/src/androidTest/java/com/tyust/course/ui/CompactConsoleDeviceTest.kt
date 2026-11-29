@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.tyust.course.BuildConfig
-import com.tyust.course.demo.DemoData
 import com.tyust.course.ui.screen.*
 import com.tyust.course.ui.system.*
 import com.tyust.course.ui.theme.CourseSelectorTheme
@@ -34,120 +33,6 @@ import java.io.File
 class CompactConsoleDeviceTest {
     @get:Rule val compose = createComposeRule()
     @Before fun demoOnly() = assumeTrue(BuildConfig.UI_PREVIEW)
-
-    @Test fun queueStaysCompactAndInlineActionsReorderDeleteAndDisable() {
-        val queue = mutableStateListOf(*DemoData.grabQueue().take(3).toTypedArray())
-        val width = mutableIntStateOf(360)
-        val font = mutableFloatStateOf(1f)
-        val running = mutableStateOf(false)
-        val night = mutableStateOf(false)
-        val initial = queue.map { it.uuid }
-        var density = 1f
-        compose.setContent {
-            density = LocalDensity.current.density
-            CompositionLocalProvider(LocalDensity provides Density(density, font.floatValue)) {
-                CourseSelectorTheme(darkTheme = night.value) {
-                    LazyColumn(Modifier.requiredWidth(width.intValue.dp).height(400.dp)
-                        .background(MaterialTheme.colorScheme.background).testTag("frame"),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        grabQueueItems(queue.toList(), -1, emptyMap(), running.value, false,
-                            onMoveItem = { from, to -> queue.add(to, queue.removeAt(from)) },
-                            onRemoveItem = { queue.removeAt(it) }, onAddCourse = {},
-                            showMode = false, supportsManualAdd = false)
-                    }
-                }
-            }
-        }
-        for (w in listOf(320, 360, 412)) for (f in listOf(1f, 1.6f)) for (dark in listOf(false, true)) {
-            compose.runOnIdle { width.intValue = w; font.floatValue = f; night.value = dark }
-            val card = compose.onNodeWithTag("queue-item-" + initial[1]).fetchSemanticsNode().boundsInRoot
-            assertTrue("Course row too tall at " + w + "/" + f, card.height / density <= if (f == 1f) 61f else 82f)
-            val actions = listOf("up", "down", "delete").map {
-                compose.onNodeWithTag("queue-" + it + "-" + initial[1]).fetchSemanticsNode().boundsInRoot
-            }
-            actions.forEach {
-                assertTrue(it.left >= card.left && it.right <= card.right + 1f)
-                assertTrue(it.width / density >= 47.9f && it.height / density >= 47.9f)
-                assertEquals(actions[0].center.y, it.center.y, 1f)
-            }
-            actions.zipWithNext().forEach { (left, right) -> assertTrue(left.right <= right.left + 1f) }
-            if (w == 360 && f == 1f) capture("queue-" + if (dark) "dark" else "light")
-        }
-        compose.onNodeWithTag("queue-up-" + initial.first()).assertDoesNotExist()
-        compose.onNodeWithTag("queue-down-" + initial.last()).assertDoesNotExist()
-        compose.onNodeWithTag("queue-down-" + initial[0]).performTouchInput { click() }
-        compose.runOnIdle { assertEquals(listOf(initial[1], initial[0], initial[2]), queue.map { it.uuid }) }
-        compose.onNodeWithTag("queue-up-" + initial[0]).performTouchInput { click() }
-        compose.runOnIdle { assertEquals(initial, queue.map { it.uuid }) }
-        compose.onNodeWithTag("queue-delete-" + initial[1]).performTouchInput { click() }
-        compose.runOnIdle { assertEquals(listOf(initial[0], initial[2]), queue.map { it.uuid }); running.value = true }
-        compose.onNodeWithTag("queue-down-" + initial[0]).assertIsNotEnabled()
-        compose.onNodeWithTag("queue-delete-" + initial[0]).assertIsNotEnabled()
-    }
-
-    @Test fun modesAndTimingRemainSeparateAccessibleControlsAtLargeFont() {
-        val fuzzy = mutableStateOf(false)
-        val enabled = mutableStateOf(true)
-        val font = mutableFloatStateOf(1f)
-        var timingOpens = 0
-        compose.setContent {
-            val density = LocalDensity.current.density
-            CompositionLocalProvider(LocalDensity provides Density(density, font.floatValue)) {
-                CourseSelectorTheme {
-                    Box(Modifier.width(272.dp).height(80.dp).testTag("frame")) {
-                        TaskModeBar(fuzzy.value, false, enabled.value, { fuzzy.value = it }, { timingOpens++ })
-                    }
-                }
-            }
-        }
-        for (scale in listOf(1f, 1.6f)) {
-            compose.runOnIdle { font.floatValue = scale }
-            compose.onNodeWithContentDescription("模糊匹配").performTouchInput { click() }
-            compose.onNodeWithContentDescription("模糊匹配").assertIsSelected()
-            compose.onNodeWithContentDescription("精确匹配").performTouchInput { click() }
-            compose.onNodeWithContentDescription("精确匹配").assertIsSelected()
-            compose.onNodeWithTag("task-mode-timing").performTouchInput { click() }
-            val selector = compose.onNodeWithTag("task-matching-selector").fetchSemanticsNode().boundsInRoot
-            val timing = compose.onNodeWithTag("task-mode-timing").fetchSemanticsNode().boundsInRoot
-            assertTrue(selector.right < timing.left)
-        }
-        compose.runOnIdle { assertEquals(2, timingOpens); assertFalse(fuzzy.value); enabled.value = false }
-        compose.onNodeWithContentDescription("精确匹配").assertIsNotEnabled()
-        compose.onNodeWithTag("task-mode-timing").assertIsNotEnabled()
-    }
-
-    @Test fun timingOpensSettingsAndPendingTaskLocksEditingUntilCancelled() {
-        val scheduled = mutableStateOf(false)
-        val pending = mutableStateOf(false)
-        var pickerOpens = 0
-        val queue = DemoData.grabQueue().take(2)
-        compose.setContent {
-            CourseSelectorTheme {
-                Box(Modifier.fillMaxSize().testTag("frame")) {
-                    GrabProScreen(false, 0, 0, 0, null, null, "", "800", {}, "5", {},
-                        onStart = {}, onStop = {}, onClearLog = {}, queue = queue,
-                        showQueueModeLabels = false, showScheduleWarning = false,
-                        isScheduledMode = scheduled.value, onScheduledModeChange = { scheduled.value = it },
-                        scheduledDateTime = "2026/12/20 09:00", hasScheduledTask = pending.value,
-                        onScheduledStart = { pending.value = true }, onCancelScheduledTask = { pending.value = false },
-                        onPickDateTime = { pickerOpens++ }, onFuzzyMatchModeChange = {})
-                }
-            }
-        }
-        compose.onNodeWithTag("task-mode-timing").performClick()
-        compose.runOnIdle { assertTrue(scheduled.value); assertEquals(1, pickerOpens) }
-        compose.onNodeWithTag("task-cancel-timing").performClick()
-        compose.runOnIdle { assertFalse(scheduled.value) }
-        compose.onNodeWithContentDescription("精确匹配").assertIsEnabled()
-        compose.onNodeWithTag("task-mode-timing").performClick()
-        compose.onNodeWithContentDescription("创建定时任务").performClick()
-        compose.onNodeWithTag("task-mode-timing").assertIsNotEnabled()
-        compose.onNodeWithTag("task-cancel-timing").assertIsNotEnabled()
-        compose.onNodeWithTag("queue-down-" + queue.first().uuid).assertIsNotEnabled()
-        compose.onNodeWithContentDescription("取消定时任务").performClick()
-        compose.onNodeWithTag("task-mode-timing").assertIsEnabled()
-        compose.runOnIdle { assertFalse(pending.value); assertEquals(2, pickerOpens) }
-    }
 
     @Test fun fanFitsNarrowScreensAndLongPressDragExecutesOnlyTheChosenAction() {
         val width = mutableIntStateOf(320)
