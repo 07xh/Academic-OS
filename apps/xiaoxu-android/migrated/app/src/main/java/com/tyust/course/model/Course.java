@@ -13,8 +13,6 @@ public class Course {
     // 显示信息
     public String teacher = ""; // 教师姓名 (jsxm)
     public String jxbmc = ""; // 教学班名称 (jxbmc) 🔧 新增
-    // 用户手动指定的教学班条件，独立于从课程列表获得的展示名称。
-    public String teachingClassFilter = "";
     public String time = ""; // 上课时间 (sksj)
     public String location = ""; // 上课地点 (jxdd)
     public String credit = ""; // 学分 (xf)
@@ -25,11 +23,6 @@ public class Course {
 
     // 状态
     public boolean isSelected = false; // 是否已选
-
-    // 🔧 抢课模式标记
-    // true = 精确模式（使用保存的 classId/doJxbId，适用于本次抢课）
-    // false = 智能模式（按课程名+老师+时间重新匹配，适用于跨轮次抢课）
-    public boolean useExactMatch = true; // 默认使用精确模式
 
     // 用于选课的额外参数
     public String xkid = ""; // 选课ID
@@ -87,8 +80,7 @@ public class Course {
         Course course = (Course) o;
         return (name != null ? name.equals(course.name) : course.name == null) &&
                 (teacher != null ? teacher.equals(course.teacher) : course.teacher == null) &&
-                (time != null ? time.equals(course.time) : course.time == null) &&
-                normalizedTeachingClassFilter().equals(course.normalizedTeachingClassFilter());
+                (time != null ? time.equals(course.time) : course.time == null);
     }
 
     @Override
@@ -96,23 +88,7 @@ public class Course {
         int result = name != null ? name.hashCode() : 0;
         result = 31 * result + (teacher != null ? teacher.hashCode() : 0);
         result = 31 * result + (time != null ? time.hashCode() : 0);
-        result = 31 * result + normalizedTeachingClassFilter().hashCode();
         return result;
-    }
-
-    private String normalizedTeachingClassFilter() {
-        return teachingClassFilter == null ? "" : teachingClassFilter.trim();
-    }
-
-    public boolean hasTeachingClassFilter() {
-        return !normalizedTeachingClassFilter().isEmpty();
-    }
-
-    /** 手动教学班任务匹配后教师、时间和课程 ID 会变化，状态仍绑定原队列项。 */
-    public String getQueueStatusKey() {
-        if (hasTeachingClassFilter()) return "teaching-class:" + getUuid();
-        return (name == null ? "" : name) + "_" + (teacher == null ? "" : teacher)
-                + "_" + (time == null ? "" : time);
     }
 
     // 🔧 唯一标识符 (用于 UI 动画)
@@ -141,14 +117,12 @@ public class Course {
         copy.doJxbId = this.doJxbId;
         copy.teacher = this.teacher;
         copy.jxbmc = this.jxbmc;
-        copy.teachingClassFilter = this.teachingClassFilter;
         copy.time = this.time;
         copy.location = this.location;
         copy.credit = this.credit;
         copy.capacity = this.capacity;
         copy.selected = this.selected;
         copy.isSelected = this.isSelected;
-        copy.useExactMatch = this.useExactMatch;
         copy.xkid = this.xkid;
         copy.kklxdm = this.kklxdm;
         copy._rwlx = this._rwlx;
