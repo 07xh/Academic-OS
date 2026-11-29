@@ -191,9 +191,7 @@ const wrongPrincipal=school({principalId:'OTHER_STUDENT'});
 const wrongAdapter=makeNcwuQingguoServerAdapter({
  fetcher:wrongPrincipal.fetcher,trustedSyncEnabled:true
 });
-const wrongLogin=await wrongAdapter.login({username:student,password});
-await assert.rejects(()=>wrongAdapter.forSession({
- session:wrongLogin.session,userId:'owner-wrong'
-}).then(reader=>reader.verifySession()),e=>e.code==='authorization_failed');
+await assert.rejects(()=>wrongAdapter.login({username:student,password}),
+ e=>e.code==='authorization_failed');
 
 console.log('NCWU grades/exams candidate transport: owner binding, XML/GBK decoding, exam round params, verified-empty handling, evaluation restriction, JSON/HTML review gates passed');
