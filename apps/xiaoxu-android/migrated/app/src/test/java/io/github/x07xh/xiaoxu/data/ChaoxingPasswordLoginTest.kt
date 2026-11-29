@@ -16,8 +16,7 @@ class ChaoxingPasswordLoginTest {
     @Test fun formEncryptsCredentialsAndUsesOnlyTheRequiredOfficialFields() {
         val password = "sample-password-739".toCharArray()
         val form = try {
-            ChaoxingPasswordLoginProtocol.buildForm("  sample-student  ", password)
-                .toString(Charsets.UTF_8)
+            String(ChaoxingPasswordLoginProtocol.buildForm("  sample-student  ", password), Charsets.UTF_8)
         } finally {
             password.fill('\u0000')
         }
