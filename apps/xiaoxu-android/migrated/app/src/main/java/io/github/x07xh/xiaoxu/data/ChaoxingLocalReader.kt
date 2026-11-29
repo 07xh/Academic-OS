@@ -325,14 +325,6 @@ internal class ChaoxingLocalReader(
             failures.add(clean(label,60)+"：invalid_response")
         }
     }
-    /** Verify the current app-owned WebView session against the official personal profile only.
-     * This performs no task scan and returns only a one-way account binding hash.
-     */
-    fun verifySession(): String {
-        progress("核对本机学习通登录会话…")
-        return account(fetch(HOME))
-    }
-
     fun scan(year:Int):ChaoxingLocalRead {
         items.clear();failures.clear();superseded.clear();noticeBindings.clear()
         examGatewayKeys.clear();examGatewayUrls.clear()
