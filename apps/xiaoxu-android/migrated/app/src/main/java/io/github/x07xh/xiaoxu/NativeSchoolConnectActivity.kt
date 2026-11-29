@@ -356,17 +356,6 @@ class NativeSchoolConnectActivity : ComponentActivity() {
             }
         }
         root.addView(controls)
-        if (provider == "chaoxing") {
-            val loginControls = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-            }
-            loginControls.addView(Button(this).apply {
-                text = "官方扫码/账号登录"
-                setOnClickListener { openChaoxingOfficialPage(CHAOXING_LOGIN_URL) }
-            }, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            root.addView(loginControls)
-        }
         if (provider == "campus_utilities") {
             val campusInputs = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
             campusRoomInput = EditText(this).apply {
