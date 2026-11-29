@@ -200,6 +200,18 @@ await assert.rejects(()=>collectVerifiedNcwu(reviewReader,'owner-candidate',{kin
  e=>e.code==='grades_blocked_by_evaluation',
  'business restrictions must remain distinct from upstream failures');
 
+const jsonSchool=school({gradeMode:'json'});
+const jsonAdapter=makeNcwuQingguoServerAdapter({
+ fetcher:jsonSchool.fetcher,trustedSyncEnabled:true
+});
+const jsonLogin=await jsonAdapter.login({username:student,password});
+const jsonReader=await jsonAdapter.forSession({
+ session:jsonLogin.session,userId:'owner-json'
+});
+const jsonProof=await jsonReader.verifySession();
+const jsonGrade=await jsonReader.readGradeAccessCandidate({session:jsonProof.session});
+assert.deepEqual(jsonGrade,{status:'schema_review_required',responseType:'json',rootType:'object'});
+
 const wrongPrincipal=school({principalId:'OTHER_STUDENT'});
 const wrongAdapter=makeNcwuQingguoServerAdapter({
  fetcher:wrongPrincipal.fetcher,trustedSyncEnabled:true
