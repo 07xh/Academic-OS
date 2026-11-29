@@ -56,7 +56,7 @@ function school({nonEmptyExam=false,gradeMode='blocked',principalId=student}={})
     'set-cookie':'QG_SESS=synthetic-session; Path=/hsjw/; Secure'});
   }
   if(url.hostname==='jwmis.ncwu.edu.cn'&&url.pathname==='/hsjw/frame/authorized.jsp')
-   return response(200,'authorized');
+   return response(200,'<html>authorized synthetic school session</html>');
   if(url.hostname==='jwmis.ncwu.edu.cn'&&url.pathname==='/hsjw/student/xkjg.wdkb.jsp'){
    assert.ok(cookie.includes('QG_SESS=synthetic-session'));
    return response(200,principal.replace(student,principalId),{'content-type':'text/html; charset=utf-8'});
