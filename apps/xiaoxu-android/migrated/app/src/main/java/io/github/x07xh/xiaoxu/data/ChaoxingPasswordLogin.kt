@@ -137,6 +137,9 @@ internal object ChaoxingPasswordLoginProtocol {
                 .ifBlank { "学习通未确认登录" }
             throw ChaoxingPasswordLoginException("interactive_login_required", safeMessage)
         }
+        if (setCookies.size > 40) {
+            throw ChaoxingPasswordLoginException("invalid_response", "学习通登录 Cookie 数量异常")
+        }
         val accepted = setCookies.filter(::isAllowedCookie)
         val uid = accepted.firstNotNullOfOrNull(::uidFromCookie)
             ?: throw ChaoxingPasswordLoginException(
@@ -181,7 +184,11 @@ internal class ChaoxingPasswordLoginClient(
     private val client: OkHttpClient = defaultClient()
 ) {
     suspend fun login(username: String, password: CharArray): ChaoxingPasswordLoginResult {
-        val form = ChaoxingPasswordLoginProtocol.buildForm(username, password)
+        val form = try {
+            ChaoxingPasswordLoginProtocol.buildForm(username, password)
+        } finally {
+            password.fill('\u0000')
+        }
         val requestBody = form.toRequestBody(
             "application/x-www-form-urlencoded; charset=UTF-8".toMediaType()
         )
