@@ -185,7 +185,6 @@ private fun AcademicCourseListContent(school: SchoolConfig, cacheKey: String, is
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("已选 ${checkedIds.size}", style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                     TextButton(onClick = { checkedIds = visibleCourses.filterNot { it.isSelected }.map { it.catalogSelectionKey() }.toSet() }, enabled = !selecting) { Text("全选") }
-                    TextButton(onClick = { courses.filter { it.catalogSelectionKey() in checkedIds }.forEach(::add); multiSelect = false; checkedIds = emptySet() }, enabled = checkedIds.isNotEmpty() && !selecting) { Text("入队") }
                     TextButton(onClick = { batchConfirmation = courses.filter { it.catalogSelectionKey() in checkedIds } }, enabled = checkedIds.isNotEmpty() && !selecting) { Text("选课") }
                     SystemIconButton(onClick = { batchJob?.cancel(); multiSelect = false; checkedIds = emptySet() }, icon = Icons.Default.Close, contentDescription = if (selecting) "停止后续选课" else "退出多选")
                 }
