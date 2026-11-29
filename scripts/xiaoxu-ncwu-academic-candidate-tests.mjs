@@ -139,6 +139,10 @@ assert.equal(parseNcwuGradeAccessStatus('你还有未评教的课程，不允许
 assert.equal(parseNcwuGradeAccessStatus('{"rows":[]}').responseType,'json');
 assert.equal(buildNcwuGradeQuery(gradeForm).status,'ready');
 assert.equal(buildNcwuGradeQuery('<html><form></form></html>').status,'form_review_required');
+assert.equal(buildNcwuGradeQuery(gradeForm.replace('xscj.stuckcj_data.jsp','unexpected.jsp')).status,
+ 'form_review_required');
+assert.throws(()=>buildNcwuGradeQuery('<html>凭证已失效</html>'),
+ e=>e.code==='authorization_failed');
 
 const emptySchool=school();
 const adapter=makeNcwuQingguoServerAdapter({fetcher:emptySchool.fetcher,trustedSyncEnabled:true});
