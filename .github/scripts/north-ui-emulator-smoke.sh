@@ -140,16 +140,47 @@ top_line = next((line.strip() for line in activities.splitlines()
 if 'com.tyust.course.MainActivity' not in top_line:
     raise SystemExit('Demo entry did not reach foreground MainActivity: ' + top_line)
 
-tree = dump('/tmp/xiaoxu-smoke/main-before-schedule.xml')
+# The original app shows a one-time share recommendation after first launch.
+# Dismiss it with its neutral acknowledgement; do not open the announcement center.
+tree = dump('/tmp/xiaoxu-smoke/main-before-dismiss.xml')
+acknowledgement = next((node for node in tree.iter('node')
+                        if node.attrib.get('text', '').strip() == '我知道了'), None)
+if acknowledgement is not None:
+    bounds = acknowledgement.attrib.get('bounds', '')
+    numbers = bounds.replace('][', ',').strip('[]').split(',')
+    if len(numbers) != 4 or not all(value.isdigit() for value in numbers):
+        raise SystemExit('First-run recommendation acknowledgement has invalid bounds.')
+    x1, y1, x2, y2 = map(int, numbers)
+    subprocess.run([
+        'adb', 'shell', 'input', 'tap',
+        str((x1 + x2) // 2), str((y1 + y2) // 2)
+    ], check=True)
+    print('Dismissed the optional first-run share recommendation.')
+    time.sleep(2)
+else:
+    print('No first-run share recommendation was present.')
+
 schedule_node = None
-for node in tree.iter('node'):
-    label = (node.attrib.get('text', '') + ' ' +
-             node.attrib.get('content-desc', '')).strip()
-    if label == '课表' or label.startswith('课表 '):
-        schedule_node = node
+tree = None
+for attempt in range(6):
+    tree = dump(f'/tmp/xiaoxu-smoke/main-before-schedule-{attempt}.xml')
+    for node in tree.iter('node'):
+        label = (node.attrib.get('text', '') + ' ' +
+                 node.attrib.get('content-desc', '')).strip()
+        if label == '课表' or label.startswith('课表 '):
+            schedule_node = node
+            break
+    if schedule_node is not None:
         break
+    time.sleep(1)
+
 if schedule_node is None:
-    raise SystemExit('Original bottom navigation timetable tab was not found.')
+    visible_labels = [
+        (node.attrib.get('text', '') + ' ' + node.attrib.get('content-desc', '')).strip()
+        for node in tree.iter('node')
+    ]
+    visible_labels = [label for label in visible_labels if label]
+    raise SystemExit('Original bottom navigation timetable tab was not found after dismissing overlays. Visible labels: ' + repr(visible_labels[:60]))
 
 bounds = schedule_node.attrib.get('bounds', '')
 numbers = bounds.replace('][', ',').strip('[]').split(',')
