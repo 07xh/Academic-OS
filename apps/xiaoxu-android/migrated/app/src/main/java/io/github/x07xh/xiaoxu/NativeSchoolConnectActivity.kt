@@ -2,11 +2,9 @@ package io.github.x07xh.xiaoxu
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.net.Uri
-import android.text.InputType
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
@@ -37,9 +35,6 @@ import io.github.x07xh.xiaoxu.data.CampusUtilitiesPortal
 import io.github.x07xh.xiaoxu.data.ChaoxingWebSession
 import io.github.x07xh.xiaoxu.data.ChaoxingLocalReader
 import io.github.x07xh.xiaoxu.data.ChaoxingReadFailure
-import io.github.x07xh.xiaoxu.data.ChaoxingPasswordLoginClient
-import io.github.x07xh.xiaoxu.data.ChaoxingPasswordLoginException
-import io.github.x07xh.xiaoxu.data.ChaoxingPasswordLoginProtocol
 import io.github.x07xh.xiaoxu.data.LocalTaskDatabase
 import io.github.x07xh.xiaoxu.data.NativeSchoolRecord
 import io.github.x07xh.xiaoxu.data.nativeChaoxingVisibleStatus
@@ -50,17 +45,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.suspendCancellableCoroutine
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /**
  * A school-owned HTTPS login in an app-controlled WebView. Cookies remain
@@ -150,11 +138,8 @@ class NativeSchoolConnectActivity : ComponentActivity() {
     private var captureEpoch = 0L
 
     private var chaoxingReadJob: Job? = null
-    private var chaoxingLoginJob: Job? = null
     private var chaoxingWebSession: ChaoxingWebSession? = null
     private fun abortTaskDiscovery() {
-        chaoxingLoginJob?.cancel()
-        chaoxingLoginJob = null
         chaoxingWebSession?.cancel()
         chaoxingReadJob?.cancel()
         chaoxingWebSession = null
@@ -194,7 +179,7 @@ class NativeSchoolConnectActivity : ComponentActivity() {
         status = TextView(this).apply {
             textSize = 13f
             setTextIsSelectable(true)
-            text = "学习通可使用官方扫码或账号密码登录；账号密码仅发送至学习通官方 HTTPS 登录接口，不保存、不上传校序云端。登录会话留在本机 WebView，读取结果保存到 Room。"
+            text = "学习通官方登录页支持扫码和账号密码登录，也可使用华水统一身份认证。登录会话由本机 WebView 管理，读取结果保存在 Room；学校密码和 Cookie 不上传校序云端。"
             setPadding(8, 4, 8, 8)
             if (loginOnly) text = "请在华水官方页面登录，返回后在第二课堂同步数据。"
             if (provider == "campus_utilities") text =
@@ -312,7 +297,7 @@ class NativeSchoolConnectActivity : ComponentActivity() {
                         host in setOf("passport2.chaoxing.com", "authserver.ncwu.edu.cn", "fysso.chaoxing.com")) {
                         extract.isEnabled = false
                         tell(if (pageFailed) "学习通官方登录页面加载失败，请重试。"
-                            else "请在当前官方页面完成扫码或网页登录；也可使用上方账号密码登录。校序不会接收学校密码。")
+                            else "请在当前学习通官方页面选择扫码或账号密码登录；也可使用华水统一身份认证。校序不会读取其他 App 或浏览器的 Cookie。")
                         return
                     }
                     if (loginOnly) {
@@ -376,13 +361,10 @@ class NativeSchoolConnectActivity : ComponentActivity() {
                 orientation = LinearLayout.HORIZONTAL
             }
             loginControls.addView(Button(this).apply {
-                text = "官方扫码登录"
+                text = "官方扫码/账号登录"
                 setOnClickListener { openChaoxingOfficialPage(CHAOXING_LOGIN_URL) }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            loginControls.addView(Button(this).apply {
-                text = "账号密码登录"
-                setOnClickListener { showChaoxingPasswordLoginDialog() }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             root.addView(loginControls)
         }
         if (provider == "campus_utilities") {
@@ -435,143 +417,7 @@ class NativeSchoolConnectActivity : ComponentActivity() {
     }
 
     private fun openChaoxingOfficialPage(url: String) {
-        val previous = chaoxingLoginJob
-        chaoxingLoginJob = null
-        previous?.cancel()
         browser.loadUrl(url)
-    }
-
-    private fun showChaoxingPasswordLoginDialog() {
-        if (provider != "chaoxing" || chaoxingLoginJob?.isActive == true) return
-        val usernameInput = EditText(this).apply {
-            hint = "学习通账号"
-            inputType = InputType.TYPE_CLASS_TEXT
-            setSingleLine(true)
-        }
-        val passwordInput = EditText(this).apply {
-            hint = "学习通密码"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-        }
-        val fields = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = (16 * resources.displayMetrics.density).toInt()
-            setPadding(pad, 0, pad, 0)
-            addView(usernameInput, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            addView(passwordInput, LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("学习通账号密码登录")
-            .setMessage(
-                "凭据将通过 HTTPS 直接发送到学习通官方登录服务：passport2.chaoxing.com。"
-                    + "密码只用于本次请求，不保存、不上传校序云端。若官方要求验证码或二次验证，请改用官方扫码/网页登录完成。"
-            )
-            .setView(fields)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("登录", null)
-            .create()
-        dialog.setOnDismissListener {
-            usernameInput.text.clear()
-            passwordInput.text.clear()
-        }
-        dialog.setOnShowListener {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                val username = usernameInput.text.toString().trim()
-                val password = CharArray(passwordInput.text.length)
-                passwordInput.text.getChars(0, passwordInput.text.length, password, 0)
-                usernameInput.text.clear()
-                passwordInput.text.clear()
-                dialog.dismiss()
-                if (username.isBlank() || password.isEmpty()) {
-                    password.fill('\u0000')
-                    tell("请输入学习通账号和密码。")
-                } else {
-                    performChaoxingPasswordLogin(username, password)
-                }
-            }
-        }
-        dialog.show()
-    }
-
-    private fun performChaoxingPasswordLogin(username: String, password: CharArray) {
-        if (chaoxingLoginJob?.isActive == true) {
-            password.fill('\u0000')
-            tell("学习通登录请求正在进行，请稍候。")
-            return
-        }
-        extract.isEnabled = false
-        tell("正在向学习通官方登录服务发起本机登录请求…")
-        val job = lifecycleScope.launch(start = CoroutineStart.LAZY) {
-            try {
-                val result = ChaoxingPasswordLoginClient().login(username, password)
-                persistChaoxingCookies(result.cookies)
-                val webSession = ChaoxingWebSession()
-                val verifiedHash = try {
-                    withContext(Dispatchers.IO) {
-                        ChaoxingLocalReader(webSession).verifySession()
-                    }
-                } finally {
-                    webSession.cancel()
-                }
-                val expectedHash = ChaoxingLocalReader.hash("chaoxing-owner:" + result.uid)
-                if (verifiedHash != expectedHash) {
-                    throw ChaoxingPasswordLoginException(
-                        "identity_mismatch", "学习通返回的登录身份与个人主页不一致，请改用官方网页登录"
-                    )
-                }
-                browser.loadUrl(ChaoxingLocalReader.HOME)
-                tell("学习通登录成功，UID 已与官方个人主页核对。会话保存在本机 WebView；读取结果保存在 Room。")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: ChaoxingPasswordLoginException) {
-                tell(e.message ?: "学习通登录未完成；可改用官方扫码/网页登录。")
-                if (e.code in setOf("interactive_login_required", "identity_mismatch")) {
-                    browser.loadUrl(CHAOXING_LOGIN_URL)
-                }
-            } catch (_: Exception) {
-                tell("学习通登录或身份核验失败；可改用官方二维码/网页登录。")
-                browser.loadUrl(CHAOXING_LOGIN_URL)
-            } finally {
-                password.fill('\u0000')
-                if (chaoxingLoginJob === currentCoroutineContext()[Job]) chaoxingLoginJob = null
-                if (!isFinishing && !isDestroyed) {
-                    val host = runCatching { Uri.parse(browser.url.orEmpty()).host?.lowercase() }.getOrNull()
-                    extract.isEnabled = loaded && !pageFailed && host != null &&
-                        host !in setOf("passport2.chaoxing.com", "authserver.ncwu.edu.cn", "fysso.chaoxing.com")
-                }
-            }
-        }
-        chaoxingLoginJob = job
-        job.start()
-    }
-
-    private suspend fun persistChaoxingCookies(cookies: List<String>) {
-        if (cookies.isEmpty()) throw IllegalStateException("学习通未返回可保存的会话 Cookie")
-        withTimeout(5_000L) {
-            withContext(Dispatchers.Main.immediate) {
-                suspendCancellableCoroutine<Unit> { continuation ->
-                    val remaining = AtomicInteger(cookies.size)
-                    val accepted = AtomicBoolean(true)
-                    val manager = CookieManager.getInstance()
-                    for (cookie in cookies) {
-                        manager.setCookie(ChaoxingPasswordLoginProtocol.COOKIE_URL, cookie) { success ->
-                            if (!success) accepted.set(false)
-                            if (remaining.decrementAndGet() == 0) {
-                                manager.flush()
-                                if (continuation.isActive) {
-                                    if (accepted.get()) continuation.resume(Unit)
-                                    else continuation.resumeWithException(
-                                        IllegalStateException("学习通会话未能保存到本机 WebView")
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 
     /**
