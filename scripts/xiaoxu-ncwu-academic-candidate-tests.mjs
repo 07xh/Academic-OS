@@ -203,6 +203,12 @@ const reviewReader={
 await assert.rejects(()=>collectVerifiedNcwu(reviewReader,'owner-candidate',{kinds:['grades']}),
  e=>e.code==='grades_blocked_by_evaluation',
  'business restrictions must remain distinct from upstream failures');
+const expiredReader={...reviewReader,readSection:async()=>{
+ const error=new Error('authorization_failed');error.code='authorization_failed';throw error;
+}};
+await assert.rejects(()=>collectVerifiedNcwu(expiredReader,'owner-candidate',{kinds:['grades']}),
+ e=>e.code==='authorization_failed',
+ 'mid-read session expiry must not be downgraded to upstream failure');
 
 const jsonSchool=school({gradeMode:'json'});
 const jsonAdapter=makeNcwuQingguoServerAdapter({
