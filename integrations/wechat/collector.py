@@ -803,7 +803,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
         quoted_text = str(event.get("quotedText") or "").strip()
         classification_text = event["text"]
         if quoted_text and action != "create":
-            classification_text = quoted_text + "\\n" + event["text"]
+            classification_text = quoted_text + "\n" + event["text"]
         task = classify(classification_text, event["sentTs"], rules)
         if task is not None and quoted_text and action != "create":
             task["action"] = action
@@ -914,7 +914,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
         sender_name = next((item["senderName"] for item in all_text_events if item["senderName"]), "")
         subject_source = primary["text"]
         if primary.get("quotedText"):
-            subject_source = str(primary.get("quotedText")) + "\\n" + subject_source
+            subject_source = str(primary.get("quotedText")) + "\n" + subject_source
         subject = _task_subject(subject_source)
         task_key = fingerprint(secret, "task", group["chatKey"], primary["task"]["kind"], subject) if len(subject) >= 4 else ""
         if task_key:
@@ -1112,7 +1112,7 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                     text_total += 1
                     scope_text = event["text"]
                     if event.get("quotedText"):
-                        scope_text = str(event["quotedText"]) + "\\n" + scope_text
+                        scope_text = str(event["quotedText"]) + "\n" + scope_text
                     scope_status, scope_reason = evaluate_scope(scope_text, scope)
                     if scope_status == "out_of_scope":
                         scope_excluded += 1
