@@ -4,7 +4,8 @@ import {webcrypto} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {
  createWechatDevice,authenticateWechatDevice,ingestWechatCandidates,
- listWechatCandidates,listWechatDevices,revokeWechatDevice,reviewWechatCandidate,WechatDeviceError
+ listWechatCandidates,listWechatDevices,revokeWechatDevice,reviewWechatCandidate,
+ autoAcceptWechatCandidates,isAutoAcceptableWechatTask,WechatDeviceError
 } from '../lib/academic-wechat-device-sync.mjs';
 import {WECHAT_CANDIDATE_SCHEMA} from '../lib/academic-wechat-candidate-contract.mjs';
 import {listAssignments} from '../lib/academic-assignments.mjs';
@@ -18,7 +19,8 @@ for(const name of [
  '0001_academic_core.sql','0002_academic_legacy_links.sql',
  '0003_academic_verified_snapshots.sql','0004_academic_source_course.sql',
  '0005_academic_workspace.sql','0017_academic_wechat_candidates.sql',
- '0018_academic_wechat_candidate_links.sql'
+ '0018_academic_wechat_candidate_links.sql','0021_academic_ticktick.sql',
+ '0022_academic_wechat_ticktick_auto.sql'
 ]) sqlite.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
 const db={
  prepare(sql){let params=[];return{
@@ -152,6 +154,50 @@ assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM academic_assignments').ge
  'dismissing a candidate never creates a task');
 assert.deepEqual((await listAssignments(db,owner)).map(t=>t.source_provider),['wechat'],
  'dismissing another candidate does not promote or reclassify any task');
+
+// Only explicit, category-specific instructions may bypass the review inbox.
+const autoBatch={...batch,batchId:str('a'),capturedAt:'2026-11-04T15:00:00+08:00',records:[
+ {
+  messageKey:str('j'),candidateKey:str('k'),chatKey:str('g'),
+  kind:'homework',title:'请在12月6日前提交电路实验报告',
+  sentAt:'2026-11-04T14:58:00+08:00',
+  deadline:{precision:'date',date:'2026-12-06'}
+ },
+ {
+  messageKey:str('l'),candidateKey:str('m'),chatKey:str('g'),
+  kind:'exam',title:'有人知道期末考试时间吗？',
+  sentAt:'2026-11-04T14:59:00+08:00',
+  deadline:{precision:'unknown'}
+ },
+ {
+  messageKey:str('n'),candidateKey:str('o'),chatKey:str('g'),
+  kind:'other',title:'请阅读这份通知',
+  sentAt:'2026-11-04T14:59:30+08:00',
+  deadline:{precision:'unknown'}
+ }
+]};
+const autoImported=await ingestWechatCandidates(db,device,autoBatch);
+assert.equal(autoImported.candidateIds.length,3);
+assert.equal(isAutoAcceptableWechatTask({
+ kind:'homework',title:'请在12月6日前提交电路实验报告'
+}),true);
+assert.equal(isAutoAcceptableWechatTask({
+ kind:'exam',title:'有人知道期末考试时间吗？'
+}),false);
+assert.equal(isAutoAcceptableWechatTask({
+ kind:'other',title:'请阅读这份通知'
+}),false);
+const autoResult=await autoAcceptWechatCandidates(db,owner,autoImported.candidateIds);
+assert.deepEqual(autoResult,{scanned:3,accepted:1});
+const autoRow=sqlite.prepare(
+ 'SELECT review_status,review_method FROM academic_wechat_candidates WHERE candidate_key=?'
+).get(str('k'));
+assert.deepEqual(autoRow,{review_status:'accepted',review_method:'auto_rule'});
+assert.equal(sqlite.prepare(
+ "SELECT COUNT(*) AS n FROM academic_wechat_candidates WHERE review_status='needs_review'"
+).get().n,2,'questions and unclassified notices remain in the manual review queue');
+assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM academic_assignments').get().n,2,
+ 'only one explicit candidate is promoted into the existing task ledger');
 
 await refused(revokeWechatDevice(db,'owner-b',device.id),'device_not_found');
 assert.equal((await revokeWechatDevice(db,owner,device.id)).revoked,true);
