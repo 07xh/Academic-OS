@@ -346,7 +346,10 @@ def _public_sender_name(value: str) -> str:
         return ""
     if re.fullmatch(r"[0-9a-fA-F]{24,}", label):
         return ""
-    return label
+    label = CLEAN_PHONE.sub("[电话]", label)
+    label = CLEAN_EMAIL.sub("[邮箱]", label)
+    label = CLEAN_LONG_ID.sub("[编号]", label)
+    return contract_text(label, 80)
 
 
 def _nearest_candidate_group(groups: list[dict], event: dict) -> dict | None:
@@ -549,7 +552,12 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                             )
                             if not parsed:
                                 continue
+                            if parsed.get("title"):
+                                parsed["title"] = redact_message(parsed["title"], 180)
+                            if parsed.get("description"):
+                                parsed["description"] = redact_message(parsed["description"], 300)
                             if parsed["kind"] == "file":
+                                parsed["name"] = redact_message(parsed.get("name", ""), 180)
                                 yield {**common, "kind": "file", "attachment": parsed}
                             else:
                                 yield {**common, "kind": "link", "linkCard": parsed}
