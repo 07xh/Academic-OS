@@ -113,6 +113,11 @@ class TickTickMcpTests(unittest.TestCase):
             request, None, 302, "Found", {}, "https://attacker.invalid/collect"
         ))
 
+    def test_task_subject_normalization_handles_relative_date_suffixes(self):
+        expected = ticktick_mcp._normalise_task_subject("提交电工实验报告")
+        self.assertEqual(ticktick_mcp._normalise_task_subject("3天后前提交电工实验报告"), expected)
+        self.assertEqual(ticktick_mcp._normalise_task_subject("3天后之前提交电工实验报告"), expected)
+
     def test_safe_links_reject_credentials_and_secret_parameters(self):
         self.assertEqual(ticktick_mcp._safe_links([
             "https://school.example/report",

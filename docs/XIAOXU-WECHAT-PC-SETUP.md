@@ -157,6 +157,7 @@ npx wrangler@4 pages secret put TICKTICK_MCP_TOKEN --project-name=dorm-os
 - 不读取未授权群聊，不调用微信发送接口。
 - 规则筛选只是保守候选提取，并不具备 AI 语义理解；改期、取消、重复和复杂日期由 ChatGPT 后续审核。
 - 历史 D1 候选记录及迁移保留用于审计，不自动迁移到滴答清单，避免重复任务。
+- 新部署只初始化 `academic_wechat_devices` 与 `academic_wechat_controls`；历史迁移 `0017/0018` 保留，不再由常规部署执行。已有候选表和记录不删除、不改写。
 
 ## 当前未完成的验收
 

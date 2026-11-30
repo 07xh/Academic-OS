@@ -19,7 +19,7 @@ if(!(Test-Path -LiteralPath $python -PathType Leaf)){
  exit 1
 }
 if(!(Test-Path -LiteralPath $collector -PathType Leaf)){
- Write-Error "未找到校序 collector.py；请保持三个微信桥接脚本在同一目录。"
+ Write-Error "未找到校序 collector.py；请确认 integrations\wechat 目录及配套模块完整。"
  exit 1
 }
 # 覆盖父进程的旧 PYTHONPATH，确保不会加载 deps 中不匹配的原生扩展。

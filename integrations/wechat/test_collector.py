@@ -172,6 +172,11 @@ class CollectorTests(TestCase):
         self.assertEqual(bridge.due_date("不要延期，原定11月6日", ts),
                          {"precision": "date", "date": "2026-11-06"})
 
+    def test_task_subject_normalization_handles_relative_date_suffixes(self):
+        expected = bridge._task_subject("提交电工实验报告")
+        self.assertEqual(bridge._task_subject("3天后前提交电工实验报告"), expected)
+        self.assertEqual(bridge._task_subject("3天后之前提交电工实验报告"), expected)
+
     def test_privacy_redaction(self):
         ts = 1793764800
         task = bridge.classify(
