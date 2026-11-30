@@ -84,6 +84,21 @@ class AttachmentTextTests(unittest.TestCase):
                 stream.truncate(21 * 1024 * 1024)
             self.assertEqual(extract_attachment_text(path, "txt")["status"], "too_large")
 
+    def test_utf16_little_and_big_endian_bom_are_detected_exactly(self):
+        text = "电气工程实验报告"
+        payloads = (
+            b"\\xff\\xfe" + text.encode("utf-16-le"),
+            b"\\xfe\\xff" + text.encode("utf-16-be"),
+        )
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "utf16.txt"
+            for payload in payloads:
+                with self.subTest(bom=payload[:2]):
+                    path.write_bytes(payload)
+                    result = extract_attachment_text(path, "txt")
+                    self.assertEqual(result["status"], "ok")
+                    self.assertEqual(result["text"], text)
+
     def test_pdf_extraction_uses_pypdf_without_network_or_external_process(self):
         class FakePage:
             def extract_text(self):
