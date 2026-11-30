@@ -363,7 +363,7 @@ class CloudClient(context: Context) {
                 if (epoch != sessionEpoch || snapshotRead != privateSnapshotReadId) return
                 val offset = pages.nextOffset
                 val r = withContext(Dispatchers.IO) {
-                    request("/api/v1/assignments?limit=100&offset=$offset",
+                    request("/api/v1/assignments?limit=100&offset=$offset&excludeLegacyWechat=1",
                         authenticated = true)
                 }
                 if (epoch != sessionEpoch || snapshotRead != privateSnapshotReadId) return
