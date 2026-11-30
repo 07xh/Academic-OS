@@ -74,7 +74,7 @@
 
 ## 数据库迁移
 
-新增 migrations/0020_academic_ticktick.sql。生产迁移通过 GitHub Actions 的手动工作流执行；必须选择 approve_ticktick_migration=true，脚本会核验 Pages 生产 D1 绑定、检查既有微信表、执行只新增表的迁移，并运行外键与 SQLite 完整性检查。不会部署 Pages，也不会写入任何滴答任务。
+新增 migrations/0021_academic_ticktick.sql。生产迁移通过 GitHub Actions 的手动工作流执行；必须选择 approve_ticktick_migration=true，脚本会核验 Pages 生产 D1 绑定、检查既有微信表、执行只新增表的迁移，并运行外键与 SQLite 完整性检查。不会部署 Pages，也不会写入任何滴答任务。
 
 ## 尚未覆盖
 
