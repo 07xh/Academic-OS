@@ -12,7 +12,8 @@ test('bookmarkable review route survives reload and returns to ordinary tasks',a
  await expect(page.locator('[data-filter="review"]')).toHaveAttribute('aria-pressed','true');
  await expect(page.locator('[data-task-review-view]')).toBeVisible();
  await expect(page.locator('[data-task-list-view]')).toBeHidden();
- await expect(page.locator('#sidebarNav [data-page="tasks"]')).toHaveAttribute('aria-current','page');
+ await expect(page.locator('#sidebarNav [data-page="tasks"]')).toHaveAttribute('aria-current','location');
+ await expect(page.locator('#sidebarNav [data-console-route="review"]')).toHaveAttribute('aria-current','page');
 
  await page.reload();
  await expect(page.locator('[data-filter="review"]')).toHaveAttribute('aria-pressed','true');

@@ -54,7 +54,7 @@ test('V8.3 global search includes retrieved verified notices and opens selected 
  await expect(page.locator('.search-result')).toHaveCount(1);
  await expect(page.locator('.search-result')).toContainText('公开通知');
  await page.locator('[data-search-open="notice"]').click();
- await expect(page).toHaveURL(/#academic$/);
+ await expect(page).toHaveURL(/#academic\/notices$/);
  await expect(page.locator('#noticeSearch')).toHaveValue(notice1.title);
  await expect(page.locator('#publicNoticeList .x-v7-notice-item')).toHaveCount(1);
  await expect(page.locator('#publicNoticeList .x-v7-notice-item').first()).toHaveAttribute('href',notice1.url);

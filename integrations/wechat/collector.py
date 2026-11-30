@@ -458,14 +458,7 @@ def submit(site: str, token: str, payload: dict) -> dict:
     return result
 
 
-def setup() -> None:
-    site = validate_site(input(f"校序网址 [{DEFAULT_SITE}]：").strip() or DEFAULT_SITE)
-    device_id = input("校序网页中创建的设备 ID：").strip()
-    if not ID.fullmatch(device_id):
-        raise BridgeError("设备 ID 格式错误")
-    token = getpass.getpass("一次性设备凭据（输入不显示）：").strip()
-    if not TOKEN.fullmatch(token):
-        raise BridgeError("设备凭据格式错误")
+def choose_chats() -> list[str]:
     print("逐个输入你允许同步的微信群名。请确保群名与微信显示完全一致；空行结束。")
     chats = []
     while len(chats) < MAX_CHAT:
@@ -477,6 +470,18 @@ def setup() -> None:
         chats.append(name)
     if not chats:
         raise BridgeError("至少选择一个群，不会默认读取全部微信")
+    return chats
+
+
+def setup() -> None:
+    site = validate_site(input(f"校序网址 [{DEFAULT_SITE}]：").strip() or DEFAULT_SITE)
+    device_id = input("校序网页中创建的设备 ID：").strip()
+    if not ID.fullmatch(device_id):
+        raise BridgeError("设备 ID 格式错误")
+    token = getpass.getpass("一次性设备凭据（输入不显示）：").strip()
+    if not TOKEN.fullmatch(token):
+        raise BridgeError("设备凭据格式错误")
+    chats = choose_chats()
     if CONFIG.exists():
         raise BridgeError("已存在桥接配置。请先在校序中撤销旧设备，再手动备份或移走本机配置")
     save_json(CONFIG, {
@@ -489,7 +494,8 @@ def setup() -> None:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="校序 · 微信消息候选同步（复用 Wechat-Todo，不上传原文）")
-    parser.add_argument("command", choices=("setup", "preview", "sync", "status", "verify", "ai-prepare", "ai-check", "ai-submit"))
+    parser.add_argument("command", choices=("setup", "preview", "sync", "status", "verify", "ai-prepare", "ai-check", "ai-submit",
+                                            "manage-enable", "manage-disable", "manage-groups", "scheduled"))
     args = parser.parse_args(argv)
     if args.command == "setup":
         setup()
@@ -516,6 +522,23 @@ def main(argv=None) -> int:
         print("设备已通过校序云端身份验证；未读取或上传任何微信聊天，也未改变同步进度。")
         return 0
     secret = opened(config["hmacDpapi"])
+    import managed_sync
+    if args.command == "manage-groups":
+        with managed_sync.managed_lock():
+            save_json(CONFIG, {**load_config(), "chats": choose_chats()})
+        print("已保存本机授权群；下一次采集检查会刷新网页版名单。")
+        return 0
+    if args.command in ("manage-enable", "manage-disable"):
+        managed_sync.configure(args.command == "manage-enable")
+        return 0
+    if managed_sync.local_settings() is not None:
+        if args.command.startswith("ai-"):
+            raise BridgeError("启用网页管理后，请使用受群聊范围和暂停设置约束的同步模式。")
+        return managed_sync.run(config, secret, args.command)
+    if args.command == "scheduled":
+        now = datetime.now(CHINA)
+        if not 420 <= now.hour * 60 + now.minute <= 1380:
+            return 0
     cursors = read_state()
     if args.command in ("ai-prepare", "ai-check", "ai-submit"):
         from ai_handoff import prepare_ai, check_ai, submit_ai

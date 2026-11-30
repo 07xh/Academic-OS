@@ -1,5 +1,5 @@
-﻿# 校序：北京时间窗口守卫。仅在 07:00–23:00 启动已有 Windows 微信同步器。
-# 计划任务本身每 15 分钟触发；该守卫以 UTC+8 判断，不依赖电脑时区。
+﻿# 校序：每 15 分钟检查同步策略；未开启网页管理时，采集器仍保留 07:00–23:00 窗口。
+# 计划任务本身每 15 分钟触发；旧窗口验证以 UTC+8 判断，不依赖电脑时区。
 # check-time 只用于无副作用测试，绝不读取微信、设备凭据或云端。
 [CmdletBinding()]
 param(
@@ -31,13 +31,14 @@ if ($Command -eq "check-time") {
   if ($allowed) { Write-Output "RUN" } else { Write-Output "SKIP" }
   exit 0
 }
-if (-not $allowed) {
-  Write-Output "跳过：当前不在北京时间 07:00–23:00 同步窗口。"
+$management=Join-Path $env:USERPROFILE ".wechat-cli\xiaoxu-management.json"
+if (-not $allowed -and -not (Test-Path -LiteralPath $management)) {
+  Write-Output "跳过：当前不在本机默认的北京时间 07:00–23:00 同步窗口。"
   exit 0
 }
 $runner=Join-Path $PSScriptRoot "run.ps1"
 if (-not (Test-Path -LiteralPath $runner -PathType Leaf)) {
   throw "未找到现有 Windows 微信采集启动脚本。"
 }
-& $runner sync
+& $runner scheduled
 exit $LASTEXITCODE

@@ -32,3 +32,12 @@ assert.equal(router.resolve(''),null);
 assert.equal(router.fromHash(undefined),null);
 assert.equal(router.resolve(null),null);
 console.log('Web route projection: all legacy hashes, review alias, task filters and unsafe fragment rejection passed');
+for(const tab of ['notices','grades','exams','second','services']){
+ const route=router.fromHash('#academic/'+tab);
+ assert.equal(route.page,'academic');
+ assert.equal(route.academicTab,tab);
+ assert.equal(route.hash,'#academic/'+tab);
+}
+assert.equal(router.fromHash('#academic').academicTab,'notices');
+assert.equal(router.fromHash('#academic/__proto__'),null);
+assert.equal(router.fromHash('#academic/exams?extra=1'),null);

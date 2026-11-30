@@ -221,7 +221,7 @@ test('V7 home prioritizes courses, tasks and official notice entry without showi
  await page.goto('/');
  await expect(page.locator('.v4-hero')).toBeVisible();
  await expect(page.locator('.v4-main-widgets [data-home-widget]')).toHaveCount(2);
- await expect(page.locator('#app [data-page="academic"]')).toBeVisible();
+ await expect(page.locator('#app a[href="#academic/notices"]')).toBeVisible();
  await expect(page.locator('#app .v4-scene-grid')).toHaveCount(0);
  await page.locator('.x-v7-optional-widgets summary').click();
  await expect(page.locator('.v4-extra-widgets [data-home-widget="weather"]')).toBeVisible();

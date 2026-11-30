@@ -23,7 +23,7 @@ test('desktop gets workspace sidebar; mobile retains five-button navigation',asy
   await expect(page.locator('[data-task-review-view]')).toBeVisible();
   await connection.click();
   await expect(page).toHaveURL(/#settings$/);
-  await expect(sidebar.locator('[data-page="profile"]')).toHaveAttribute('aria-current','page');
+  await expect(connection).toHaveAttribute('aria-current','page');
  }else{
   await expect(page.locator('.xu-webnav-heading')).toBeHidden();
   await expect(sidebar.locator('button[data-page]')).toHaveCount(5);
