@@ -294,7 +294,6 @@ def _normalise_task_subject(value):
         r"取消|作废|撤销|更正|修正|补充|通知|提醒|安排|要求|之前|此前|本次|此次|请看|如下|"
         r"截止前|\bddl\b|\bdeadline\b",
         " ", value)
-    value = re.sub(r"第\s*\d+\s*(?:章|节|次)", " ", value)
     return re.sub(r"[\W_]+", "", value, flags=re.UNICODE)[:80]
 
 
