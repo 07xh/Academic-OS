@@ -92,7 +92,7 @@ document.addEventListener('submit',e=>{
  }
  const p={enabled:d.has('enabled'),days:d.getAll('days').map(Number),start:minute(d.get('start')),end:minute(d.get('end')),interval:Number(d.get('interval')),
   disabledGroups:row.groups.filter(g=>!picked.has(g.key)).map(g=>g.key),senderRoles,
-  scope:{school:String(d.get('scopeSchool')||'').trim(),campus:String(d.get('scopeCampus')||'').trim(),grade:String(d.get('scopeGrade')||'').trim(),major:String(d.get('scopeMajor')||'').trim(),class:String(d.get('scopeClass')||'').trim(),ownRoles:splitTerms(d.get('ownRoles')),excludePhrases:splitTerms(d.get('excludePhrases'))}};
+  scope:{school:String(d.get('scopeSchool')||'').trim(),campus:String(d.get('scopeCampus')||'').trim(),grade:String(d.get('scopeGrade')||'').trim(),major:String(d.get('scopeMajor')||'').trim(),class:String(d.get('scopeClass')||'').trim(),ownRoles:splitTerms(d.get('ownRoles')),excludePhrases:splitTerms(d.get('excludePhrases'))},rules:row.policy.rules};
  if(!p.days.length||p.start>p.end){note='请选择运行日期并检查时间范围。';update();return;}
  void work(async()=>{const r=await api('control','PATCH',{id:row.id,revision:row.revision,policy:p});controls=controls.map(x=>x.id===row.id?r.device:x);note='运行策略已保存，等待本机运行器读取。';});
 });

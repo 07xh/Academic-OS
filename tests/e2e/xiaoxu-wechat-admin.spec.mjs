@@ -4,7 +4,7 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
  const id='wxd_'+'a'.repeat(24),group='b'.repeat(43),other='c'.repeat(43);
  let device={id,revision:1,appliedRevision:1,state:'waiting',lastContactAt:new Date().toISOString(),
   groups:[{key:group,label:'高数群'},{key:other,label:'制图群'}],groupMetrics:{},
-  policy:{enabled:true,start:420,end:1380,interval:15,days:[0,1,2,3,4,5,6],disabledGroups:[],senderRoles:[],scope:{school:'',campus:'',grade:'',major:'',class:'',ownRoles:[],excludePhrases:[]}},
+  policy:{enabled:true,start:420,end:1380,interval:15,days:[0,1,2,3,4,5,6],disabledGroups:[],senderRoles:[],scope:{school:'',campus:'',grade:'',major:'',class:'',ownRoles:[],excludePhrases:[]},rules:{extraHomework:[],extraExam:[],extraSignup:[],extraActivity:[],ignorePhrases:[],associationSeconds:180,duplicateWindowDays:7}},
   waitingForRun:false};
  const privatePaths=[];
  const patchRevisions=[];
@@ -37,6 +37,7 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
     expect(input.policy.scope.campus).toBe('江淮校区');
     expect(input.policy.scope.ownRoles).toEqual(['学习委员']);
     expect(input.policy.senderRoles).toEqual([{groupKey:group,senderName:'张老师',role:'teacher'}]);
+    expect(input.policy.rules).toEqual(device.policy.rules);
     device={...device,revision:device.revision+1,policy:input.policy};
    }
    return route.fulfill({json:{device}});
