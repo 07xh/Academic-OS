@@ -759,7 +759,8 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
             elif deadline.get("precision") == "ambiguous":
                 notice_scope = "ambiguous:" + str(deadline.get("expression") or "")
             else:
-                notice_scope = "day:" + datetime.fromtimestamp(primary["sentTs"], CHINA).date().isoformat()
+                duplicate_days = rules.get("duplicateWindowDays", 7)
+                notice_scope = "window:" + str(int(primary["sentTs"]) // (duplicate_days * 86400))
             notice_key = fingerprint(secret, "notice", task_key, notice_scope)
         else:
             notice_key = ""
@@ -775,6 +776,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
             "chatKey": group["chatKey"],
             "chatLabel": group["chatLabel"],
             "senderName": sender_name,
+            "senderRole": next((item.get("senderRole") for item in all_text_events if item.get("senderRole")), ""),
             "kind": primary["task"]["kind"],
             "title": primary["task"]["title"],
             "sentAt": datetime.fromtimestamp(primary["sentTs"], CHINA).strftime("%Y-%m-%d %H:%M:%S"),
@@ -792,6 +794,8 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
 def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                    reader=None, now_ts=None) -> tuple[list[dict], dict, list[str]]:
     now_ts = int(time.time()) if now_ts is None else int(now_ts)
+    config_rules = config.get("rules") if isinstance(config.get("rules"), dict) else {}
+    sender_roles = config.get("senderRoles") if isinstance(config.get("senderRoles"), list) else []
     if reader is None:
         # 复用已安装的 wechat-cli-plus 及其联系人/Name2Id 解析。
         # 读取全部新增文字消息和支持的文件/链接卡片，之后才执行本地任务规则。
@@ -895,6 +899,12 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
             event["chatLabel"] = contract_text(chat, 80)
             identity = event.get("senderIdentity") or event.get("senderName")
             event["senderKey"] = fingerprint(secret, "sender", chat, identity) if identity else ""
+            event["senderRole"] = next((
+                item["role"] for item in sender_roles
+                if isinstance(item, dict) and item.get("groupKey") == group_key
+                and isinstance(item.get("senderName"), str)
+                and item["senderName"].casefold() == str(event.get("senderName") or "").casefold()
+            ), "")
             event["messageKey"] = fingerprint(
                 secret, "msg", chat, event["shard"], event["localId"], ts
             )
@@ -904,7 +914,7 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
             elif event["kind"] in ("file", "link"):
                 resource_total += 1
                 resource_events.append(event)
-        candidates.extend(_merge_candidate_events(text_events, resource_events, secret))
+        candidates.extend(_merge_candidate_events(text_events, resource_events, secret, config_rules))
         next_cursors[chat] = max_ts or now_ts
         summary.append(f"已选群：扫描 {total} 条消息（文字 {text_total}，资料 {resource_total}）")
     unique = {item["candidateKey"]: item for item in candidates}
