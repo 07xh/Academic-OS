@@ -11,7 +11,7 @@ import {listWechatControls,pollWechatControl,reportWechatControl,saveWechatContr
 import {onRequestPost as controlRoute} from '../functions/api/v1/wechat/control.js';
 import {onRequestGet as retiredCandidatesGet} from '../functions/api/v1/wechat/candidates.js';
 import {onRequestPost as retiredCandidatePost} from '../functions/api/v1/wechat/candidates/[id].js';
-import {onRequestPost as retiredIngestPost} from '../functions/api/v1/wechat/ingest.js';
+import {onRequest as retiredIngest} from '../functions/api/v1/wechat/ingest.js';
 import {onRequestGet as retiredMonitorGet} from '../functions/api/v1/wechat/monitor.js';
 
 globalThis.crypto??=webcrypto;
@@ -98,11 +98,18 @@ assert.ok((await listWechatDevices(db,owner))[0].revokedAt);
 for (const [name,response] of [
  ['candidate list',await retiredCandidatesGet()],
  ['candidate review write',await retiredCandidatePost()],
- ['D1 ingest write',await retiredIngestPost()],
  ['legacy candidate monitor',await retiredMonitorGet()]
 ]) {
  assert.equal(response.status,410,name+' must stay retired');
  assert.equal((await response.json()).canonical,'ticktick',name+' must direct callers to TickTick');
+}
+for (const method of ['GET','POST','PUT','PATCH','DELETE','OPTIONS']) {
+ const response=await retiredIngest({request:new Request(
+  'https://academic.example/api/v1/wechat/ingest',{method}
+ )});
+ assert.equal(response.status,410,'D1 ingest '+method+' must stay retired');
+ assert.equal((await response.json()).canonical,'ticktick',
+  'D1 ingest '+method+' must direct callers to TickTick');
 }
 assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM academic_wechat_candidates').get().n,0,
  'retired task endpoints must not create D1 candidate rows');

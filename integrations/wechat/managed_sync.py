@@ -11,6 +11,7 @@ import urllib.error
 import urllib.request
 
 import collector as bridge
+from http_utils import NoRedirect
 
 CONTROL = bridge.CONFIG.with_name("xiaoxu-management.json")
 LOCK = bridge.CONFIG.with_name("xiaoxu-management.lock")
@@ -80,7 +81,7 @@ def request(config, token, payload):
         url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"), method="POST",
         headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
                  "Accept": "application/json", "User-Agent": "Xiaoxu-Desktop-Connector/1.0"})
-    opener = urllib.request.build_opener(bridge.NoRedirect(), ControlHTTPSHandler())
+    opener = urllib.request.build_opener(NoRedirect(), ControlHTTPSHandler())
     # Running without a command refreshes status without claiming work or appending history.
     repeatable = payload.get("op") == "poll" or (
         payload.get("op") == "report" and payload.get("state") == "running" and payload.get("request") == 0

@@ -1,6 +1,9 @@
 /* Idempotent, fail-closed production migration of the existing Academic OS D1.
+ * This remains part of the Cloudflare Pages deploy workflow to provision and
+ * upgrade legacy WeChat device/control metadata. The current task source of truth
+ * is TickTick: this migration does not restore the retired D1 candidate inbox or
+ * read task rows, device credentials, message contents, or school sessions.
  * Reuses the Cloudflare project binding verifier and remote query helpers.
- * Never reads task rows, device credentials, message contents, or school sessions.
  */
 import {api,remoteRows,localWrangler} from './bootstrap-academic-d1-production.mjs';
 import {exactProductionDatabase} from './audit-academic-d1-production.mjs';

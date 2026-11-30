@@ -9,10 +9,12 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import json
 import re
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+from http_utils import NoRedirect
+from task_subject import normalize_task_subject
 
 ENDPOINT = "https://mcp.dida365.com"
 PROTOCOL = "2025-03-26"
@@ -30,12 +32,6 @@ MAX_LINKS = 3
 
 class TickTickError(Exception):
     pass
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    """Never forward the TickTick PAT to a redirect target."""
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
 
 
 def _read_response(response):
@@ -286,26 +282,8 @@ def _record_message_markers(record, marker=""):
 
 
 def _normalise_task_subject(value):
-    value = str(value or "").casefold()
-    value = re.sub(r"^【(?:取消|改期|更正)通知待审核】", "", value)
-    value = re.sub(r"https?://\S+|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|(?<!\d)1[3-9]\d{9}(?!\d)", " ", value)
-    value = re.sub(r"20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?(?:之前|前)?", " ", value)
-    value = re.sub(r"\d{1,2}月\d{1,2}日?(?:之前|前)?", " ", value)
-    value = re.sub(
-        r"大后天|后天|明天|明日|明晚|今天|今日|今晚|"
-        r"下(?:周末|星期末|礼拜末|周|星期|礼拜)[一二三四五六日天]?(?:之前|前)?|"
-        r"(?:本|这)(?:周末|星期末|礼拜末|周|星期|礼拜)[一二三四五六日天]?(?:之前|前)?|"
-        r"周末|周[一二三四五六日天](?:之前|前)?|星期[一二三四五六日天](?:之前|前)?|礼拜[一二三四五六日天](?:之前|前)?|"
-        r"(?:下个月底|下月末|本月底|本月末|这月末|(?<!下个)(?<!下)月底|本月|这月)|"
-        r"\d{1,3}\s*天后(?:之前|前)?|\d{1,2}\s*周后|\d{1,2}\s*个工作日后",
-        " ", value)
-    value = re.sub(
-        r"请于|请在|请(?:大家|同学们|各位)?|各位|同学们|大家|务必|记得|尽快|及时|按时|完成|提交|上交|"
-        r"截止(?:时间|日期)?|原定|现在|现|改为|改到|延期|推迟|延后|顺延|提前|调整|变更|"
-        r"取消|作废|撤销|更正|修正|补充|通知|提醒|安排|要求|之前|此前|本次|此次|请看|如下|"
-        r"截止前|\bddl\b|\bdeadline\b",
-        " ", value)
-    return re.sub(r"[\W_]+", "", value, flags=re.UNICODE)[:80]
+    """Normalize existing TickTick task titles using the shared rules."""
+    return normalize_task_subject(value, strip_review_prefix=True)
 
 
 def _safe_links(value):
@@ -723,10 +701,6 @@ def _append_missing_resources(client, existing, record, marker, notice_marker=""
         "task_id": str(task_id), "task": task, "client_timezone": CLIENT_TZ
     })
     return True
-
-
-def _already_exists(client, record, marker, open_tasks, completed_tasks, notice_marker=""):
-    return _find_existing_task(client, record, marker, open_tasks, completed_tasks, notice_marker) is not None
 
 
 def _due_date(deadline):

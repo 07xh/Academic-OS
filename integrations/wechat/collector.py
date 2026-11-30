@@ -23,17 +23,14 @@ import os
 from pathlib import Path
 import re
 import secrets
-import socket
 import sqlite3
-import ssl
 import sys
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 from attachment_text import extract_attachment_text
 from message_enrichment import parse_app_message, resolve_exact_local_file
+from task_subject import normalize_task_subject
 
 CHINA = timezone(timedelta(hours=8))
 DEFAULT_SITE = "https://dorm.0701000.xyz"
@@ -60,7 +57,6 @@ IGNORE_TASK_WORDS = re.compile(r"已收齐", re.I)
 CANCEL_ACTION = re.compile(r"取消|作废|撤销|终止|不再举行|不再开展|无需提交|不需要提交|不用提交|不必提交|无需报名|不需要报名|不用报名|不再收取", re.I)
 CORRECTION_ACTION = re.compile(r"更正|修正|纠正|以.{1,12}为准|原定.{0,12}(?:有误|错误)", re.I)
 RESCHEDULE_ACTION = re.compile(r"延期|推迟|延后|顺延|改期|改到|调整到|调整为|更改为|变更为|截止(?:时间|日期)?(?:改为|改到|调整为|调整到)|延长(?:至|到)|提前(?:至|到)", re.I)
-SUBJECT_STOP_WORDS = re.compile(r"请于|请(?:大家|同学们|各位)?|各位|同学们|大家|务必|记得|尽快|及时|按时|完成|提交|上交|截止(?:时间|日期)?|前|原定|现|现在|改为|改到|延期|推迟|延后|顺延|提前|调整|变更|取消|作废|撤销|更正|修正|补充|通知|提醒|安排|要求|之前|此前|本次|此次|请看|如下|截止前|之前|\bddl\b|\bdeadline\b", re.I)
 # Link extraction keeps the URL body away from adjacent Chinese text: real
 # chat links percent-encode non-ASCII, so raw CJK/full-width characters mark
 # the boundary between the URL and the surrounding sentence.
@@ -91,12 +87,6 @@ TOKEN = re.compile(r"^wxu_[A-Za-z0-9_-]{43}$")
 
 class BridgeError(Exception):
     pass
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    # Device credentials are never forwarded to a redirect target.
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
 
 
 # Windows DPAPI: encrypt the pairing token and local HMAC key for the
@@ -488,24 +478,8 @@ def _event_action(text: str) -> str:
 
 
 def _task_subject(text: str) -> str:
-    """Remove dates and generic announcement verbs to form a conservative task key."""
-    value = CLEAN_URL.sub(" ", str(text or "")).casefold()
-    value = CLEAN_EMAIL.sub(" ", value)
-    value = CLEAN_PHONE.sub(" ", value)
-    value = re.sub(r"20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?(?:之前|前)?", " ", value)
-    value = re.sub(r"\d{1,2}月\d{1,2}日?(?:之前|前)?", " ", value)
-    for pattern in (
-        r"大后天|后天|明天|明日|明晚|今天|今日|今晚|"
-        r"下(?:周末|星期末|礼拜末|周|星期|礼拜)[一二三四五六日天]?(?:之前|前)?|"
-        r"(?:本|这)(?:周末|星期末|礼拜末|周|星期|礼拜)[一二三四五六日天]?(?:之前|前)?|"
-        r"周末|周[一二三四五六日天](?:之前|前)?|星期[一二三四五六日天](?:之前|前)?|礼拜[一二三四五六日天](?:之前|前)?|"
-        r"(?:下个月底|下月末|本月底|本月末|这月末|(?<!下个)(?<!下)月底|本月|这月)|"
-        r"\d{1,3}\s*天后|\d{1,2}\s*周后|\d{1,2}\s*个工作日后",
-    ):
-        value = re.sub(pattern, " ", value)
-    value = SUBJECT_STOP_WORDS.sub(" ", value)
-    value = re.sub(r"[\W_]+", "", value, flags=re.UNICODE)
-    return value[:80]
+    """Normalize source text through the shared task-subject rules."""
+    return normalize_task_subject(text)
 
 
 def _non_actionable_personal_message(text: str, action: str = "create") -> bool:
@@ -628,12 +602,6 @@ def _scope_aliases(value) -> list[str]:
     return [str(item).strip() for item in values if isinstance(item, str) and item.strip()]
 
 
-def _scope_normalise(value: str) -> str:
-    value = str(value or "").casefold().strip()
-    value = re.sub(r"(校区|专业|年级|班级|级|班)$", "", value)
-    return re.sub(r"[\W_]+", "", value, flags=re.UNICODE)
-
-
 def _scope_is_target(text: str, start: int, end: int) -> bool:
     before = text[max(0, start - 14):start]
     after = text[end:min(len(text), end + 12)]
@@ -712,22 +680,7 @@ def _nearest_candidate_group(groups: list[dict], event: dict, window_seconds: in
 
 
 
-NOTICE_STOP_WORDS = re.compile(
-    r"请于|请在|请|务必|按时|截止|之前|前|提交|上交|完成|安排|通知|提醒|要求|"
-    r"补充|更正|模板|附件|链接|入口|格式|下载|上传|请看|说明|注意|"
-    r"(?:本|这|下)?(?:周|星期|礼拜)[一二三四五六日天]|周末|"
-    r"今天|明天|后天|大后天|下个月底|下月底|本月底|本月末|月底|"
-    r"\d{1,3}天后"
-)
 
-
-def _notice_signature(title: str) -> str:
-    value = str(title or "").casefold()
-    value = re.sub(r"\d{4}\s*[年./-]\s*\d{1,2}\s*[月./-]\s*\d{1,2}日?", "", value)
-    value = re.sub(r"\d{1,2}\s*月\s*\d{1,2}日?", "", value)
-    value = NOTICE_STOP_WORDS.sub("", value)
-    value = re.sub(r"[\W_]+", "", value)
-    return value[:120]
 
 
 def _merge_duplicate_notices(records: list[dict]) -> list[dict]:
@@ -1269,6 +1222,8 @@ def main(argv=None) -> int:
     if managed_sync.local_settings() is not None:
         return managed_sync.run(config, secret, args.command)
     if args.command == "scheduled":
+        # Defense in depth: scheduled-run.ps1 applies the same Beijing window
+        # before launching this command; direct CLI calls must not bypass it.
         now = datetime.now(CHINA)
         if not 420 <= now.hour * 60 + now.minute <= 1380:
             return 0

@@ -26,6 +26,17 @@ class ManagedSyncTests(unittest.TestCase):
         group_key = lambda label: managed.bridge.fingerprint(self.key, "chat", label)
         self.first, self.second = group_key("高数"), group_key("制图")
 
+    def test_redirect_handler_never_forwards_device_token(self):
+        from urllib.request import Request
+        handler = managed.NoRedirect()
+        request = Request(
+            "https://dorm.0701000.xyz/api/v1/wechat/control",
+            headers={"Authorization": "Bearer secret"},
+        )
+        self.assertIsNone(handler.redirect_request(
+            request, None, 302, "Found", {}, "https://attacker.invalid/collect"
+        ))
+
     def test_schedule_uses_beijing_weekday_and_interval(self):
         when = datetime(2026, 11, 29, 23, 0, tzinfo=timezone.utc)
         self.policy["days"] = [0]
