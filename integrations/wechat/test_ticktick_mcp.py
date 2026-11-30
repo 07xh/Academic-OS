@@ -465,6 +465,41 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(result["duplicates"], 1)
         self.assertIn(("get_task_by_id", {"id": "existing-task"}), clients[0].calls)
 
+    def test_legacy_task_matches_by_exact_chat_and_subject_then_gets_stable_markers(self):
+        task_key = "t" * 43
+        chat_key = "c" * 43
+        record = {
+            **self.record,
+            "messageKey": "upgrade-message-key",
+            "noticeKey": "u" * 43,
+            "taskKey": task_key,
+            "chatKey": chat_key,
+            "taskSubject": "高数作业",
+            "title": "本周五前提交高数作业",
+            "sourceMessage": "提醒：本周五前提交高数作业",
+            "sourceMessages": ["提醒：本周五前提交高数作业"],
+        }
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.open_tasks = [{"id": "legacy-task", "title": "周五前提交高数作业"}]
+            client.details["legacy-task"] = {
+                "id": "legacy-task", "projectId": "project-review",
+                "content": "来源：高数课程群 · 张老师 · 2026-11-29 18:00:00\\n内容：周五前提交高数作业",
+            }
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(result["updated"], 1)
+        update = next(args["task"] for name, args in clients[0].calls if name == "update_task")
+        self.assertIn(ticktick_mcp._task_marker(task_key), update["content"])
+        self.assertIn(ticktick_mcp._chat_marker(chat_key), update["content"])
+        self.assertIn(ticktick_mcp._marker("upgrade-message-key"), update["content"])
+
     def test_missing_create_id_fails_closed(self):
         class BadClient(FakeClient):
             def call(self, name, args):
