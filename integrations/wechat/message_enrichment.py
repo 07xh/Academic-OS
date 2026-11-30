@@ -91,7 +91,7 @@ def parse_app_message(
     if app_type == 57:
         reference = appmsg.find(".//refermsg")
         quoted_text = _clean(
-            reference.findtext("content") if reference is not None else "", 1200
+            reference.findtext("content") if reference is not None else "", 160
         )
         quoted_sender = _clean(
             reference.findtext("displayname") if reference is not None else "", 80
@@ -100,7 +100,7 @@ def parse_app_message(
         if not reference_title and not quoted_text:
             return None
         return {
-            "kind": "reference",
+            "kind": "text",
             "title": reference_title,
             "quotedText": quoted_text,
             "quotedSenderName": quoted_sender,
