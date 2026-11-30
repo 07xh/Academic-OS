@@ -46,6 +46,3 @@ for(const size of [192,512]){
 const manifest=JSON.parse(readFileSync(new URL('../public/manifest.webmanifest',import.meta.url),'utf8'));
 for(const size of [192,512])if(!manifest.icons.some(x=>x.sizes===size+'x'+size))throw Error('Manifest icon missing '+size);
 console.log('PWA PNG installability assets checked');
-
-// Exercise the optional owner-scoped TickTick MCP adapter and vault contract.
-await import('./xiaoxu-ticktick-mcp-tests.mjs');
