@@ -421,6 +421,67 @@ def _nearest_candidate_group(groups: list[dict], event: dict) -> dict | None:
     return min(matches, key=lambda item: (item[0], item[1]))[2] if matches else None
 
 
+
+NOTICE_STOP_WORDS = re.compile(
+    r"请于|请在|请|务必|按时|截止|之前|前|提交|上交|完成|安排|通知|提醒|要求|"
+    r"补充|更正|模板|附件|链接|入口|格式|下载|上传|请看|说明|注意|本周|这周|下周|"
+    r"今天|明天|后天|大后天|周末|月底"
+)
+
+
+def _notice_signature(title: str) -> str:
+    value = str(title or "").casefold()
+    value = re.sub(r"\d{4}\s*[年./-]\s*\d{1,2}\s*[月./-]\s*\d{1,2}日?", "", value)
+    value = re.sub(r"\d{1,2}\s*月\s*\d{1,2}日?", "", value)
+    value = NOTICE_STOP_WORDS.sub("", value)
+    value = re.sub(r"[\W_]+", "", value)
+    return value[:120]
+
+
+def _merge_duplicate_notices(records: list[dict]) -> list[dict]:
+    merged = {}
+    for record in records:
+        key = record.get("noticeKey")
+        if not key:
+            merged[(record["candidateKey"],)] = record
+            continue
+        target = merged.get(key)
+        if target is None:
+            merged[key] = record
+            continue
+        for field in ("sourceMessages", "links", "linkCards", "attachments"):
+            existing = target.setdefault(field, [])
+            seen = {
+                (item.get("name"), item.get("extension"), item.get("sizeBytes"))
+                if field == "attachments" and isinstance(item, dict)
+                else (item.get("title"), item.get("url"), item.get("kind"))
+                if field == "linkCards" and isinstance(item, dict)
+                else item
+                for item in existing
+            }
+            for item in record.get(field, []):
+                identity = (
+                    (item.get("name"), item.get("extension"), item.get("sizeBytes"))
+                    if field == "attachments" and isinstance(item, dict)
+                    else (item.get("title"), item.get("url"), item.get("kind"))
+                    if field == "linkCards" and isinstance(item, dict)
+                    else item
+                )
+                if identity not in seen:
+                    existing.append(item)
+                    seen.add(identity)
+        if not target.get("senderName") and record.get("senderName"):
+            target["senderName"] = record["senderName"]
+        if target.get("deadline", {}).get("precision") != "date" and record.get("deadline", {}).get("precision") == "date":
+            target["deadline"] = record["deadline"]
+        target["sourceMessages"] = target["sourceMessages"][:8]
+        target["links"] = target["links"][:MAX_LINKS]
+        target["linkCards"] = target["linkCards"][:MAX_LINKS]
+        target["attachments"] = target["attachments"][:10]
+        target["sourceMessage"] = contract_text("；".join(target["sourceMessages"]), 3000)
+    return sorted(merged.values(), key=lambda item: (int(item["sentAtTs"]), item["candidateKey"]))
+
+
 def _merge_candidate_events(text_events: list[dict], resource_events: list[dict],
                             secret: bytes) -> list[dict]:
     """合并同一发言人的补充消息，并关联附近的文件/链接卡片。"""
@@ -524,7 +585,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
 
         primary_key = primary["messageKey"]
         sender_name = next((item["senderName"] for item in all_text_events if item["senderName"]), "")
-        records.append({
+        record = {
             "messageKey": primary_key,
             "candidateKey": fingerprint(secret, "candidate", primary_key, 0),
             "chatKey": group["chatKey"],
@@ -540,7 +601,16 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
             "attachments": attachments[:10],
             "sourceMessages": source_messages[:8],
             "sourceMessage": contract_text("；".join(source_messages), 3000),
-        })
+        }
+        signature = _notice_signature(record["title"])
+        if len(signature) >= 3:
+            scope = deadline.get("date") if deadline.get("precision") == "date" else f"week:{record['sentAtTs'] // (7 * 86400)}"
+            record["noticeKey"] = fingerprint(
+                secret, "notice", record["chatKey"], record["kind"], signature, scope
+            )
+        else:
+            record["noticeKey"] = ""
+        records.append(record)
     return sorted(records, key=lambda item: (int(item["sentAtTs"]), item["candidateKey"]))
 
 
@@ -663,7 +733,8 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
         next_cursors[chat] = max_ts or now_ts
         summary.append(f"已选群：扫描 {total} 条消息（文字 {text_total}，资料 {resource_total}）")
     unique = {item["candidateKey"]: item for item in candidates}
-    return sorted(unique.values(), key=lambda item: (int(item["sentAtTs"]), item["candidateKey"])), next_cursors, summary
+    ordered = sorted(unique.values(), key=lambda item: (int(item["sentAtTs"]), item["candidateKey"]))
+    return _merge_duplicate_notices(ordered), next_cursors, summary
 
 
 def choose_chats() -> list[str]:
