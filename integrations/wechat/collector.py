@@ -183,8 +183,58 @@ def contract_text(value: str, max_units: int) -> str:
     return "".join(output).strip()
 
 
+def _month_end(year: int, month: int) -> date:
+    if month == 12:
+        return date(year, 12, 31)
+    return date(year, month + 1, 1) - timedelta(days=1)
+
+
+def _relative_due_date(text: str, sent: date) -> date | None:
+    weekdays = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 6, "天": 6}
+    week_start = sent - timedelta(days=sent.weekday())
+
+    if "大后天" in text:
+        return sent + timedelta(days=3)
+    if "后天" in text:
+        return sent + timedelta(days=2)
+    if re.search(r"明天|明日", text):
+        return sent + timedelta(days=1)
+    if re.search(r"今天|今日", text):
+        return sent
+    if re.search(r"下(?:周末|星期末|礼拜末)", text):
+        return week_start + timedelta(days=13)
+    if re.search(r"(?:本周末|这周末|本星期末|这星期末|本礼拜末|这礼拜末|周末)", text):
+        return week_start + timedelta(days=6)
+
+    next_week = re.search(r"下(?:周|星期|礼拜)([一二三四五六日天])", text)
+    if next_week:
+        return week_start + timedelta(days=7 + weekdays[next_week.group(1)])
+    this_week = re.search(r"(?:本|这)(?:周|星期|礼拜)([一二三四五六日天])", text)
+    if this_week:
+        return week_start + timedelta(days=weekdays[this_week.group(1)])
+    weekday = re.search(r"(?:周|星期|礼拜)([一二三四五六日天])", text)
+    if weekday:
+        target = weekdays[weekday.group(1)]
+        delta = (target - sent.weekday()) % 7
+        return sent + timedelta(days=delta)
+
+    if re.search(r"下(?:个月|月)底", text):
+        year, month = (sent.year + 1, 1) if sent.month == 12 else (sent.year, sent.month + 1)
+        return _month_end(year, month)
+    if re.search(r"(?:本月|这月|月底)", text):
+        return _month_end(sent.year, sent.month)
+
+    days_after = re.search(r"(?<!\d)(\d{1,3})\s*天后", text)
+    if days_after:
+        count = int(days_after.group(1))
+        if 1 <= count <= 365:
+            return sent + timedelta(days=count)
+    return None
+
+
 def due_date(text: str, sent_ts: int) -> dict:
     sent = datetime.fromtimestamp(sent_ts, CHINA).date()
+    # Explicit calendar dates take precedence over relative expressions.
     for regex in (DAY_ISO, DAY_SHORT):
         m = regex.search(text)
         if not m:
@@ -201,6 +251,9 @@ def due_date(text: str, sent_ts: int) -> dict:
             return {"precision": "date", "date": parsed.isoformat()}
         except ValueError:
             continue
+    relative = _relative_due_date(text, sent)
+    if relative is not None:
+        return {"precision": "date", "date": relative.isoformat()}
     return {"precision": "unknown"}
 
 
@@ -536,7 +589,7 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                                 yield {**common, "kind": "text", "text": body}
                                 continue
                             parsed = parse_app_message(
-                                body, local_type, int(ts), table["db_path"], extract_https_links
+                                body, local_type, int(ts), app.db_dir, extract_https_links
                             )
                             if not parsed:
                                 continue
