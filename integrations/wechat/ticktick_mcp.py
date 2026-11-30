@@ -17,6 +17,7 @@ ENDPOINT = "https://mcp.dida365.com"
 PROTOCOL = "2025-03-26"
 CLIENT_TZ = "Asia/Shanghai"
 REVIEW_TAG = "微信待审核"
+REVIEW_PROJECT = "微信待确认"
 SOURCE_MARKER = "【校序微信消息ID:"
 MAX_RESPONSE = 2_000_000
 MAX_LINKS = 3
@@ -125,7 +126,7 @@ class Client:
         listed = self.rpc("tools/list", {})
         rows = listed.get("tools", []) if isinstance(listed, dict) else []
         self.tools = {row.get("name"): row for row in rows if isinstance(row, dict) and isinstance(row.get("name"), str)}
-        required = {"list_tags", "create_tag", "filter_tasks", "list_completed_tasks_by_date", "search", "get_task_by_id", "create_task"}
+        required = {"list_projects", "create_project", "list_tags", "create_tag", "filter_tasks", "list_completed_tasks_by_date", "get_task_by_id", "create_task"}
         missing = required - set(self.tools)
         if missing:
             raise TickTickError("滴答 MCP 缺少必要工具：" + ", ".join(sorted(missing)))
@@ -156,7 +157,7 @@ def _items(value):
     if isinstance(value, list):
         return value
     if isinstance(value, dict):
-        for key in ("result", "tasks", "items", "tags"):
+        for key in ("result", "tasks", "items", "tags", "projects"):
             if isinstance(value.get(key), list):
                 return value[key]
     return []
@@ -166,9 +167,11 @@ def _task_detail(client, result):
     task_id = result.get("id") or result.get("taskId")
     if not isinstance(task_id, str) or not task_id:
         return None
-    value = client.call("get_task_by_id", {"task_id": task_id})
+    value = client.call("get_task_by_id", {"id": task_id})
     if isinstance(value, dict) and isinstance(value.get("result"), dict):
         value = value["result"]
+    if isinstance(value, dict) and isinstance(value.get("task"), dict):
+        value = value["task"]
     return value if isinstance(value, dict) else None
 
 
@@ -180,36 +183,68 @@ def _ensure_review_tag(client):
     client.call("create_tag", {"tag": {"name": REVIEW_TAG, "label": REVIEW_TAG, "type": 1}})
 
 
+def _project_id(value):
+    if not isinstance(value, dict):
+        return None
+    for key in ("result", "project", "data"):
+        nested = value.get(key)
+        if isinstance(nested, dict):
+            value = nested
+            break
+    for key in ("id", "projectId", "project_id"):
+        candidate = value.get(key)
+        if isinstance(candidate, (str, int)) and str(candidate).strip():
+            return str(candidate).strip()
+    return None
+
+
+def _ensure_review_project(client):
+    def find_project():
+        projects = _items(client.call("list_projects", {"offset": 0, "limit": 100}))
+        for row in projects:
+            if not isinstance(row, dict) or row.get("name") != REVIEW_PROJECT or row.get("closed") is True:
+                continue
+            project_id = row.get("id") or row.get("projectId") or row.get("project_id")
+            if isinstance(project_id, (str, int)) and str(project_id).strip():
+                return str(project_id).strip()
+        return None
+
+    existing = find_project()
+    if existing:
+        return existing
+    created = client.call("create_project", {"name": REVIEW_PROJECT})
+    project_id = _project_id(created)
+    if project_id:
+        return project_id
+    # Some MCP wrappers return a short acknowledgement; re-read the project
+    # list before failing so a successful server-side create is not repeated.
+    project_id = find_project()
+    if project_id:
+        return project_id
+    raise TickTickError("无法确认滴答清单「微信待确认」项目 ID；本轮未创建任务")
+
+
 def _marker(message_key):
     return SOURCE_MARKER + str(message_key) + "】"
 
 
 def _already_exists(client, record, marker, open_tasks, completed_tasks):
-    # Match the upstream three-way check: active tasks, completed tasks,
-    # and keyword search. Compare the stable source marker, never only a
-    # fuzzy title, so separate assignments with the same title survive.
+    # The remote search tool can return empty results for existing tasks.
+    # Prefer the stable source marker in active/completed task content. If a
+    # list row omits content, expand only exact-title matches by task ID.
+    title = " ".join(str(record.get("title") or "").split()).casefold()
     for row in [*open_tasks, *completed_tasks]:
         if not isinstance(row, dict):
             continue
         content = str(row.get("content") or row.get("desc") or "")
         if marker in content:
             return True
-    title = str(record.get("title") or "").strip()
-    found = {}
-    for query in (marker, title):
-        if not query:
-            continue
-        result = client.call("search", {"query": query})
-        for row in _items(result):
-            if isinstance(row, dict):
-                task_id = row.get("id") or row.get("taskId")
-                if isinstance(task_id, str) and task_id:
-                    found[task_id] = row
-    for row in found.values():
-        detail = _task_detail(client, row)
-        content = str((detail or {}).get("content") or (detail or {}).get("desc") or "")
-        if marker in content:
-            return True
+        row_title = " ".join(str(row.get("title") or "").split()).casefold()
+        if title and row_title == title:
+            detail = _task_detail(client, row)
+            detail_content = str((detail or {}).get("content") or (detail or {}).get("desc") or "")
+            if marker in detail_content:
+                return True
     return False
 
 
@@ -257,6 +292,7 @@ def _due_date(deadline):
 def sync_records(token, records, *, client_factory=Client):
     """Create candidates directly in TickTick; caller advances cursor only on success."""
     client = client_factory(token).connect()
+    project_id = _ensure_review_project(client)
     _ensure_review_tag(client)
     now = datetime.now(timezone.utc)
     start = (now - timedelta(days=365)).isoformat(timespec="seconds")
@@ -282,7 +318,7 @@ def sync_records(token, records, *, client_factory=Client):
         chat = str(record.get("chatLabel") or "已授权微信群")
         links = _safe_links(record.get("links"))
         content_lines = [
-            "状态：待 GPT 审核",
+            "状态：待人工确认",
             "来源群聊：" + chat,
             "消息时间：" + sent_at,
             marker,
@@ -291,10 +327,11 @@ def sync_records(token, records, *, client_factory=Client):
         ]
         if links:
             content_lines.extend(["【已过滤敏感参数的消息链接】", *links])
-        content_lines.append("【校序筛选】规则命中；请在 GPT 审核时核实任务性质和日期。")
+        content_lines.append("【校序筛选】本地规则命中；任务性质和日期仍需核实。")
         content = "\n".join(content_lines)
         task = {
             "title": title[:200],
+            "projectId": project_id,
             "content": content[:6000],
             "timeZone": CLIENT_TZ,
             "isAllDay": True,
@@ -309,7 +346,7 @@ def sync_records(token, records, *, client_factory=Client):
             result = result["result"]
         if not isinstance(result, dict) or not (result.get("id") or result.get("taskId")):
             # A timeout after server-side creation is recoverable: the stable
-            # marker is searched on the next run before another create.
+            # marker is checked in active/completed tasks on the next run before another create.
             raise TickTickError("滴答清单未返回任务 ID；本轮游标不推进，重试前会先按消息标识查重")
         created += 1
         open_tasks.append({"id": result.get("id") or result.get("taskId"),
