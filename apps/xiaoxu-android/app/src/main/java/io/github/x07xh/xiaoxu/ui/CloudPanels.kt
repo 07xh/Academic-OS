@@ -46,9 +46,11 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -209,7 +211,12 @@ private fun TickTickPanel(client: CloudClient, state: CloudUiState) {
     val scope = rememberCoroutineScope()
     var token by remember { mutableStateOf("") }
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
-    var selectedProjectId by rememberSaveable { mutableStateOf("") }
+    var selectedProjectId by rememberSaveable {
+        mutableStateOf(state.tickTick?.targetProjectId.orEmpty())
+    }
+    LaunchedEffect(state.tickTick?.targetProjectId) {
+        selectedProjectId = state.tickTick?.targetProjectId.orEmpty()
+    }
     // Never default to the first remote list: that could send school tasks to Inbox/Welcome.
     val selectedProject = state.tickTickProjects.firstOrNull { it.id == selectedProjectId }
 
@@ -298,8 +305,50 @@ private fun TickTickPanel(client: CloudClient, state: CloudUiState) {
                     Text("请先手动选择目标清单；校序不会默认把任务写入第一个清单。",
                         style = MaterialTheme.typography.labelSmall, color = XiaoxuPalette.Ink3)
                 }
+                SecondaryAction(
+                    label = "保存目标清单",
+                    enabled = selectedProject != null && !state.tickTickBusy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    selectedProject?.let { project ->
+                        scope.launch {
+                            client.saveTickTickAutomationSettings(
+                                project.id, state.tickTick?.autoSyncEnabled == true
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("微信明确任务自动接入",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold, color = XiaoxuPalette.Ink)
+                        Text("开启后，新读取到的明确任务会按保守规则自动加入校序并同步到此清单；模糊消息继续待审核。",
+                            style = MaterialTheme.typography.labelSmall, color = XiaoxuPalette.Ink3)
+                    }
+                    Switch(
+                        checked = state.tickTick?.autoSyncEnabled == true,
+                        enabled = !state.tickTickBusy &&
+                            (selectedProject != null || !state.tickTick?.targetProjectId.isNullOrBlank()),
+                        onCheckedChange = { enabled ->
+                            val projectId = selectedProject?.id ?: state.tickTick?.targetProjectId
+                            scope.launch {
+                                client.saveTickTickAutomationSettings(projectId, enabled)
+                            }
+                        }
+                    )
+                }
+                if (state.tickTick?.autoSyncEnabled == true) {
+                    Text("自动接入已开启。当前已有的待审核消息不会被批量导入；仅新上传的候选按规则判断。",
+                        style = MaterialTheme.typography.labelSmall, color = XiaoxuPalette.Ink3)
+                }
                 PrimaryAction(
-                    label = if (state.tickTickBusy) "正在同步" else "同步已审核微信任务",
+                    label = if (state.tickTickBusy) "正在同步" else "手动同步已审核微信任务",
                     enabled = selectedProject != null && !state.tickTickBusy
                 ) {
                     selectedProject?.let { project ->
@@ -308,9 +357,17 @@ private fun TickTickPanel(client: CloudClient, state: CloudUiState) {
                 }
             }
             state.tickTick?.let { connection ->
+                connection.lastAutoSyncAt?.let { at ->
+                    Text(
+                        "最近自动接入：" + at + " · 状态 " +
+                            (connection.lastAutoSyncResult ?: "未知") +
+                            (connection.lastAutoSyncError?.let { " · " + it } ?: ""),
+                        style = MaterialTheme.typography.labelSmall, color = XiaoxuPalette.Ink3
+                    )
+                }
                 connection.lastSyncAt?.let { at ->
                     Text(
-                        "最近同步：" + at + " · 新建 " + connection.lastSyncCreated +
+                        "最近手动/自动同步：" + at + " · 新建 " + connection.lastSyncCreated +
                             " · 已关联 " + connection.lastSyncLinked +
                             " · 跳过 " + connection.lastSyncSkipped,
                         style = MaterialTheme.typography.labelSmall, color = XiaoxuPalette.Ink3
@@ -323,7 +380,7 @@ private fun TickTickPanel(client: CloudClient, state: CloudUiState) {
                 color = if (message.contains("失败") || message.contains("冲突"))
                     XiaoxuPalette.Danger else XiaoxuPalette.Ink2)
         }
-        Text("手动同步；创建前读取目标清单完整的未完成和已完成任务集合，按标题、日期和清单 ID 去重。遇到同名日期冲突或远端结果不确定时暂停，不会盲目重复创建。断开连接不会删除滴答清单中的既有任务。",
+        Text("自动接入只处理新读取的明确任务；模糊内容仍需人工审核。创建前读取目标清单未完成和已完成任务集合，按标题、日期和清单 ID 去重。冲突或远端结果不确定时暂停，不盲目重试。断开连接不会删除滴答清单中的既有任务。",
             style = MaterialTheme.typography.labelSmall, color = XiaoxuPalette.Ink3)
     }
 }
