@@ -297,8 +297,10 @@ def sync_records(token, records, *, client_factory=Client):
     now = datetime.now(timezone.utc)
     start = (now - timedelta(days=365)).isoformat(timespec="seconds")
     end = (now + timedelta(days=1)).isoformat(timespec="seconds")
+    # Include abandoned tasks as well: a user-ignored candidate must not
+    # be recreated if the same batch is retried after an interrupted sync.
     open_tasks = _items(client.call("filter_tasks", {
-        "filter": {"status": [0]}, "client_timezone": CLIENT_TZ
+        "filter": {"status": [0, -1]}, "client_timezone": CLIENT_TZ
     }))
     completed_tasks = _items(client.call("list_completed_tasks_by_date", {
         "search": {"startDate": start, "endDate": end}, "client_timezone": CLIENT_TZ
