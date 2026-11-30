@@ -32,7 +32,7 @@ if (html.includes('<style>')) throw Error('Legacy inline CSS must not return');
 for (const stale of ['function devicesPage()', 'function academicSourceHealth()', 'function checkAcademicSources(', 'function taskSummary(', 'const pad =']) if (html.includes(stale)) throw Error('Retired unused or placeholder logic: '+stale);
 if (!html.includes("theme: 'light'")) throw new Error('V3.3 default light theme missing');
 if (!html.includes('noopener noreferrer')) throw new Error('Safe external links missing');
-for (const feature of ["function homeWidgetContent(id)","function homeLayoutDialog()","homeLayout: defaultHomeLayout()","data-home-widget-up","class=\"home-widget-grid v4-main-widgets x-v7-home-grid\""]) if (!html.includes(feature)) throw new Error('Missing V3.6 dashboard feature: '+feature);
+for (const feature of ["function homeWidgetContent(","function homeLayoutDialog()","homeLayout: defaultHomeLayout()","data-home-widget-up","class=\"home-widget-grid v4-main-widgets x-v7-home-grid\""]) if (!html.includes(feature)) throw new Error('Missing V3.6 dashboard feature: '+feature);
 for(const feature of ['function profilePage()', 'class="v4-hero x-v7-home-intro"', 'data-page="profile"', 'v4-scene-grid'])if(!html.includes(feature))throw new Error('Missing V4 UX: '+feature);
 for(const feature of ['function academicPage()', 'data-academic-tab', 'aria-label="主导航"']) if(!html.includes(feature)) throw Error('Missing V7 academic top-navigation feature: '+feature);
 console.log('校序 V7 syntax, academic top-navigation and legacy compatibility checks passed');

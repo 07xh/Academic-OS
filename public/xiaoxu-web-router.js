@@ -13,11 +13,16 @@
   campus:'academic',scenes:'profile',nfc:'profile',life:'profile',
   settings:'profile',study:'timetable'
  });
+ const academicTabs=new Set(['notices','grades','exams','second','services']);
  function resolve(target){
   if(typeof target!=='string')return null;
   // #review is a view of the existing tasks page, not a second task backend.
   if(target==='review')return {page:'tasks',hash:'#review',taskFilter:'review'};
   if(target==='devices')return {page:'profile',hash:'#profile',taskFilter:null};
+  if(target==='academic')return {page:'academic',hash:'#academic',academicTab:'notices',taskFilter:null};
+  if(target.startsWith('academic/')&&academicTabs.has(target.slice(9))){
+   return {page:'academic',hash:'#'+target,academicTab:target.slice(9),taskFilter:null};
+  }
   if(!Object.hasOwn(names,target))return null;
   return {page:target,hash:'#'+target,taskFilter:target==='tasks'?'all':null};
  }
