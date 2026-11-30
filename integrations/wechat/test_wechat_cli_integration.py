@@ -66,27 +66,25 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
                 ]
                 con.executemany(f"INSERT INTO [{table}] VALUES (?, ?, ?, ?, ?, ?)", rows)
 
+            class SyntheticCache:
+                def get(self, relative_path):
+                    return str(db_path) if relative_path == "message/message_1.db" else None
+
             app = SimpleNamespace(
                 msg_db_keys=["message/message_1.db"],
-                cache=object(),
+                cache=SyntheticCache(),
                 decrypted_dir=str(root / "decrypted"),
                 db_dir=str(db_storage),
                 display_name_fn=lambda value, names: names.get(value, value),
             )
-            chat_context = {
-                "query": chat,
-                "username": username,
-                "display_name": chat,
-                "db_path": str(db_path),
-                "table_name": table,
-                "message_tables": [{"db_path": str(db_path), "table_name": table}],
-                "is_group": True,
-            }
             names = {"wxid_teacher": "张老师", username: chat}
 
+            # Keep upstream resolve_chat_context, _find_msg_tables_for_user,
+            # _iter_table_contexts and SQL query code live. Only replace the
+            # OS-specific AppContext and synthetic contact lookup boundary.
             with patch.object(context, "AppContext", return_value=app), \\
                  patch.object(contacts, "get_contact_names", return_value=names), \\
-                 patch.object(messages, "resolve_chat_context", return_value=chat_context):
+                 patch.object(contacts, "resolve_username", return_value=username):
                 records, next_cursors, summary = bridge.extract_groups(
                     {"chats": [chat]}, b"synthetic-integration-key", {},
                     now_ts=sent + 3600,
