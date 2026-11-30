@@ -97,6 +97,28 @@ class CollectorTests(TestCase):
         self.assertEqual(records[0]["candidateKey"], plain[0]["candidateKey"],
                          "links must not change the stable candidate identity")
 
+    def test_ticktick_source_message_is_redacted_but_safe_links_remain(self):
+        ts = 1793764800
+        secret = b"redaction-test-secret"
+        message = (
+            "11月6日提交实验报告，电话13800138000，邮箱 x@example.com，"
+            "私密链接 https://lab.example/form?access_token=secret，"
+            "公开资料 https://lab.example/report"
+        )
+
+        def reader(name, cutoff):
+            yield ("shard/Msg", 8, ts, message)
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["课程群"]}, secret, {}, reader=reader, now_ts=ts + 10
+        )
+        self.assertEqual(records[0]["links"], ["https://lab.example/report"])
+        source = records[0]["sourceMessage"]
+        self.assertNotIn("13800138000", source)
+        self.assertNotIn("x@example.com", source)
+        self.assertNotIn("access_token=secret", source)
+        self.assertNotIn("lab.example", source)
+
     def test_cloud_schema_utf16_limits_and_control_characters(self):
         # Python length differs from JS UTF-16 length for emoji/non-BMP glyphs.
         text = "提交报告" + "📘"*85 + chr(1) + "请按时提交"
