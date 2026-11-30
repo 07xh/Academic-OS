@@ -31,6 +31,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from message_enrichment import parse_app_message
+
 CHINA = timezone(timedelta(hours=8))
 DEFAULT_SITE = "https://dorm-os-dk9.pages.dev"
 CONFIG = Path.home() / ".wechat-cli" / "xiaoxu-bridge.json"
@@ -42,6 +44,8 @@ OVERLAP_SECONDS = 24 * 3600
 BOOTSTRAP_SECONDS = 72 * 3600
 MAX_LINKS = 3
 MAX_LINK_LEN = 512
+RESOURCE_ASSOCIATION_SECONDS = 180
+FOLLOWUP_WORDS = re.compile(r"补充|更正|模板|附件|如下|具体要求|格式|入口|链接|文件|请看|说明|注意|参考|上传|下载|群文件|提交入口")
 TASK_WORDS = re.compile(r"作业|实验报告|课程报告|提交|上交|截止|ddl|考试|测验|互评|报名|签到|考核|作图|结课|打卡", re.I)
 # Link extraction keeps the URL body away from adjacent Chinese text: real
 # chat links percent-encode non-ASCII, so raw CJK/full-width characters mark
@@ -293,18 +297,203 @@ def classify(text: str, sent_ts: int) -> dict | None:
     return {"kind": kind, "title": contract_text(cleaned, 120), "deadline": due_date(text, sent_ts), "links": links}
 
 
+def _normalise_reader_event(row) -> dict:
+    """兼容旧合成四元组，并接受增强后的消息事件。"""
+    if isinstance(row, dict):
+        try:
+            return {
+                "shard": str(row.get("shard") or "unknown"),
+                "localId": int(row.get("localId", row.get("local_id", 0))),
+                "sentTs": int(row.get("sentTs", row.get("sent_ts", 0))),
+                "kind": str(row.get("kind") or "text"),
+                "text": str(row.get("text") or ""),
+                "senderName": str(row.get("senderName") or row.get("sender_name") or ""),
+                "senderIdentity": str(row.get("senderIdentity") or row.get("sender_identity") or ""),
+                "attachment": row.get("attachment") if isinstance(row.get("attachment"), dict) else None,
+                "linkCard": row.get("linkCard") if isinstance(row.get("linkCard"), dict) else None,
+            }
+        except (TypeError, ValueError) as exc:
+            raise BridgeError("微信读取器返回了无效消息记录") from exc
+    if isinstance(row, (tuple, list)) and len(row) == 4:
+        shard, local_id, sent_ts, text = row
+        try:
+            return {
+                "shard": str(shard), "localId": int(local_id), "sentTs": int(sent_ts),
+                "kind": "text", "text": str(text or ""), "senderName": "",
+                "senderIdentity": "", "attachment": None, "linkCard": None,
+            }
+        except (TypeError, ValueError) as exc:
+            raise BridgeError("微信读取器返回了无效消息记录") from exc
+    raise BridgeError("微信读取器消息格式不受支持")
+
+
+def _public_sender_name(value: str) -> str:
+    label = contract_text(value, 80)
+    if not label:
+        return ""
+    if label.lower() == "me":
+        return "我"
+    if "@chatroom" in label.lower() or re.match(r"^(wxid_|gh_)", label, re.I):
+        return ""
+    if re.fullmatch(r"[0-9a-fA-F]{24,}", label):
+        return ""
+    return label
+
+
+def _nearest_candidate_group(groups: list[dict], event: dict) -> dict | None:
+    sender_key = event.get("senderKey")
+    if not sender_key:
+        return None
+    matches = []
+    for group in groups:
+        if group["chatKey"] != event["chatKey"] or group["senderKey"] != sender_key:
+            continue
+        distance = min(abs(int(event["sentTs"]) - int(item["sentTs"]))
+                       for item in group["allEvents"])
+        if distance <= RESOURCE_ASSOCIATION_SECONDS:
+            matches.append((distance, int(group["firstTs"]), group))
+    return min(matches, key=lambda item: (item[0], item[1]))[2] if matches else None
+
+
+def _merge_candidate_events(text_events: list[dict], resource_events: list[dict],
+                            secret: bytes) -> list[dict]:
+    """合并同一发言人的补充消息，并关联附近的文件/链接卡片。"""
+    task_events, context_events = [], []
+    for event in text_events:
+        task = classify(event["text"], event["sentTs"])
+        if task is None:
+            context_events.append(event)
+        else:
+            event["task"] = task
+            task_events.append(event)
+
+    task_events.sort(key=lambda item: (int(item["sentTs"]), item["messageKey"]))
+    groups = []
+    for event in task_events:
+        target = None
+        if event["senderKey"]:
+            for group in reversed(groups):
+                if group["chatKey"] != event["chatKey"] or group["senderKey"] != event["senderKey"]:
+                    continue
+                previous_event = group["taskEvents"][-1]
+                gap = int(event["sentTs"]) - int(previous_event["sentTs"])
+                if gap > RESOURCE_ASSOCIATION_SECONDS:
+                    break
+                if (gap >= 0 and event["task"]["kind"] == previous_event["task"]["kind"] and
+                        (FOLLOWUP_WORDS.search(event["text"]) or FOLLOWUP_WORDS.search(previous_event["text"]))):
+                    target = group
+                    break
+        if target is not None:
+            target["taskEvents"].append(event)
+            target["allEvents"].append(event)
+        else:
+            groups.append({
+                "chatKey": event["chatKey"],
+                "chatLabel": event["chatLabel"],
+                "senderKey": event["senderKey"],
+                "firstTs": int(event["sentTs"]),
+                "taskEvents": [event],
+                "allEvents": [event],
+                "attachments": [],
+                "linkCards": [],
+            })
+
+    for event in context_events:
+        if not FOLLOWUP_WORDS.search(event["text"]):
+            continue
+        group = _nearest_candidate_group(groups, event)
+        if group is not None and all(
+            item["messageKey"] != event["messageKey"] for item in group["allEvents"]
+        ):
+            group["allEvents"].append(event)
+
+    for event in resource_events:
+        group = _nearest_candidate_group(groups, event)
+        if group is None:
+            continue
+        if event["kind"] == "file" and event.get("attachment"):
+            group["attachments"].append(event["attachment"])
+        elif event["kind"] == "link" and event.get("linkCard"):
+            group["linkCards"].append(event["linkCard"])
+
+    records = []
+    for group in groups:
+        task_events = sorted(group["taskEvents"], key=lambda item: (int(item["sentTs"]), item["messageKey"]))
+        primary = task_events[0]
+        all_text_events = sorted(group["allEvents"], key=lambda item: (int(item["sentTs"]), item["messageKey"]))
+        source_messages, seen_messages, links = [], set(), []
+        deadline = {"precision": "unknown"}
+        for event in all_text_events:
+            clean = redact_message(event["text"], 1200)
+            if clean and clean not in seen_messages:
+                source_messages.append(clean)
+                seen_messages.add(clean)
+            for url in event.get("task", {}).get("links", []):
+                if url not in links:
+                    links.append(url)
+            parsed_deadline = due_date(event["text"], event["sentTs"])
+            if deadline["precision"] != "date" and parsed_deadline["precision"] == "date":
+                deadline = parsed_deadline
+
+        link_cards, seen_cards = [], set()
+        for event in resource_events:
+            if event["kind"] != "link" or not event.get("linkCard"):
+                continue
+            if _nearest_candidate_group([group], event) is None:
+                continue
+            card = event["linkCard"]
+            key = (card.get("kind"), card.get("title"), card.get("url"))
+            if key not in seen_cards:
+                link_cards.append(card)
+                seen_cards.add(key)
+            if card.get("url") and card["url"] not in links:
+                links.append(card["url"])
+
+        attachments, seen_attachments = [], set()
+        for item in group["attachments"]:
+            key = (item.get("name"), item.get("extension"), item.get("sizeBytes"))
+            if key not in seen_attachments:
+                attachments.append(item)
+                seen_attachments.add(key)
+
+        primary_key = primary["messageKey"]
+        sender_name = next((item["senderName"] for item in all_text_events if item["senderName"]), "")
+        records.append({
+            "messageKey": primary_key,
+            "candidateKey": fingerprint(secret, "candidate", primary_key, 0),
+            "chatKey": group["chatKey"],
+            "chatLabel": group["chatLabel"],
+            "senderName": sender_name,
+            "kind": primary["task"]["kind"],
+            "title": primary["task"]["title"],
+            "sentAt": datetime.fromtimestamp(primary["sentTs"], CHINA).strftime("%Y-%m-%d %H:%M:%S"),
+            "sentAtTs": int(primary["sentTs"]),
+            "deadline": deadline,
+            "links": links[:MAX_LINKS],
+            "linkCards": link_cards[:MAX_LINKS],
+            "attachments": attachments[:10],
+            "sourceMessages": source_messages[:8],
+            "sourceMessage": contract_text("；".join(source_messages), 3000),
+        })
+    return sorted(records, key=lambda item: (int(item["sentAtTs"]), item["candidateKey"]))
+
+
 def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                    reader=None, now_ts=None) -> tuple[list[dict], dict, list[str]]:
     now_ts = int(time.time()) if now_ts is None else int(now_ts)
     if reader is None:
-        # Reuse wechat-cli-plus ONLY. It has already been installed and tested
-        # by the user; do not implement a second database reader.
+        # 复用已安装的 wechat-cli-plus 及其联系人/Name2Id 解析。
+        # 读取全部新增文字消息和支持的文件/链接卡片，之后才执行本地任务规则。
         from wechat_cli.core.context import AppContext
+        from wechat_cli.core.contacts import get_contact_names
         from wechat_cli.core.messages import (
-            _iter_table_contexts, _query_messages, decompress_content,
-            _parse_message_content, resolve_chat_context,
+            _iter_table_contexts, _query_messages, _load_name2id_maps,
+            _resolve_sender_label, decompress_content, _parse_message_content,
+            resolve_chat_context,
         )
         app = AppContext()
+        names = get_contact_names(app.cache, app.decrypted_dir)
+
         def reader(chat, cutoff):
             ctx = resolve_chat_context(chat, app.msg_db_keys, app.cache, app.decrypted_dir)
             if not ctx or not ctx["is_group"] or ctx["display_name"] != chat or not ctx["db_path"]:
@@ -312,6 +501,7 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
             total = 0
             for table in _iter_table_contexts(ctx):
                 with sqlite3.connect(table["db_path"]) as con:
+                    id_to_username = _load_name2id_maps(con)
                     offset = 0
                     while True:
                         rows = _query_messages(con, table["table_name"], start_ts=cutoff,
@@ -320,55 +510,77 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                         if total > MAX_ROWS_PER_CHAT:
                             raise BridgeError("某个群消息量超过本轮安全上限；未推进游标，避免漏消息")
                         for local_id, local_type, ts, sender_id, content, ct in rows:
-                            if int(local_type) & 0xFFFFFFFF != 1:
+                            base_type = int(local_type) & 0xFFFFFFFF
+                            if base_type not in (1, 49):
                                 continue
                             raw = decompress_content(content, ct)
                             if not isinstance(raw, str):
                                 continue
-                            _, body = _parse_message_content(raw, local_type, True)
-                            # Stable source identity: installed reader table + message ID.
-                            # Include the stable source shard path privately; local IDs
-                            # may repeat across separate message_*.db partitions.
+                            sender_from_content, body = _parse_message_content(raw, local_type, True)
+                            try:
+                                sender_row_id = int(sender_id)
+                            except (TypeError, ValueError):
+                                sender_row_id = -1
+                            sender_identity = id_to_username.get(sender_row_id, "") or sender_from_content
+                            sender_label = _resolve_sender_label(
+                                sender_row_id, sender_from_content, True, ctx["username"],
+                                ctx["display_name"], names, id_to_username, app.display_name_fn
+                            )
+                            sender_name = _public_sender_name(sender_label)
                             shard = str(table["db_path"]) + "/" + str(table["table_name"])
-                            yield (shard, int(local_id), int(ts), body)
+                            common = {
+                                "shard": shard, "localId": int(local_id), "sentTs": int(ts),
+                                "senderName": sender_name, "senderIdentity": sender_identity,
+                            }
+                            if base_type == 1:
+                                yield {**common, "kind": "text", "text": body}
+                                continue
+                            parsed = parse_app_message(
+                                body, local_type, int(ts), table["db_path"], extract_https_links
+                            )
+                            if not parsed:
+                                continue
+                            if parsed["kind"] == "file":
+                                yield {**common, "kind": "file", "attachment": parsed}
+                            else:
+                                yield {**common, "kind": "link", "linkCard": parsed}
                         if len(rows) < PAGE:
                             break
                         offset += len(rows)
+
     candidates, next_cursors, summary = [], dict(cursors), []
     for chat in config["chats"]:
         old = int(cursors.get(chat, 0))
         since = max(0, old - OVERLAP_SECONDS) if old else now_ts - BOOTSTRAP_SECONDS
-        total = 0
+        total = text_total = resource_total = 0
         max_ts = old
-        for table_name, local_id, ts, text in reader(chat, since):
+        text_events, resource_events = [], []
+        group_key = fingerprint(secret, "chat", chat)
+        for row in reader(chat, since):
+            event = _normalise_reader_event(row)
             total += 1
             if total > MAX_ROWS_PER_CHAT:
                 raise BridgeError("群消息量超过本轮上限；请缩小首次同步范围")
+            ts = int(event["sentTs"])
             max_ts = max(max_ts, ts)
-            group_key = fingerprint(secret, "chat", chat)
-            msg_key = fingerprint(secret, "msg", chat, table_name, local_id, ts)
-            task = classify(text, ts)
-            if task is None:
-                continue
-            candidate_key = fingerprint(secret, "candidate", msg_key, 0)
-            candidates.append({
-                "messageKey": msg_key, "candidateKey": candidate_key,
-                "chatKey": group_key, "chatLabel": contract_text(chat, 80),
-                "kind": task["kind"], "title": task["title"],
-                # Display time in China Standard Time; retain source Unix time for ordering.
-                "sentAt": datetime.fromtimestamp(ts, CHINA).strftime("%Y-%m-%d %H:%M:%S"),
-                "sentAtTs": int(ts),
-                "deadline": task["deadline"],
-                "links": task.get("links", []),
-                # Never copy raw phone/email/URL/token-like text into TickTick.
-                # Validated public links are carried separately in the links field.
-                "sourceMessage": redact_message(text, 3000),
-            })
+            event["chatKey"] = group_key
+            event["chatLabel"] = contract_text(chat, 80)
+            identity = event.get("senderIdentity") or event.get("senderName")
+            event["senderKey"] = fingerprint(secret, "sender", chat, identity) if identity else ""
+            event["messageKey"] = fingerprint(
+                secret, "msg", chat, event["shard"], event["localId"], ts
+            )
+            if event["kind"] == "text":
+                text_total += 1
+                text_events.append(event)
+            elif event["kind"] in ("file", "link"):
+                resource_total += 1
+                resource_events.append(event)
+        candidates.extend(_merge_candidate_events(text_events, resource_events, secret))
         next_cursors[chat] = max_ts or now_ts
-        summary.append(f"已选群：扫描 {total} 条文本记录")
-    # Dedup when the upstream reader references the same logical message twice.
+        summary.append(f"已选群：扫描 {total} 条消息（文字 {text_total}，资料 {resource_total}）")
     unique = {item["candidateKey"]: item for item in candidates}
-    return sorted(unique.values(), key=lambda v: (int(v["sentAtTs"]), v["candidateKey"])), next_cursors, summary
+    return sorted(unique.values(), key=lambda item: (int(item["sentAtTs"]), item["candidateKey"])), next_cursors, summary
 
 
 def choose_chats() -> list[str]:
