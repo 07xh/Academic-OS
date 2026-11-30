@@ -36,6 +36,8 @@ const context={
     id:d.id,cloudState:'recent',lastConfirmedAt:'2026-11-19T12:00:00.000Z',
     confirmedBatches24h:2,pendingCount:1
    }))});
+  if(url==='/api/v1/ticktick'&&options.method==='GET')
+   return json({schema:'xiaoxu/ticktick-connection-v1',connected:false});
   if(url==='/api/v1/wechat/devices'&&options.method==='POST'){
    devices=[{id:client,name,lastSeenAt:null,revokedAt:null}];
    return json({device:{id:client,name},token});
@@ -63,13 +65,13 @@ await ui.refreshIfStale();
 assert.equal(calls.length,0,'no private auto read before verified owner login');
 verifiedOwner=true;
 await ui.refreshIfStale();
-assert.equal(calls.length,3,'verified owner reads candidates, devices and cloud monitor');
+assert.equal(calls.length,4,'verified owner reads candidates, devices, cloud monitor and TickTick connection status');
 assert.match(ui.panel(),/1 条待确认/);
 await ui.refreshIfStale();
-assert.equal(calls.length,3,'repeated UI render must not poll within throttle window');
+assert.equal(calls.length,4,'repeated UI render must not poll within throttle window');
 context.document.hidden=true;
 await ui.refreshIfStale(0);
-assert.equal(calls.length,3,'background tab must not auto poll');
+assert.equal(calls.length,4,'background tab must not auto poll');
 context.document.hidden=false;
 assert.match(ui.panel(),/微信待审核/);
 assert.match(ui.panel(),/确认加入待办/,'verified owner sees candidates but must manually accept');
@@ -84,7 +86,7 @@ const click=async attrs=>{
  for(let i=0;i<5;i++)await new Promise(resolve=>setImmediate(resolve));
 };
 await click({'data-xu-wc-refresh':''});
-assert.equal(calls.length,6,'manual refresh remains available');
+assert.equal(calls.length,8,'manual refresh remains available');
 assert.match(ui.panel(),/确认加入待办/);
 assert.ok(ui.panel().includes('&lt;script&gt;'));
 assert.ok(!ui.panel().includes('<script>'),'message titles must be escaped');
@@ -102,8 +104,8 @@ assert.ok(renderEvents.includes('xiaoxu-wechat-task-reviewed'));
 assert.doesNotMatch(ui.panel(),/实验报告/,'accepted candidate leaves the review list');
 ui.disconnect();
 assert.ok(!ui.panel().includes(token),'logout clears one-time secret');
-assert.equal(calls.length,12,'logout does not trigger a new server request');
+assert.equal(calls.length,15,'logout does not trigger a new server request');
 verifiedOwner=false;
 await ui.refreshIfStale();
-assert.equal(calls.length,12,'logout prevents private automatic reads');
+assert.equal(calls.length,15,'logout prevents private automatic reads');
 console.log('微信 App 面板：登录后设备/候选/云端监控查询、节流、人工审核、转义、登出清密钥通过');
