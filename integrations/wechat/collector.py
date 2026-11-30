@@ -251,7 +251,7 @@ def due_date(text: str, sent_ts: int) -> dict:
         return lambda match: sent + timedelta(days=days)
 
     add(re.compile(r"大后天"), offset_days(3))
-    add(re.compile(r"后天"), offset_days(2))
+    add(re.compile(r"(?<!大)后天"), offset_days(2))
     add(re.compile(r"明天|明日|明晚"), offset_days(1))
     add(re.compile(r"今天|今日|今晚"), offset_days(0))
 
@@ -273,8 +273,8 @@ def due_date(text: str, sent_ts: int) -> dict:
         year, month = (sent.year + 1, 1) if sent.month == 12 else (sent.year, sent.month + 1)
         return _month_end(year, month)
 
-    add(re.compile(r"下(?:个月|月)底"), next_month_end)
-    add(re.compile(r"(?:本月|这月|月底|本月末|这月末)"),
+    add(re.compile(r"下(?:个月|月)(?:底|末)"), next_month_end)
+    add(re.compile(r"(?:本月|这月|(?<!下个)(?<!下)月底|本月末|这月末)"),
         lambda match: _month_end(sent.year, sent.month))
 
     def add_calendar_days(match):
@@ -412,14 +412,14 @@ def _task_subject(text: str) -> str:
     value = CLEAN_URL.sub(" ", str(text or "")).casefold()
     value = CLEAN_EMAIL.sub(" ", value)
     value = CLEAN_PHONE.sub(" ", value)
-    value = DAY_ISO.sub(" ", value)
-    value = DAY_SHORT.sub(" ", value)
+    value = re.sub(r"20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?(?:之前|前)?", " ", value)
+    value = re.sub(r"\d{1,2}月\d{1,2}日?(?:之前|前)?", " ", value)
     for pattern in (
         r"大后天|后天|明天|明日|明晚|今天|今日|今晚|"
-        r"下(?:周末|星期末|礼拜末|周|星期|礼拜)[一二三四五六日天]?|"
-        r"(?:本|这)(?:周末|星期末|礼拜末|周|星期|礼拜)[一二三四五六日天]?|"
-        r"周末|周[一二三四五六日天]|星期[一二三四五六日天]|礼拜[一二三四五六日天]|"
-        r"(?:月底|本月末|这月末|本月|这月|下个月底|下月底)|"
+        r"下(?:周末|星期末|礼拜末|周|星期|礼拜)[一二三四五六日天]?(?:之前|前)?|"
+        r"(?:本|这)(?:周末|星期末|礼拜末|周|星期|礼拜)[一二三四五六日天]?(?:之前|前)?|"
+        r"周末|周[一二三四五六日天](?:之前|前)?|星期[一二三四五六日天](?:之前|前)?|礼拜[一二三四五六日天](?:之前|前)?|"
+        r"(?:下个月底|下月末|本月底|本月末|这月末|(?<!下个)(?<!下)月底|本月|这月)|"
         r"\d{1,3}\s*天后|\d{1,2}\s*周后|\d{1,2}\s*个工作日后",
     ):
         value = re.sub(pattern, " ", value)
@@ -716,6 +716,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
             "sourceMessageKeys": source_message_keys[:20],
             "taskKey": task_key,
             "noticeKey": notice_key,
+            "taskSubject": subject,
             "action": action,
             "actionAtTs": action_ts if action_ts >= 0 else None,
             "candidateKey": fingerprint(secret, "candidate", primary_key, 0),
