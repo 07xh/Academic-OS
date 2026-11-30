@@ -172,7 +172,7 @@ def _extract_txt(path: Path) -> dict:
     raw = path.read_bytes()
     # UTF-16 needs its BOM to be identified before trying legacy Chinese
     # encodings; otherwise arbitrary GB18030 bytes may decode as mojibake.
-    if raw.startswith((b"\\xff\\xfe", b"\\xfe\\xff")):
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         encodings = ("utf-16", "utf-8-sig", "gb18030")
     else:
         encodings = ("utf-8-sig", "gb18030", "utf-16")
