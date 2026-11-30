@@ -16,6 +16,13 @@ const COLUMNS = {
     'title_snapshot','due_local_date_snapshot','last_sync_at','last_error_code'
   ]
 };
+const AUTO_COLUMNS = {
+  academic_ticktick_connections: [
+    'target_project_id','auto_sync_enabled','last_auto_sync_at',
+    'last_auto_sync_result','last_auto_sync_error'
+  ],
+  academic_wechat_candidates: ['review_method']
+};
 export function classifyTickTickSchema(tableNames, columnNames = {}) {
   if (!Array.isArray(tableNames)) throw Error('invalid_schema');
   const existing = new Set(tableNames.map(item => typeof item === 'string' ? item : item?.name));
@@ -29,13 +36,20 @@ export function classifyTickTickSchema(tableNames, columnNames = {}) {
     const found = new Set(columns.map(item => typeof item === 'string' ? item : item?.name));
     if (COLUMNS[name].some(column => !found.has(column))) return 'partial';
   }
-  return 'ready';
+  let upgradeNeeded = false;
+  for (const [name, required] of Object.entries(AUTO_COLUMNS)) {
+    const columns = columnNames[name];
+    if (!Array.isArray(columns)) return 'partial';
+    const found = new Set(columns.map(item => typeof item === 'string' ? item : item?.name));
+    if (required.some(column => !found.has(column))) upgradeNeeded = true;
+  }
+  return upgradeNeeded ? 'upgrade_required' : 'ready';
 }
 function audit(db) {
   const names = remoteRows(db,
     "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'academic_%'");
   const columns = {};
-  for (const name of TABLES) {
+  for (const name of [...TABLES, 'academic_wechat_candidates']) {
     if (names.some(item => item.name === name)) {
       columns[name] = remoteRows(db, 'PRAGMA table_info(' + name + ')');
     }
@@ -77,11 +91,17 @@ export async function ensureTickTickSchema() {
     localWrangler(['d1','execute',db,'--remote','--yes','--json',
       '--file=./migrations/0021_academic_ticktick.sql']);
   }
+  const afterBase = audit(db);
+  if (afterBase.state === 'partial') throw Error('ticktick_schema_partial_requires_manual_review');
+  if (afterBase.state === 'upgrade_required') {
+    localWrangler(['d1','execute',db,'--remote','--yes','--json',
+      '--file=./migrations/0022_academic_wechat_ticktick_auto.sql']);
+  }
   const after = audit(db);
   if (after.state !== 'ready') throw Error('ticktick_schema_not_ready');
   integrity(db);
-  console.log('✅ 校序生产 D1 滴答清单连接与任务映射表就绪（仅新增表，不读取私人任务或令牌）');
-  return {ready: true, migrated: before.state === 'missing'};
+  console.log('✅ 校序生产 D1 滴答清单与微信自动接入结构就绪（仅新增设置字段，不读取私人任务或令牌）');
+  return {ready: true, migrated: before.state !== 'ready'};
 }
 if (process.argv[1]?.endsWith('/ensure-ticktick-schema.mjs')) {
   try { await ensureTickTickSchema(); }
