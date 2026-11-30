@@ -53,7 +53,7 @@ $python="$env:USERPROFILE\.wechat-cli\py312-venv\Scripts\python.exe"
 2. 在 Windows 上获取**合并并完成验证后**的 `main` 分支 `integrations/wechat/` 目录。`run.ps1` 使用本机 `~/.wechat-cli/py312-venv/Scripts/python.exe`，只加载 `.wechat-cli/tool` 源码；不再要求 `deps_x64`，不会改变默认 Python 3.15。修复处于 PR 阶段时，不得把旧 `main` 脚本当成已修复版本。
 3. 首次从 PowerShell 在项目目录执行 `& .\integrations\wechat\run.ps1 setup`。网址默认为 `https://dorm-os-dk9.pages.dev`；按提示输入设备 ID 和凭据（凭据输入不回显），逐个输入允许同步的群名。默认**不选任何群**。敏感凭据通过 Windows DPAPI 绑定当前登录用户保存，绝不写入 PowerShell 历史。
 4. 先执行 `& .\integrations\wechat\run.ps1 preview`，在**本机**检查候选数量和标题，不上传任何消息。确认分类可接受后，再手动执行 `& .\integrations\wechat\run.ps1 sync`。
-5. 到校序「任务 → 微信待审核」查看候选。未启用滴答自动接入时，逐项「确认加入待办」或「忽略」；启用后，只有类别、动作词均明确且通过排除规则的新候选才会自动进入校序任务并同步滴答，模糊候选仍需人工审核。状态绝不冒充学习通/青果官方已提交。
+5. 到校序网站「任务 → 微信待审核」查看候选。未启用滴答自动接入时，逐项「确认加入待办」或「忽略」；启用后，只有类别、动作词均明确且通过排除规则的新候选才会自动进入校序任务并同步滴答，模糊候选仍需在网站后台人工审核。Android 消息中心不再重复显示这套收件箱。状态绝不冒充学习通/青果官方已提交。
 6. 电脑同步游标保存在 `.wechat-cli/xiaoxu-sync-state.json`；仅在云端确认**全部批次**后推进。重复批次服务端按不透明 ID 去重。电脑断线不会删除已确认待办。首次默认回看 72 小时，后续回补 24 小时，单群单轮最多 1500 条记录以防止无意间无限读取。超限会失败并保留旧游标。
 
 ### 零候选任务也必须验证设备在线
