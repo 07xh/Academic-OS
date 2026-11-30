@@ -464,25 +464,39 @@ def _task_subject(text: str) -> str:
     return value[:80]
 
 
-def classify(text: str, sent_ts: int) -> dict | None:
-    # Deterministic local rules only; broad reading happens before this filter.
+def classify(text: str, sent_ts: int, rules: dict | None = None) -> dict | None:
+    # Deterministic local rules only; all new text is read before this filter.
     if not isinstance(text, str) or not text.strip() or IGNORE_TASK_WORDS.search(text):
         return None
-    if not TASK_WORDS.search(text):
+    rules = rules if isinstance(rules, dict) else {}
+    action = _event_action(text)
+    folded = text.casefold()
+    ignore_phrases = rules.get("ignorePhrases", [])
+    if action == "create" and any(
+        isinstance(phrase, str) and phrase.casefold() in folded for phrase in ignore_phrases
+    ):
         return None
     kind = next((name for name, pattern in TASK_RULES if pattern.search(text)), None)
+    custom_rules = (
+        ("homework", rules.get("extraHomework", [])),
+        ("exam", rules.get("extraExam", [])),
+        ("signup", rules.get("extraSignup", [])),
+        ("activity", rules.get("extraActivity", [])),
+    )
+    if kind is None:
+        kind = next((name for name, words in custom_rules
+                     if any(isinstance(word, str) and word.casefold() in folded for word in words)), None)
     if kind is None:
         return None
-    links = extract_https_links(text)
     cleaned = redact_message(text)
     if len(cleaned) < 4:
         return None
     return {
         "kind": kind,
-        "action": _event_action(text),
+        "action": action,
         "title": contract_text(cleaned, 120),
         "deadline": due_date(text, sent_ts),
-        "links": links,
+        "links": extract_https_links(text),
     }
 
 
@@ -532,7 +546,7 @@ def _public_sender_name(value: str) -> str:
     return contract_text(label, 80)
 
 
-def _nearest_candidate_group(groups: list[dict], event: dict) -> dict | None:
+def _nearest_candidate_group(groups: list[dict], event: dict, window_seconds: int = RESOURCE_ASSOCIATION_SECONDS) -> dict | None:
     sender_key = event.get("senderKey")
     if not sender_key:
         return None
@@ -542,7 +556,7 @@ def _nearest_candidate_group(groups: list[dict], event: dict) -> dict | None:
             continue
         distance = min(abs(int(event["sentTs"]) - int(item["sentTs"]))
                        for item in group["allEvents"])
-        if distance <= RESOURCE_ASSOCIATION_SECONDS:
+        if distance <= window_seconds:
             matches.append((distance, int(group["firstTs"]), group))
     return min(matches, key=lambda item: (item[0], item[1]))[2] if matches else None
 
@@ -621,12 +635,15 @@ def _merge_duplicate_notices(records: list[dict]) -> list[dict]:
 
 
 def _merge_candidate_events(text_events: list[dict], resource_events: list[dict],
-                            secret: bytes) -> list[dict]:
+                            secret: bytes, rules: dict | None = None) -> list[dict]:
     """合并同一发言人的补充消息，并关联附近的文件/链接卡片。"""
+    rules = rules if isinstance(rules, dict) else {}
+    window_seconds = rules.get("associationSeconds", RESOURCE_ASSOCIATION_SECONDS)
+    duplicate_days = rules.get("duplicateWindowDays", 7)
     task_events, context_events = [], []
     for event in text_events:
         action = _event_action(event["text"])
-        task = classify(event["text"], event["sentTs"])
+        task = classify(event["text"], event["sentTs"], rules)
         if task is None:
             event["changeAction"] = action if action != "create" else ""
             context_events.append(event)
@@ -644,7 +661,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
                     continue
                 previous_event = group["taskEvents"][-1]
                 gap = int(event["sentTs"]) - int(previous_event["sentTs"])
-                if gap > RESOURCE_ASSOCIATION_SECONDS:
+                if gap > window_seconds:
                     break
                 if (gap >= 0 and event["task"]["kind"] == previous_event["task"]["kind"] and
                         (FOLLOWUP_WORDS.search(event["text"]) or FOLLOWUP_WORDS.search(previous_event["text"]))):
@@ -668,7 +685,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
     for event in context_events:
         if not (FOLLOWUP_WORDS.search(event["text"]) or event.get("changeAction")):
             continue
-        group = _nearest_candidate_group(groups, event)
+        group = _nearest_candidate_group(groups, event, window_seconds)
         if group is not None and all(
             item["messageKey"] != event["messageKey"] for item in group["allEvents"]
         ):
