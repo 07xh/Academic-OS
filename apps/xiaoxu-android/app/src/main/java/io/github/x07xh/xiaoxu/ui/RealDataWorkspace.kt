@@ -267,7 +267,6 @@ internal fun combineWorkspaceTasks(
             if (task.provider == "chaoxing" && canonical[effectiveId]?.let {it != task.id} == true)
                 return@forEach
             val source = when (task.provider) {
-                "wechat" -> "微信任务"
                 "chaoxing" -> task.sourceCourse?.takeIf { it.isNotBlank() }
                     ?.let { "学习通 · $it" } ?: "学习通"
                 "ncwu" -> "青果记录"
@@ -1772,12 +1771,8 @@ fun RealAcademicTaskHub(
                                 onToggleLocal = if (row.storage == "local") {
                                     { checked -> toggleLocal(row, checked) }
                                 } else null,
-                                onToggleWechat = if (state.tasksFresh && row.category == "wechat" && row.revision >= 0) {
-                                    { checked -> toggleWechat(row, checked) }
-                                } else null,
-                                pendingChecked = if (row.storage == "local") pendingLocalTaskUpdates[row.key]
-                                    else pendingWechatTaskUpdates[row.key],
-                                actionEnabled = row.key !in pendingLocalTaskUpdates && row.key !in pendingWechatTaskUpdates
+                                                pendingChecked = pendingLocalTaskUpdates[row.key],
+                                actionEnabled = row.key !in pendingLocalTaskUpdates
                             )
                         }
                     }
@@ -2289,7 +2284,6 @@ internal fun WorkspaceTaskDetailSheet(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SourceBadge(
                 when (selectedTask.category) {
-                    "wechat" -> "微信任务"
                     "local" -> "本机任务"
                     "native" -> "本机官网读取"
                     "chaoxing" -> "学习通任务"
