@@ -2,7 +2,6 @@ package io.github.x07xh.xiaoxu.ui
 
 import android.widget.Toast
 import io.github.x07xh.xiaoxu.data.withExecutionAction
-import io.github.x07xh.xiaoxu.data.withOwnerExecutionAction
 import io.github.x07xh.xiaoxu.data.TaskStep
 import io.github.x07xh.xiaoxu.data.TaskExecution
 import io.github.x07xh.xiaoxu.data.ExecutionRoot
@@ -48,7 +47,6 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.HelpOutline
-import androidx.compose.material.icons.outlined.ChatBubbleOutline
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.CheckBox
@@ -145,9 +143,7 @@ internal data class WorkspaceTask(
     val dateSource: String,
     val storage: String,
     val category: String = storage,
-    val revision: Int = -1,
     val provider: String? = null,
-    val links: List<String> = emptyList(),
     val sourceExternalId: String? = null,
     val officialStatus: String? = null,
     /** Exact status text on the signed-in local official page, if available. */
@@ -256,6 +252,9 @@ internal fun combineWorkspaceTasks(
                 parseWorkspaceDue(task.due), "本人填写", "local"))
         }
         dedupedCloud.forEach { task ->
+            // Legacy D1 WeChat task copies are retained for history, but are
+            // no longer hydrated into Android; TickTick is the sole live source.
+            if (task.provider == "wechat") return@forEach
             val effectiveId = workId(task)
             if(task.provider=="chaoxing" && task.status!="done" && task.sourceExternalId in examAliases)
                 return@forEach
@@ -304,13 +303,8 @@ internal fun combineWorkspaceTasks(
                 task.status == "done", observedDeadline?.date ?: parseWorkspaceDue(task.due),
                 if(observedDeadline?.date != null) "学习通本机官方截止"
                 else if (evidence != null) "本机官方页面观察" else "云端记录，需核对来源", "cloud",
-                when (task.provider) {
-                    "wechat" -> "wechat"
-                    "chaoxing" -> "chaoxing"
-                    else -> "cloud"
-                },
-                task.revision, task.provider, task.links,
-                effectiveId ?: task.sourceExternalId, visibleStatus,
+                if (task.provider == "chaoxing") "chaoxing" else "cloud",
+                task.provider, effectiveId ?: task.sourceExternalId, visibleStatus,
                 evidence?.let(::nativeChaoxingVisibleStatusText),
                 officialDeadline=observedDeadline?.label))
         }
@@ -1224,14 +1218,10 @@ fun RealAcademicTaskHub(
     // subsequent expand/collapse choice when switching tabs or rotating.
     var showCourseTasks by rememberSaveable { mutableStateOf(false) }
     var showChaoxingTasks by rememberSaveable { mutableStateOf(false) }
-    var showWechatTasks by rememberSaveable { mutableStateOf(false) }
     var showPersonalTasks by rememberSaveable { mutableStateOf(false) }
     var showWaitingTasks by rememberSaveable { mutableStateOf(false) }
     var showNeedsVerification by rememberSaveable { mutableStateOf(false) }
     val taskScope = rememberCoroutineScope()
-    // Per-row state delivers immediate feedback while the owner-only POST runs.
-    // Other checkboxes remain interactive; only a pending row is locked.
-    val pendingWechatTaskUpdates = remember { mutableStateMapOf<String, Boolean>() }
     // Local Room updates also need a visual preview: the actual task and
     // counters only change once Room emits the committed record.
     val pendingLocalTaskUpdates = remember { mutableStateMapOf<String, Boolean>() }
@@ -1330,7 +1320,6 @@ fun RealAcademicTaskHub(
     val chaoxingRows = remember(shown) { shown.filter { it.category == "chaoxing" } }
     val localRows = remember(shown) { shown.filter { it.category == "local" } }
     val cloudRows = remember(shown) { shown.filter { it.category == "cloud" } }
-    val wechatRows = remember(shown) { shown.filter { it.category == "wechat" } }
 
     val executionProgress: (WorkspaceTask) -> String? = { row ->
         resolveExecution(row)?.let { root ->
@@ -1362,41 +1351,6 @@ fun RealAcademicTaskHub(
                     pendingLocalTaskUpdates.remove(row.key)
                     Toast.makeText(context, "本机任务保存失败，请重试",
                         Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-    }
-    val toggleWechat: (WorkspaceTask, Boolean) -> Unit = { row, checked ->
-        val root = resolveExecution(row)
-        val unfinished = root != null && taskSteps.any { it.scope == root.scope && it.rootKey == root.key && !it.completed }
-        if (checked && unfinished) {
-            openedTaskKey = row.key
-        } else if (!pendingWechatTaskUpdates.containsKey(row.key)) {
-            pendingWechatTaskUpdates[row.key] = checked
-            taskScope.launch {
-                try {
-                    val action: suspend () -> Boolean = {
-                        val storedSteps = root?.let { executionDao.stepsFor(it.scope, it.key) }.orEmpty()
-                        val saved = if (checked && storedSteps.any { !it.completed }) false else client.setWechatTaskCompleted(
-                            row.key.removePrefix("cloud:"), row.revision, checked, root?.scope?.removePrefix("wechat:").orEmpty())
-                        if (saved && root != null) {
-                            if (checked && storedSteps.isNotEmpty()) executionDao.finish(root)
-                            else if (!checked) executionDao.reopen(root)
-                        }
-                        saved
-                    }
-                    val confirmed = if (root != null) withOwnerExecutionAction(root, { client.state.ownerId }, action) else false
-                    if (!confirmed) {
-                        Toast.makeText(context, client.state.privateError
-                            ?: "微信任务保存未确认，请刷新后重试", Toast.LENGTH_SHORT).show()
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    Toast.makeText(context, "微信任务保存失败，未确认写入，请刷新重试",
-                        Toast.LENGTH_SHORT).show()
-                } finally {
-                    pendingWechatTaskUpdates.remove(row.key)
                 }
             }
         }
@@ -1647,7 +1601,6 @@ fun RealAcademicTaskHub(
                             when (sourceFilter) {
                                 "local" -> "本机来源"
                                 "cloud" -> "云端来源"
-                                "wechat" -> "微信任务"
                                 "chaoxing" -> "学习通任务"
                                 else -> "全部来源"
                             },
@@ -1666,7 +1619,6 @@ fun RealAcademicTaskHub(
                         listOf(
                             "all" to "全部来源",
                             "cloud" to "云端来源",
-                            "wechat" to "微信任务",
                             "chaoxing" to "学习通任务",
                             "local" to "本机来源"
                         ).forEach { (source, label) ->
@@ -1985,41 +1937,6 @@ fun RealAcademicTaskHub(
                     }
                 }
             }
-            if (wechatRows.isNotEmpty()) {
-                item(key = "group:wechat") {
-                    TaskGroupHeader(
-                        title = "微信任务",
-                        count = wechatRows.size,
-                        badge = "",
-                        note = "",
-                        icon = Icons.Outlined.ChatBubbleOutline,
-                        expanded = showWechatTasks,
-                        joinedRows = true,
-                        // No placement animation: when course tasks above this
-                        // group expand/collapse, its header must not visibly chase
-                        // a stale LazyColumn position.
-                        onClick = { showWechatTasks = !showWechatTasks }
-                    )
-                }
-                if (showWechatTasks) {
-                    items(count = wechatRows.size, key = { i -> wechatRows[i].key }) { i ->
-                        ConnectedTaskShell(
-                            index = i, total = wechatRows.size
-                        ) {
-                            val row = wechatRows[i]
-                            TaskRow(
-                                row, today, executionHint = executionProgress(row),
-                                onOpen = { onTaskTap(row) },
-                                onToggleWechat = if (state.tasksFresh && row.revision >= 0) {
-                                    { checked -> toggleWechat(row, checked) }
-                                } else null,
-                                pendingChecked = pendingWechatTaskUpdates[row.key],
-                                actionEnabled = !pendingWechatTaskUpdates.containsKey(row.key)
-                            )
-                        }
-                    }
-                }
-            }
             if (localRows.isNotEmpty()) {
                 item(key = "group:local") {
                     TaskGroupHeader(
@@ -2199,15 +2116,10 @@ fun RealAcademicTaskHub(
                                 when {
                                     selectedTask.storage == "local" -> dao.trySetCompleted(
                                         selectedTask.key.removePrefix("local:").toLongOrNull() ?: -1L, true)
-                                    selectedTask.category == "wechat" -> client.setWechatTaskCompleted(
-                                        selectedTask.key.removePrefix("cloud:"), selectedTask.revision, true, root.scope.removePrefix("wechat:"))
                                     else -> true // only the on-device personal execution mark
                                 }
                             },
-                            onReopen = if (selectedTask.category == "wechat") ({
-                                client.setWechatTaskCompleted(selectedTask.key.removePrefix("cloud:"),
-                                    selectedTask.revision, false, root.scope.removePrefix("wechat:"))
-                            }) else null
+                            onReopen = null
                         )
                     }
                 }
@@ -2448,9 +2360,6 @@ internal fun WorkspaceTaskDetailSheet(
             HorizontalDivider(color = XiaoxuPalette.Line, thickness = 0.5.dp)
             Text("操作", style = MaterialTheme.typography.labelMedium,
                 color = XiaoxuPalette.Ink2)
-        }
-        if (selectedTask.category == "wechat") {
-            WechatTaskLinkActions(selectedTask.links)
         }
         if (selectedTask.provider == "chaoxing" && onVerifyChaoxing != null) {
             OutlinedButton(
@@ -2734,7 +2643,6 @@ private fun TaskRow(
     today: LocalDate,
     onOpen: () -> Unit,
     onToggleLocal: ((Boolean) -> Unit)? = null,
-    onToggleWechat: ((Boolean) -> Unit)? = null,
     pendingChecked: Boolean? = null,
     actionEnabled: Boolean = true,
     dependencyHint: String? = null,
@@ -2786,18 +2694,6 @@ private fun TaskRow(
                 description = if (isPending) "正在保存本机任务“" + task.title + "”"
                     else if (task.done) "将本机任务“" + task.title + "”改为待完成"
                     else "将本机任务“" + task.title + "”标记为个人已完成"
-            )
-        } else if (task.category == "wechat" && onToggleWechat != null) {
-            TaskCompletionCheckbox(
-                checked = pendingChecked ?: task.done,
-                enabled = actionEnabled,
-                onCheckedChange = onToggleWechat,
-                modifier = Modifier.size(48.dp),
-                description = if (isPending)
-                    "正在保存微信任务“" + task.title + "”的个人完成状态"
-                else if (task.done)
-                    "将微信任务“" + task.title + "”改为待完成"
-                else "将微信任务“" + task.title + "”标记为个人已完成"
             )
         } else {
             Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
