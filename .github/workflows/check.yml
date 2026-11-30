@@ -63,6 +63,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install upstream WeChat CLI Plus 0.2.4 for synthetic integration tests
+        run: |
+          python -m pip install "git+https://github.com/maomao3334/wechat-cli-plus.git"
+          python -c "from wechat_cli.main import _VERSION; assert _VERSION == '0.2.4', _VERSION"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -77,7 +84,7 @@ jobs:
       - name: Second-class local score reader contract and failure paths
         run: node --test scripts/xiaoxu-secondclass-local-reader-tests.mjs scripts/xiaoxu-secondclass-local-activities-tests.mjs
       - name: Windows WeChat collector logic tests (synthetic only)
-        run: python3 -m unittest discover -s integrations/wechat -p 'test_*.py'
+        run: python -m unittest discover -s integrations/wechat -p 'test_*.py'
       - name: Desktop and mobile end-to-end tests
         run: npm run test:e2e
       - name: Upload failure traces and screenshots
