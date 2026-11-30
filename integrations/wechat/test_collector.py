@@ -642,5 +642,28 @@ class CollectorTests(TestCase):
         self.assertIn("本人职务匹配", records[0]["priorityReason"])
 
 
+    def test_one_group_failure_does_not_block_other_groups_or_advance_failed_cursor(self):
+        ts = 1793764800
+
+        def reader(chat, cutoff):
+            if chat == "暂时不可读的群":
+                raise bridge.BridgeError("synthetic group failure")
+            yield ("shard/Msg", 7, ts, "11月6日前提交电气实验报告")
+
+        records, next_state, notes = bridge.extract_groups(
+            {"chats": ["暂时不可读的群", "正常课程群"]},
+            b"group-isolation-test-key",
+            {"暂时不可读的群": ts - 100, "正常课程群": 0},
+            reader=reader,
+            now_ts=ts + 10,
+        )
+
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["chatLabel"], "正常课程群")
+        self.assertEqual(next_state["暂时不可读的群"], ts - 100)
+        self.assertEqual(next_state["正常课程群"], ts)
+        self.assertTrue(any("群读取失败：暂时不可读的群" in note for note in notes))
+
+
 if __name__ == "__main__":
     main()
