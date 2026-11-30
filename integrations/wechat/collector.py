@@ -317,7 +317,42 @@ def due_date(text: str, sent_ts: int) -> dict:
 
     if not candidates:
         return {"precision": "unknown"}
-    _, _, parsed, expression = max(candidates, key=lambda item: (item[0], item[1]))
+
+    # Prefer a date attached to the final change instruction, not an older
+    # date mentioned later as context (for example: "改到下周一（原定11月6日）").
+    change_cues = list(re.finditer(
+        r"延期(?:到|至)|推迟(?:到|至)|延后(?:到|至)|顺延(?:到|至)|改期(?:到|至)|改到|"
+        r"调整(?:到|至|为)|更改(?:到|至|为)|变更(?:到|至|为)|延长(?:到|至)|提前(?:到|至)|"
+        r"更正(?:为|到)|修正(?:为|到)|纠正(?:为|到)|改为|新截止日期(?:为|是)?",
+        text,
+    ))
+
+    def is_original_date(position):
+        prefix = text[max(0, position - 24):position]
+        return bool(re.search(
+            r"(?:原定|原计划|原截止(?:日期|时间)?|原日期|原来(?:是|定为))[^，,；;。]{0,12}$",
+            prefix,
+        ))
+
+    chosen = None
+    if change_cues:
+        last_cue = change_cues[-1]
+        preferred = [
+            item for item in candidates
+            if item[0] >= last_cue.end() and not is_original_date(item[0])
+        ]
+        if preferred:
+            chosen = max(preferred, key=lambda item: (item[0], item[1]))
+        else:
+            non_original = [item for item in candidates if not is_original_date(item[0])]
+            if non_original:
+                chosen = max(non_original, key=lambda item: (item[0], item[1]))
+    else:
+        chosen = max(candidates, key=lambda item: (item[0], item[1]))
+
+    if chosen is None:
+        return {"precision": "unknown"}
+    _, _, parsed, expression = chosen
     if parsed is None:
         return {"precision": "ambiguous", "expression": expression}
     return {"precision": "date", "date": parsed.isoformat()}
