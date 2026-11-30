@@ -13,6 +13,7 @@ class FakeClient:
         self.completed_tasks = []
         self.details = {}
         self.created = []
+        self.updated = []
 
     def connect(self):
         return self
@@ -41,6 +42,12 @@ class FakeClient:
         if name == "create_task":
             self.created.append(args["task"])
             return {"id": "task-" + str(len(self.created))}
+        if name == "update_task":
+            self.updated.append(args)
+            for row in self.open_tasks:
+                if row.get("id") == args["task_id"]:
+                    row.update(args["task"])
+            return {"id": args["task_id"]}
         raise AssertionError("unexpected tool: " + name)
 
 
@@ -60,6 +67,7 @@ class TickTickMcpTests(unittest.TestCase):
             "chatLabel": "高数课程群",
             "sentAt": "2026-11-30 18:00:00",
             "sourceMessage": "周五前提交高数作业",
+            "senderName": "张老师",
             "deadline": {"precision": "date", "date": "2026-12-04"},
             "links": ["https://school.example/report",
                       "https://school.example/form?access_token=secret"],
@@ -85,20 +93,18 @@ class TickTickMcpTests(unittest.TestCase):
 
     def test_creates_task_in_dedicated_review_project(self):
         result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=self.factory)
-        self.assertEqual(result, {"created": 1, "duplicates": 0, "total": 1})
+        self.assertEqual(result, {"created": 1, "updated": 0, "duplicates": 0, "total": 1})
         task = self.clients[0].created[0]
         self.assertEqual(task["title"], "提交高数作业")
         self.assertEqual(task["projectId"], "project-review")
         self.assertEqual(task["tags"], [ticktick_mcp.REVIEW_TAG])
-        self.assertIn("来源群聊：高数课程群", task["content"])
-        self.assertIn("消息时间：2026-11-30 18:00:00", task["content"])
-        self.assertIn("周五前提交高数作业", task["content"])
-        self.assertIn("【已过滤敏感参数的消息链接】", task["content"])
-        self.assertIn("https://school.example/report", task["content"])
+        self.assertIn("来源：高数课程群 · 张老师 · 2026-11-30 18:00:00", task["content"])
+        self.assertIn("内容：周五前提交高数作业", task["content"])
+        self.assertIn("[打开链接](https://school.example/report)", task["content"])
         self.assertNotIn("access_token=secret", task["content"])
         self.assertIn(ticktick_mcp._marker("stable-message-hash"), task["content"])
         self.assertEqual(task["dueDate"], "2026-12-04T23:59:00+08:00")
-        self.assertIn("状态：待人工确认", task["content"])
+        self.assertNotIn("状态：待人工确认", task["content"])
         names = [name for name, _ in self.clients[0].calls]
         self.assertIn("list_projects", names)
         self.assertIn("filter_tasks", names)
@@ -171,6 +177,61 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(result["duplicates"], 1)
         self.assertEqual(result["created"], 0)
         self.assertIn(("get_task_by_id", {"id": "existing"}), client_holder[0].calls)
+
+
+    def test_markdown_task_content_is_compact_and_omits_empty_sections(self):
+        record = {
+            **self.record,
+            "senderName": "张老师",
+            "sourceMessages": ["周五前提交高数作业", "模板见附件，请按模板填写"],
+            "linkCards": [{
+                "kind": "link", "title": "作业提交入口",
+                "description": "在线提交", "url": "https://school.example/submit"
+            }],
+            "attachments": [{
+                "kind": "file", "name": "高数作业模板.docx",
+                "extension": "docx", "sizeBytes": 2048, "localAvailable": True
+            }],
+        }
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=self.factory)
+        task = self.clients[0].created[0]
+        self.assertEqual(result["created"], 1)
+        self.assertIn("来源：高数课程群 · 张老师 · 2026-11-30 18:00:00", task["content"])
+        self.assertIn("内容：周五前提交高数作业；模板见附件，请按模板填写", task["content"])
+        self.assertIn("[作业提交入口](https://school.example/submit)", task["content"])
+        self.assertIn(chr(96) + "高数作业模板.docx" + chr(96) + "（Word · 本机已找到 · 2 KB）", task["content"])
+        self.assertNotIn("补充资料：", task["content"])
+        self.assertIn(ticktick_mcp._marker(record["messageKey"]), task["content"])
+
+    def test_late_attachment_updates_only_content_of_existing_open_task(self):
+        record = {
+            **self.record,
+            "attachments": [{
+                "kind": "file", "name": "实验模板.pdf", "extension": "pdf",
+                "sizeBytes": 1024, "localAvailable": True
+            }],
+        }
+        marker = ticktick_mcp._marker(record["messageKey"])
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.open_tasks = [{
+                "id": "existing-task", "projectId": "project-review", "status": 0,
+                "title": record["title"], "content": "来源：高数课程群\n内容：周五前提交高数作业\n" + marker
+            }]
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(result["updated"], 1)
+        update_call = next(args for name, args in clients[0].calls if name == "update_task")
+        self.assertEqual(update_call["task_id"], "existing-task")
+        self.assertIn("实验模板.pdf", update_call["task"]["content"])
+        self.assertNotIn("title", update_call["task"])
+        self.assertNotIn("dueDate", update_call["task"])
 
     def test_missing_create_id_fails_closed(self):
         class BadClient(FakeClient):
