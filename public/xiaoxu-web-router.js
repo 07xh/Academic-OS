@@ -6,12 +6,12 @@
  'use strict';
  const names=Object.freeze({
   dashboard:'总览',study:'学习',timetable:'课表',academic:'教务',
-  campus:'校园服务',tasks:'任务',scenes:'场景',profile:'我的',
+  campus:'校园服务',tasks:'任务',reconcile:'任务对账',scenes:'场景',profile:'我的',
   settings:'数据连接',nfc:'NFC 标签',life:'生活'
  });
  const navOwners=Object.freeze({
   campus:'academic',scenes:'profile',nfc:'profile',life:'profile',
-  settings:'profile',study:'timetable'
+  settings:'profile',study:'timetable',reconcile:'tasks'
  });
  const academicTabs=new Set(['notices','grades','exams','second','services']);
  function resolve(target){

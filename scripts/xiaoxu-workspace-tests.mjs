@@ -33,3 +33,38 @@ const dateOnly=model.tasks({local:[{id:'date-only',title:'当日时间未知',du
 assert.deepEqual(Array.from(dateOnly,r=>r.id),['date-only','exact'],'unknown time groups by the Beijing calendar date, before timed tasks on that date');
 assert.equal(dateOnly[0].dueAt,'','sorting must not invent a precise deadline');
 console.log('Workspace deadline ordering: UTC/+08, midnight boundaries and unknown time passed');
+
+const auditInput={
+ local:[
+  {id:'marked',title:'个人已完成但需核对',done:true,source:'chaoxing',sourceId:'work:1:2:3',due:'2026-11-30'},
+  {id:'notice',title:'与平台作业同名',done:true,source:'chaoxing',sourceId:'cxn:notice',sourceStatus:'submitted'},
+  {id:'manual',title:'=SUM(1,2)',course:'带"引号"的课程'},
+ ],
+ cloud:[
+  {id:'live',title:'作业副本',kind:'platform',source_provider:'chaoxing',source_external_id:'work:1:2:3',
+   local_status:'todo',platform_status:'todo'},
+  {id:'fake',title:'旧快照',kind:'platform',source_provider:'chaoxing',source_external_id:'work:legacy',platform_status:'graded'},
+ ],
+ remote:[
+  {externalId:'work:1:2:3',title:'同一作业',platformStatus:'graded'},
+  {externalId:'work:1:2:4',title:'与平台作业同名',platformStatus:'submitted',dueAt:'2026-11-30T16:30:00Z'},
+ ],
+};
+const filtered=model.taskAudit(auditInput,{result:'review'});
+assert.equal(filtered.length,1);
+assert.equal(filtered[0].title,'个人已完成但需核对','local completion is compared with the exact cloud identity');
+assert.match(filtered[0].platform,/待提交/,'unverified remote snapshot cannot replace a cloud record');
+assert.match(filtered[0].deadline,/时间未知/);
+const trusted=model.taskAudit(auditInput,{trustedRemote:true});
+assert.equal(trusted.find(row=>row.title==='个人已完成但需核对').difference,'conflict');
+const sameName=trusted.filter(row=>row.title==='与平台作业同名');
+assert.equal(sameName.length,2,'textually identical titles are not joined');
+assert.equal(sameName.find(row=>row.personal==='无个人标记').difference,'missing');
+assert.equal(trusted.find(row=>row.title==='旧快照').difference,'missing');
+assert.equal(model.taskAudit(auditInput,{from:'2026-12-01',through:'2026-12-01',trustedRemote:true})[0].deadline,'2026-12-01 00:30');
+const csv=model.taskAuditCsv(model.taskAudit(auditInput,{source:'manual'}));
+assert.ok(csv.startsWith('\uFEFF'));
+assert.ok(csv.includes('"\'=SUM(1,2)"'));
+assert.ok(csv.includes('"带""引号""的课程"'));
+assert.ok(!csv.includes('work:1:2:3'),'export does not carry school identifiers');
+console.log('Web task reconciliation: exact identities, provenance, unknown data, Beijing date range and safe spreadsheet exports passed');
