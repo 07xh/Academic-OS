@@ -75,6 +75,10 @@ class AttachmentTextTests(unittest.TestCase):
             result = extract_attachment_text(path, "txt")
             self.assertEqual(result["status"], "ok")
             self.assertIn("实验报告", result["text"])
+            path.write_bytes("UTF-16附件文字".encode("utf-16"))
+            utf16_result = extract_attachment_text(path, "txt")
+            self.assertEqual(utf16_result["status"], "ok")
+            self.assertIn("UTF-16附件文字", utf16_result["text"])
             path.write_bytes(b"x")
             with path.open("r+b") as stream:
                 stream.truncate(21 * 1024 * 1024)

@@ -170,7 +170,13 @@ def _extract_xlsx(archive: ZipFile) -> str:
 
 def _extract_txt(path: Path) -> dict:
     raw = path.read_bytes()
-    for encoding in ("utf-8-sig", "utf-16", "gb18030"):
+    # UTF-16 needs its BOM to be identified before trying legacy Chinese
+    # encodings; otherwise arbitrary GB18030 bytes may decode as mojibake.
+    if raw.startswith((b"\\xff\\xfe", b"\\xfe\\xff")):
+        encodings = ("utf-16", "utf-8-sig", "gb18030")
+    else:
+        encodings = ("utf-8-sig", "gb18030", "utf-16")
+    for encoding in encodings:
         try:
             return _result("ok", raw.decode(encoding))
         except UnicodeDecodeError:
