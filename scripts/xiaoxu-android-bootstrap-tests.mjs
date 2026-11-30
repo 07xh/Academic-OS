@@ -1248,10 +1248,8 @@ assert.match(workspace, /filter = "verify"/,
 assert.match(workspace, /if \(showSchoolRecords\) \{/,
   '本机学习通快照应可收纳，避免默认铺满任务页');
 assert.ok(workspace.indexOf('title = "其他云端待办"') <
-    workspace.indexOf('title = "微信任务"') &&
-    workspace.indexOf('title = "微信任务"') <
     workspace.indexOf('title = "本机任务"'),
-  '任务按课程、审核通过微信、本机三个来源独立排序');
+  '任务保留云端与本机两个有效来源分区');
 assert.doesNotMatch(workspace, /WechatReviewPanel\(/,
   '任务中心不能重复承载群消息候选审核；必须归属消息中心');
 assert.doesNotMatch(messageCenter, /WechatReviewPanel\(|pendingWechatCount/,
@@ -1264,10 +1262,6 @@ assert.match(workspace, /title = "本机任务"/, '本机待办须有独立分�
 assert.match(workspace, /title = "其他云端待办"/, '云端课程任务须有独立分区');
 assert.match(workspace, /val cloudRows = remember\(shown\) \{ shown\.filter \{ it\.category == "cloud" \} \}/,
   '云端任务保持独立缓存分组');
-assert.match(workspace, /"wechat" -> "微信任务"/,
-  '原生任务标题与筛选菜单必须识别微信来源');
-assert.match(workspace, /"wechat" -> "wechat"/,
-  '微信来源仅由后端存储记录判断，不得通过标题或群聊文本猜测');
 assert.doesNotMatch(messageCenter, /微信审核|WechatReviewPanel\(|MSG_FILTER_WECHAT|pendingWechatCount/);
 assert.match(workspace, /if \(showSearch\) item \{/,
   '搜索框应由头部按钮控制，默认不抢首屏空间');
