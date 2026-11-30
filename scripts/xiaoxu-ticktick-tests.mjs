@@ -349,7 +349,7 @@ test('WeChat task preserves its one due date and provenance without claiming ful
   assert.ok(task.content.endsWith('并非完整微信原文。'));
 });
 
-test('TickTick schema classifier rejects partial migrations', () => {
+test('TickTick schema classifier distinguishes missing, partial and automation-upgrade states', () => {
   assert.equal(classifyTickTickSchema([]), 'missing');
   assert.equal(classifyTickTickSchema(['academic_ticktick_connections']), 'partial');
   assert.equal(classifyTickTickSchema([
@@ -358,6 +358,33 @@ test('TickTick schema classifier rejects partial migrations', () => {
     academic_ticktick_connections: ['user_id'],
     academic_ticktick_task_links: ['user_id']
   }), 'partial');
+  const baseConnections = [
+    'user_id','token_ciphertext','token_nonce','token_sha256','status',
+    'last_verified_at','last_sync_at','last_sync_created','last_sync_linked',
+    'last_sync_skipped','last_error_code','created_at','updated_at'
+  ];
+  const baseLinks = [
+    'user_id','assignment_id','project_id','task_id','sync_state',
+    'title_snapshot','due_local_date_snapshot','last_sync_at','last_error_code'
+  ];
+  const baseTables = ['academic_ticktick_connections','academic_ticktick_task_links',
+    'academic_wechat_candidates'];
+  const legacyColumns = {
+    academic_ticktick_connections: baseConnections,
+    academic_ticktick_task_links: baseLinks,
+    academic_wechat_candidates: ['id']
+  };
+  assert.equal(classifyTickTickSchema(baseTables, legacyColumns), 'upgrade_required');
+  assert.equal(classifyTickTickSchema(baseTables, {
+    ...legacyColumns,
+    academic_ticktick_connections: [...baseConnections, 'target_project_id'],
+  }), 'partial', 'a partly applied additive migration must fail closed');
+  assert.equal(classifyTickTickSchema(baseTables, {
+    academic_ticktick_connections: [...baseConnections, 'target_project_id',
+      'auto_sync_enabled','last_auto_sync_at','last_auto_sync_result','last_auto_sync_error'],
+    academic_ticktick_task_links: baseLinks,
+    academic_wechat_candidates: ['id','review_method']
+  }), 'ready');
 });
 
 
