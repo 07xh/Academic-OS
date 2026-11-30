@@ -15,6 +15,8 @@ const record={
  duePrecision:'date',dueLocalDate:'2026-11-10',reviewStatus:'needs_review'
 };
 let devices=[],pending=[record];
+let tickConnected=false,tickAutoSyncEnabled=false,tickTargetProjectId=null;
+let selectedTickProject='school-project';
 const json=data=>({ok:true,status:200,headers:{get:()=> 'application/json'},
  json:async()=>data});
 const context={
@@ -22,7 +24,8 @@ const context={
  XiaoxuOwnerAuth:{connected:()=>verifiedOwner},
  document:{
   hidden:false,getElementById:id=>id==='xuWechatTasksHost'?host:null,
-  querySelector:()=>({value:name}),
+  querySelector:selector=>selector==='[data-xu-tick-project]'?
+   {value:selectedTickProject}:{value:name},
   addEventListener(type,fn){(handlers[type]??=[]).push(fn);}
  },
  fetch:async (url,options)=>{
@@ -37,7 +40,30 @@ const context={
     confirmedBatches24h:2,pendingCount:1
    }))});
   if(url==='/api/v1/ticktick'&&options.method==='GET')
-   return json({schema:'xiaoxu/ticktick-connection-v1',connected:false});
+   return json({
+    schema:'xiaoxu/ticktick-connection-v1',connected:tickConnected,
+    status:tickConnected?'connected':null,targetProjectId:tickTargetProjectId,
+    autoSyncEnabled:tickAutoSyncEnabled,lastAutoSyncAt:null,
+    lastAutoSyncResult:null,lastAutoSyncError:null
+   });
+  if(url==='/api/v1/ticktick/projects'&&options.method==='GET')
+   return json({schema:'xiaoxu/ticktick-projects-v1',
+    projects:[{id:'school-project',name:'学校任务'}]});
+  if(url==='/api/v1/ticktick/settings'&&options.method==='POST'){
+   const body=JSON.parse(options.body);
+   assert.equal(body.targetProjectId,'school-project');
+   tickTargetProjectId=body.targetProjectId;
+   tickAutoSyncEnabled=body.autoSyncEnabled;
+   return json({
+    schema:'xiaoxu/ticktick-connection-v1',connected:true,status:'connected',
+    targetProjectId:tickTargetProjectId,autoSyncEnabled:tickAutoSyncEnabled
+   });
+  }
+  if(url==='/api/v1/ticktick/sync'&&options.method==='POST'){
+   assert.deepEqual(JSON.parse(options.body),{projectId:'school-project'});
+   return json({scanned:2,created:1,linked:1,completed:0,skipped:0,
+    conflicts:0,uncertain:0,truncated:false});
+  }
   if(url==='/api/v1/wechat/devices'&&options.method==='POST'){
    devices=[{id:client,name,lastSeenAt:null,revokedAt:null}];
    return json({device:{id:client,name},token});
@@ -108,4 +134,25 @@ assert.equal(calls.length,15,'logout does not trigger a new server request');
 verifiedOwner=false;
 await ui.refreshIfStale();
 assert.equal(calls.length,15,'logout prevents private automatic reads');
-console.log('微信 App 面板：登录后设备/候选/云端监控查询、节流、人工审核、转义、登出清密钥通过');
+
+// Connected TickTick account: website settings must persist an explicit
+// project before auto-ingest can be enabled, and manual sync remains available.
+verifiedOwner=true;
+tickConnected=true;
+const beforeTickPanel=calls.length;
+await ui.refreshIfStale(0);
+assert.equal(calls.length,beforeTickPanel+5,
+ 'connected TickTick reads its project list in addition to WeChat state');
+assert.match(ui.panel(),/滴答清单自动接入/);
+assert.match(ui.panel(),/保存目标清单/);
+await click({'data-xu-tick-save':''});
+assert.equal(tickTargetProjectId,'school-project');
+assert.equal(tickAutoSyncEnabled,false,'saving a target project does not enable automation');
+await click({'data-xu-tick-toggle':''});
+assert.equal(tickAutoSyncEnabled,true,'the explicit website switch enables automation');
+assert.match(ui.panel(),/已开启/);
+await click({'data-xu-tick-sync':''});
+assert.ok(calls.some(x=>x.url==='/api/v1/ticktick/sync'&&x.options.method==='POST'),
+ 'manual sync remains available from the website');
+assert.match(ui.panel(),/新建 1 · 已关联 1/);
+console.log('微信 App 面板：设备/候选/云端监控、登录门控、手动审核、滴答项目选择、自动开关、手动同步通过');
