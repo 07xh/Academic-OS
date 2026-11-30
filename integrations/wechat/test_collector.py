@@ -1,5 +1,7 @@
 """仅使用合成消息测试校序电脑桥接，不接触真实微信数据或账号。"""
+from contextlib import redirect_stdout
 from datetime import datetime, timezone
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase, main
@@ -15,6 +17,41 @@ spec.loader.exec_module(bridge)
 
 
 class CollectorTests(TestCase):
+    def test_preview_shows_safe_source_and_candidate_details(self):
+        record = {
+            "chatLabel": "高数学习群",
+            "senderName": "张老师",
+            "sentAt": "2026-11-30 18:20:00",
+            "kind": "homework",
+            "title": "周五前提交实验报告，联系 13812345678",
+            "deadline": {"precision": "ambiguous", "expression": "下周"},
+            "action": "reschedule",
+            "attachments": [{"name": "实验报告模板.docx"}],
+            "linkCards": [{"title": "报告提交入口", "url": "https://school.example/submit"}],
+        }
+        output = StringIO()
+        with redirect_stdout(output):
+            bridge.print_preview([record])
+        rendered = output.getvalue()
+        for expected in (
+            "高数学习群", "张老师", "2026-11-30 18:20:00", "作业",
+            "周五前提交实验报告", "日期待确认：下周", "延期/改期",
+            "实验报告模板.docx", "报告提交入口",
+            "没有创建滴答任务或推进游标",
+        ):
+            self.assertIn(expected, rendered)
+        self.assertNotIn("13812345678", rendered)
+        self.assertNotIn("https://school.example/submit", rendered)
+
+    def test_preview_is_bounded_to_ten_candidates(self):
+        records = [
+            {"title": f"候选任务 {index}", "deadline": {"precision": "unknown"}}
+            for index in range(12)
+        ]
+        lines = bridge.preview_lines(records)
+        self.assertEqual(sum(line.startswith("· ") for line in lines), 10)
+        self.assertIn("其余 2 条候选未显示", lines[-1])
+
     def test_personal_requests_and_completion_reports_are_not_new_tasks(self):
         ts = 1793764800
         for text in (
