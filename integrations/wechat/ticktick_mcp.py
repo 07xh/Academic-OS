@@ -525,15 +525,18 @@ def _format_markdown_content(record, marker, notice_marker=""):
 def _find_existing_task(client, record, marker, open_tasks, completed_tasks, notice_marker=""):
     title = " ".join(str(record.get("title") or "").split()).casefold()
     subject = str(record.get("taskSubject") or "")
-    task_marker = _task_marker(record.get("taskKey"))
+    action = record.get("action") if record.get("action") in ("cancel", "reschedule", "correct") else "create"
+    is_change = action != "create"
+    task_marker = _task_marker(record.get("taskKey")) if is_change else ""
     chat_marker = _chat_marker(record.get("chatKey"))
     message_markers = _record_message_markers(record, marker)
+    exact_matches = []
+    task_matches = []
 
-    def matches(content):
+    def matches_source(content):
         return (
             any(value in content for value in message_markers)
             or bool(notice_marker and notice_marker in content)
-            or bool(task_marker and task_marker in content)
         )
 
     for rows, completed in ((open_tasks, False), (completed_tasks, True)):
@@ -541,16 +544,24 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
             if not isinstance(row, dict):
                 continue
             content = str(row.get("content") or row.get("desc") or "")
-            if matches(content):
-                return {**row, "_xiaoxuCompleted": completed}
+            if matches_source(content):
+                exact_matches.append({**row, "_xiaoxuCompleted": completed})
+                continue
+            if is_change and task_marker and task_marker in content:
+                task_matches.append({**row, "_xiaoxuCompleted": completed})
+                continue
 
             row_title = " ".join(str(row.get("title") or "").split()).casefold()
             same_subject = bool(subject) and _normalise_task_subject(row_title) == subject
-            if (title and row_title == title) or same_subject:
-                detail = _task_detail(client, row)
-                detail_content = str((detail or {}).get("content") or (detail or {}).get("desc") or "")
-                if matches(detail_content):
-                    return {**row, **detail, "_xiaoxuCompleted": completed}
+            if not ((title and row_title == title) or same_subject):
+                continue
+            detail = _task_detail(client, row)
+            detail_content = str((detail or {}).get("content") or (detail or {}).get("desc") or "")
+            if matches_source(detail_content):
+                exact_matches.append({**row, **detail, "_xiaoxuCompleted": completed})
+                continue
+
+            if is_change:
                 chat_label = _markdown_text(record.get("chatLabel") or "已授权微信群", 80)
                 legacy_chat_marker = "来源：" + chat_label + " ·"
                 same_identity = same_subject or (bool(title) and row_title == title)
@@ -558,8 +569,27 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
                     (chat_marker and chat_marker in detail_content)
                     or legacy_chat_marker in detail_content
                 ):
-                    return {**row, **detail, "_xiaoxuCompleted": completed,
-                            "_xiaoxuLegacyMatch": True}
+                    task_matches.append({
+                        **row, **detail, "_xiaoxuCompleted": completed,
+                        "_xiaoxuLegacyMatch": True,
+                    })
+
+    # Exact source/notice identifiers are unambiguous and take precedence.
+    if exact_matches:
+        return exact_matches[0]
+    if is_change and task_matches:
+        active = [
+            item for item in task_matches
+            if item.get("_xiaoxuCompleted") is False and item.get("status") in (None, 0)
+        ]
+        if len(active) == 1:
+            return active[0]
+        if len(active) > 1:
+            # Several recurring assignments share the same normalized subject.
+            # Do not guess which one a change notice refers to.
+            return None
+        if len(task_matches) == 1:
+            return task_matches[0]
     return None
 
 
