@@ -66,6 +66,34 @@ class ManagedSyncTests(unittest.TestCase):
         with self.assertRaises(managed.bridge.BridgeError):
             managed.verify_policy({"revision": 1, "policy": self.policy, "request": 0})
 
+    def test_legacy_main_policy_is_normalized_with_safe_defaults(self):
+        legacy = {
+            key: self.policy[key]
+            for key in ("enabled", "days", "start", "end", "interval", "disabledGroups")
+        }
+        normalized = managed.verify_policy({"revision": 1, "policy": legacy, "request": 0})
+        self.assertEqual(normalized["senderRoles"], [])
+        self.assertEqual(normalized["scope"], {
+            "school": "", "campus": "", "grade": "", "major": "", "class": "",
+            "ownRoles": [], "excludePhrases": [],
+        })
+        self.assertEqual(normalized["rules"], {
+            "extraHomework": [], "extraExam": [], "extraSignup": [],
+            "extraActivity": [], "ignorePhrases": [],
+            "associationSeconds": 180, "duplicateWindowDays": 7,
+        })
+
+    def test_intermediate_policy_without_scope_gets_default_scope(self):
+        intermediate = {key: value for key, value in self.policy.items() if key != "scope"}
+        normalized = managed.verify_policy({"revision": 1, "policy": intermediate, "request": 0})
+        self.assertEqual(normalized["scope"]["ownRoles"], [])
+        self.assertEqual(normalized["rules"], self.policy["rules"])
+
+    def test_partial_policy_schema_is_rejected(self):
+        partial = {key: value for key, value in self.policy.items() if key not in {"scope", "rules"}}
+        with self.assertRaises(managed.bridge.BridgeError):
+            managed.verify_policy({"revision": 1, "policy": partial, "request": 0})
+
     def test_scope_policy_is_required_and_validated(self):
         self.assertEqual(managed.verify_policy({"revision": 1, "policy": self.policy, "request": 0}), self.policy)
         invalid = {**self.policy, "scope": {**self.policy["scope"], "ownRoles": [""]}}
