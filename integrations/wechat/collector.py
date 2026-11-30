@@ -783,7 +783,7 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                             if parsed["kind"] == "file":
                                 raw_filename = parsed.get("name", "")
                                 local_file = resolve_exact_local_file(
-                                    table["db_path"], int(ts), raw_filename
+                                    app.db_dir, int(ts), raw_filename
                                 )
                                 parsed["localAvailable"] = local_file is not None
                                 if local_file is not None:
