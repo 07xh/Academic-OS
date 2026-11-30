@@ -744,6 +744,8 @@ def _due_date(deadline):
 
 def sync_records(token, records, *, client_factory=Client):
     """Create candidates directly in TickTick; caller advances cursor only on success."""
+    if not records:
+        return {"created": 0, "updated": 0, "duplicates": 0, "total": 0}
     client = client_factory(token).connect()
     project_id = _ensure_review_project(client)
     _ensure_review_tags(client)
