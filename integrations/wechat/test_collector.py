@@ -642,6 +642,49 @@ class CollectorTests(TestCase):
         self.assertIn("本人职务匹配", records[0]["priorityReason"])
 
 
+    def test_reference_reply_cancellation_and_reminder_reach_rules(self):
+        ts = 1793764800
+        cases = (
+            {
+                "text": "活动取消",
+                "quotedText": "原定2026年12月5日参加学院活动",
+                "expected_action": "cancel",
+                "expected_kind": "activity",
+            },
+            {
+                "text": "请大家尽快提交",
+                "quotedText": "原定2026年12月7日前提交电气实验报告",
+                "expected_action": "create",
+                "expected_kind": "homework",
+            },
+        )
+        for index, case in enumerate(cases, 1):
+            with self.subTest(text=case["text"]):
+                def reader(chat, cutoff):
+                    yield {
+                        "shard": "db/Msg_reference",
+                        "localId": index,
+                        "sentTs": ts,
+                        "kind": "text",
+                        "text": case["text"],
+                        "quotedText": case["quotedText"],
+                        "senderName": "张老师",
+                        "senderIdentity": "teacher",
+                    }
+
+                records, _, _ = bridge.extract_groups(
+                    {"chats": ["课程群"]},
+                    b"reference-reply-rules-test",
+                    {},
+                    reader=reader,
+                    now_ts=ts + 100,
+                )
+                self.assertEqual(len(records), 1)
+                self.assertEqual(records[0]["action"], case["expected_action"])
+                self.assertEqual(records[0]["kind"], case["expected_kind"])
+                self.assertIn("电气实验报告" if case["expected_kind"] == "homework" else "学院活动",
+                              records[0]["taskSubject"])
+
     def test_one_group_failure_does_not_block_other_groups_or_advance_failed_cursor(self):
         ts = 1793764800
 
