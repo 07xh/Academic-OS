@@ -46,22 +46,6 @@ data class CloudTask(
     val sourceCourse: String? = null
 )
 
-/** Prevent an in-flight older GET snapshot from undoing an already confirmed owner POST.
- * Only a strictly newer locally confirmed WeChat revision wins; newer server
- * revisions still take precedence. No synthetic records are ever added.
- */
-internal fun preferConfirmedWechatRevisions(
-    fetched: List<CloudTask>, shown: List<CloudTask>
-): List<CloudTask> {
-    val confirmed = shown.filter { it.provider == "wechat" && it.revision >= 0 }
-        .associateBy { it.id }
-    return fetched.map { row ->
-        val local = confirmed[row.id]
-        if (row.provider == "wechat" && local != null && local.revision > row.revision)
-            local else row
-    }
-}
-
 private val ChaoxingWorkSourceId = Regex("""work:\d{1,24}:\d{1,24}:\d{1,24}""")
 private val ChaoxingPlatformStatuses =
     setOf("todo", "submitted", "graded", "returned", "unknown")
@@ -398,6 +382,9 @@ class CloudClient(context: Context) {
                         val o = array.getJSONObject(i)
                         val provider = o.optString("source_provider")
                             .takeIf { it.isNotBlank() && it != "null" }
+                        // Legacy WeChat task rows remain in D1 for history only.
+                        // TickTick is canonical; never hydrate or mutate those copies in Android.
+                        if (provider == "wechat") continue
                         val due = o.optString("due_at_utc")
                             .takeIf { it.isNotBlank() && it != "null" }
                             ?: o.optString("due_local_date")
@@ -470,8 +457,7 @@ class CloudClient(context: Context) {
         // Only the newest request can certify school-connection freshness.
         if (epoch != sessionEpoch || snapshotRead != privateSnapshotReadId) return
         state = state.copy(
-            tasks = tasks?.let { preferConfirmedWechatRevisions(it, state.tasks) }
-                ?: state.tasks,
+            tasks = tasks ?: state.tasks,
             tasksFresh = tasks != null,
             platforms = platforms ?: state.platforms,
             connectionsFresh = platforms != null,
@@ -688,88 +674,6 @@ class CloudClient(context: Context) {
             state = state.copy(authMessage = "连接失败，请检查网络、登录配置或登录响应")
             false
         } finally { state = state.copy(signingIn = false) }
-    }
-
-    /** Only a personally approved WeChat task may change its own completion status.
-     * Owner-scoped status-only POST accepts a revision and never touches school submissions.
-     */
-    suspend fun setWechatTaskCompleted(id: String, revision: Int, completed: Boolean,
-        expectedOwnerId: String): Boolean {
-        if (expectedOwnerId.isBlank() || state.ownerId != expectedOwnerId) return false
-        if (!state.authenticated || !state.tasksFresh || revision < 0 ||
-            !Regex("^[A-Za-z0-9_-]{1,100}$").matches(id)) return false
-        val current = state.tasks.firstOrNull {
-            it.id == id && it.provider == "wechat" && it.revision == revision
-        } ?: return false
-        if (current.status == "done" && completed ||
-            current.status != "done" && !completed) return true
-        val epoch = sessionEpoch
-        // Pin the existing encrypted session for this owner before asynchronous I/O.
-        // A later account switch may abort this operation, but can never substitute the new account's cookie.
-        val boundToken = withContext(Dispatchers.IO) { session.load() } ?: return false
-        if (epoch != sessionEpoch || state.ownerId != expectedOwnerId) return false
-        return try {
-            val body = JSONObject().put("revision", revision)
-                .put("localStatus", if (completed) "done" else "todo")
-            val response = withContext(Dispatchers.IO) {
-                if (epoch != sessionEpoch || state.ownerId != expectedOwnerId) null
-                else request("/api/v1/assignments/$id", "POST", body, authenticated = true,
-                    boundSessionToken = boundToken)
-            } ?: return false
-            if (epoch != sessionEpoch) return false
-            if (response.code != 200 ||
-                response.json.optJSONObject("item")?.optString("id") != id) {
-                if (response.code in setOf(401, 409)) refreshPrivate()
-                if (epoch == sessionEpoch) state = state.copy(privateError = when (response.code) {
-                    401 -> "登录状态已过期，请重新连接"
-                    409 -> "任务已被其他设备更新，请刷新后重试"
-                    else -> "微信任务状态更新失败，请重试"
-                })
-                return false
-            }
-            // The owner-scoped POST only mutates localStatus and returns the
-            // committed revision. Updating this one row avoids a second full
-            // refresh (auth + paged ledger + connections + school).
-            val item = response.json.getJSONObject("item")
-            val committedRevision = item.optLong("revision", -1L)
-            if (item.optBoolean("unchanged", true) ||
-                committedRevision != revision.toLong() + 1L ||
-                committedRevision > Int.MAX_VALUE) {
-                state = state.copy(privateError =
-                    "云端可能已更新，但版本未能确认，请手动刷新")
-                return false
-            }
-            val currentRow = state.tasks.firstOrNull {
-                it.id == id && it.provider == "wechat" && it.revision == revision
-            }
-            if (currentRow == null || !state.authenticated) {
-                state = state.copy(privateError = "任务状态发生变化，请刷新后重试")
-                return false
-            }
-            // Present the owner-confirmed mutation immediately. An older GET
-            // is reconciled by revision in refreshPrivate, without cancelling
-            // unrelated school connection refreshes.
-            state = state.copy(
-                tasks = state.tasks.map {
-                    if (it.id == id && it.provider == "wechat" && it.revision == revision)
-                        it.copy(status = if (completed) "done" else "todo",
-                            revision = committedRevision.toInt())
-                    else it
-                },
-                privateError = state.privateError?.takeUnless {
-                    it.startsWith("微信任务状态更新失败") ||
-                        it.startsWith("任务状态发生变化") ||
-                        it.startsWith("云端可能已更新")
-                }
-            )
-            true
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            if (epoch == sessionEpoch)
-                state = state.copy(privateError = "微信任务状态更新失败，请刷新后重试")
-            false
-        }
     }
 
     /**
