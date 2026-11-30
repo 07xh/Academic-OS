@@ -39,7 +39,7 @@ class ManagedSyncTests(unittest.TestCase):
                 patch.object(managed.bridge, "read_state", return_value={"制图": 99}), \
                 patch.object(managed.bridge, "save_json"), \
                 patch.object(managed.bridge, "extract_groups", return_value=([], {"制图": 99}, [])) as read, \
-                patch.object(managed.bridge, "upload_candidates") as upload:
+                patch.object(managed.bridge, "sync_to_ticktick") as upload:
             managed.run(self.config, self.key, "sync")
             self.assertEqual(read.call_args.args[0]["chats"], ["高数"])
             self.assertEqual(upload.call_args.args[3]["制图"], 99)
