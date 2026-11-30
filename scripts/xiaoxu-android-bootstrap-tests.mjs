@@ -229,8 +229,8 @@ assert.match(localTaskUi, /internal fun TaskCompletionCheckbox\(/,
   'Local editor and task hub must share one completion-checkbox renderer');
 assert.equal((localTaskUi.match(/\bCheckbox\(/g) || []).length, 1,
   'Only the reusable task control may instantiate a Material checkbox');
-assert.equal((workspace.match(/TaskCompletionCheckbox\(/g) || []).length, 2,
-  'Local and approved WeChat task rows must reuse the shared checkbox');
+assert.equal((workspace.match(/TaskCompletionCheckbox\(/g) || []).length, 1,
+  'Only local Room task rows expose a completion checkbox');
 assert.doesNotMatch(workspace, /\bCheckbox\(/,
   'Unified task list must not maintain duplicate Material checkbox chrome');
 assert.match(profileSettings, /private fun ReminderToggleRow\(/,
