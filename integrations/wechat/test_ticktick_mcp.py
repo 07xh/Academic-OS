@@ -212,7 +212,8 @@ class TickTickMcpTests(unittest.TestCase):
             }],
             "attachments": [{
                 "kind": "file", "name": "高数作业模板.docx",
-                "extension": "docx", "sizeBytes": 2048, "localAvailable": True
+                "extension": "docx", "sizeBytes": 2048, "localAvailable": True,
+                "textStatus": "ok", "textPreview": "实验需要测量电压"
             }],
         }
         result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=self.factory)
@@ -222,6 +223,7 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertIn("内容：周五前提交高数作业；模板见附件，请按模板填写", task["content"])
         self.assertIn("[作业提交入口](https://school.example/submit)", task["content"])
         self.assertIn(chr(96) + "高数作业模板.docx" + chr(96) + "（Word · 本机已找到 · 2 KB）", task["content"])
+        self.assertIn("摘要：实验需要测量电压", task["content"])
         self.assertNotIn("补充资料：", task["content"])
         self.assertIn(ticktick_mcp._marker(record["messageKey"]), task["content"])
 
