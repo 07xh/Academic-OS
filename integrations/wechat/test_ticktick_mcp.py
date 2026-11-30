@@ -58,7 +58,7 @@ class TickTickMcpTests(unittest.TestCase):
             "messageKey": "stable-message-hash",
             "title": "提交高数作业",
             "chatLabel": "高数课程群",
-            "sentAt": "2026-11-30T10:00:00Z",
+            "sentAt": "2026-11-30 18:00:00",
             "sourceMessage": "周五前提交高数作业",
             "deadline": {"precision": "date", "date": "2026-12-04"},
             "links": ["https://school.example/report",
@@ -91,6 +91,7 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(task["projectId"], "project-review")
         self.assertEqual(task["tags"], [ticktick_mcp.REVIEW_TAG])
         self.assertIn("来源群聊：高数课程群", task["content"])
+        self.assertIn("消息时间：2026-11-30 18:00:00", task["content"])
         self.assertIn("周五前提交高数作业", task["content"])
         self.assertIn("【已过滤敏感参数的消息链接】", task["content"])
         self.assertIn("https://school.example/report", task["content"])
