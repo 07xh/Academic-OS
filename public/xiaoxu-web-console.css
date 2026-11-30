@@ -100,3 +100,81 @@
     padding:32px clamp(18px,2vw,32px) 72px 0;
   }
 }
+
+.xu-web-brand-caption {
+  display:none;
+  padding-inline-start:12px;
+  border-inline-start:1px solid var(--xu-line);
+  color:var(--xu-muted);
+  font-weight:500;
+  font-size:13px;
+}
+
+.xu-workbench,
+.xu-workbench-main,
+.xu-workbench-side {
+  display:grid;
+  align-content:start;
+  gap:16px;
+  min-width:0;
+}
+
+#app .xu-workbench .card { padding:16px 20px; }
+#app .xu-workbench .xu-academic-shortcuts { padding-block:4px; }
+.xu-workbench .card-header { margin-bottom:8px; }
+.xu-workbench .card-title { margin:0; }
+.xu-workbench .x-v7-home-notices { margin:0; }
+.xu-workbench .x-v7-optional-widgets { margin:0; }
+.xu-workbench .v4-main-widgets {
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:16px;
+}
+
+.xu-course-toolbar { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; justify-content:space-between; }
+.xu-task-empty { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.xu-workbench .friendly-empty { padding:16px 0 6px; }
+.xu-course-date { margin:0; }
+.xu-course-brief .x-v91-next-area { margin-top:12px; }
+.xu-course-brief .x-v91-next-summary {
+  padding:12px 16px;
+  background:var(--xu-soft);
+  border:0;
+  border-inline-start:3px solid var(--xu-brand);
+  border-radius:8px;
+}
+.xu-course-brief .x-v91-next-summary strong { font-size:18px; }
+
+.xu-workbench .x-v7-home-notices .x-v7-notice-item {
+  grid-template-columns:minmax(0,1fr) auto;
+  grid-template-areas:"topic date" "title title";
+  column-gap:8px;
+  row-gap:2px;
+  min-height:60px;
+  padding-block:10px;
+}
+.xu-workbench .x-v7-notice-topic { grid-area:topic; justify-self:start; }
+.xu-workbench .x-v7-notice-title { grid-area:title; overflow-wrap:anywhere; }
+.xu-workbench .x-v7-notice-date { grid-area:date; }
+.xu-campus-directory a { overflow-wrap:anywhere; }
+.xu-academic-shortcuts { display:flex; flex-wrap:wrap; gap:0 18px; }
+
+@media (min-width:791px) {
+  .xu-web-brand-caption { display:inline; }
+}
+@media (min-width:1000px) {
+  .xu-workbench { grid-template-columns:minmax(0,2fr) minmax(270px,1fr); }
+}
+@media (max-width:650px) {
+  .xu-workbench .v4-main-widgets { grid-template-columns:minmax(0,1fr); }
+  #app .xu-workbench .card { padding:14px; }
+}
+
+.xu-task-find {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:8px 12px;
+  margin:14px 0 10px;
+}
+.xu-task-find label { font-weight:600; }
+.xu-task-find input { width:min(100%,320px); min-height:44px; }

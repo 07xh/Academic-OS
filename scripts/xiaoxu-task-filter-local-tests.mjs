@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
 const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
-const start=html.indexOf('function patchTaskList(){');
+const start=html.indexOf('function taskListRows(){');
 const end=html.indexOf('function tasksPage(){',start);
 assert(start>0&&end>start,'Task-local renderer must be defined before tasksPage');
 assert(html.includes('else if(target.dataset.filter){selectTaskFilter(target.dataset.filter);}'),
@@ -33,7 +33,7 @@ const app={querySelector(selector){
  return buttons;
 }};
 const ctx={
- page:'tasks',taskFilter:'all',taskSource:'all',
+ page:'tasks',taskFilter:'all',taskSource:'all',taskQuery:'',
  renders:0,hash:'',taskRows:['personal','platform'],
  $(name){assert.equal(name,'app');return app;},
  workspaceTasks(filter){
@@ -42,6 +42,7 @@ const ctx={
  },
  workspaceTaskRow(row){return '<article>'+row.title+'</article>';},
  history:{replaceState(_state,_title,hash){ctx.hash=hash;}},
+ XiaoxuWorkspace:{names:{manual:'个人'}},
  XiaoxuWebRouter:{taskFilterHash(filter){return filter==='review'?'#review':'#tasks';}},
  render(){ctx.renders++;}
 };
@@ -62,6 +63,13 @@ runInNewContext("selectTaskSource('manual')",ctx);
 assert.equal(ctx.taskSource,'manual');
 assert.equal(ctx.renders,0);
 assert.equal(select.focused,0,'Local filter must preserve source select without refocusing');
+runInNewContext("taskQuery='ＰＥＲＳＯＮＡＬ';selectTaskFilter('open')",ctx);
+assert.equal(list.innerHTML,'<article>personal</article>');
+assert.equal(count.textContent,'1 项任务');
+runInNewContext("taskQuery='absent';patchTaskList()",ctx);
+assert.match(list.innerHTML,/没有匹配的任务/);
+assert.equal(ctx.renders,0);
+runInNewContext("taskQuery='';selectTaskFilter('done')",ctx);
 runInNewContext("selectTaskFilter('invalid')",ctx);
 assert.equal(ctx.taskFilter,'done','Invalid filter must not update state');
 runInNewContext("selectTaskFilter('review')",ctx);
