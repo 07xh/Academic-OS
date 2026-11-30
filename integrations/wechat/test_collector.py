@@ -58,6 +58,10 @@ class CollectorTests(TestCase):
             bridge._task_subject("2026-11-06前提交电气实验报告"),
             bridge._task_subject("2026-11-07前提交电气实验报告"),
         )
+        self.assertNotEqual(
+            bridge._task_subject("本周提交高数第2章作业"),
+            bridge._task_subject("本周提交高数第3章作业"),
+        )
         self.assertEqual(bridge.classify("考试已取消", ts)["action"], "cancel")
         self.assertEqual(bridge.classify("电工实验报告延期到下周一", ts)["action"], "reschedule")
         self.assertEqual(bridge.classify("更正：电工实验报告截止日期改为下周二", ts)["action"], "correct")
