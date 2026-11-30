@@ -24,6 +24,12 @@ class TickTickError(Exception):
     pass
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never forward the TickTick PAT to a redirect target."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def _read_response(response):
     raw = response.read(MAX_RESPONSE + 1)
     if len(raw) > MAX_RESPONSE:
@@ -50,7 +56,7 @@ class Client:
         if not isinstance(token, str) or len(token) < 20 or len(token) > 4096 or any(c.isspace() for c in token):
             raise TickTickError("滴答 MCP 令牌格式无效")
         self.token = token
-        self.opener = opener or urllib.request.build_opener()
+        self.opener = opener or urllib.request.build_opener(NoRedirect())
         self.timeout = timeout
         self.request_id = 0
         self.session_id = ""
