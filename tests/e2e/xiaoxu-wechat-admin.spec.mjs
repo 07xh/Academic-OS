@@ -43,7 +43,7 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
  device={...device,state:'waiting',appliedRevision:2};
  await page.getByRole('button',{name:'刷新设备'}).click();
  await expect(page.locator('.xu-wm-device')).toContainText('REDMI Book');
- await page.getByRole('button',{name:'请求立即同步'}).click();
+ await page.getByRole('button',{name:'请求单次同步'}).click();
  await expect(page.getByRole('button',{name:'等待电脑执行'})).toBeDisabled();
  await expect(page.getByRole('heading',{name:'候选审核'})).toHaveCount(0);
  expect(privatePaths.length).toBeGreaterThan(0);
