@@ -275,6 +275,26 @@ class CollectorTests(TestCase):
         self.assertEqual(len(teacher["sourceMessages"]), 2)
         self.assertIn("补充", teacher["sourceMessage"])
 
+
+    def test_repeated_notices_merge_by_normalized_topic_and_deadline(self):
+        ts = 1793764800
+        rows = [
+            ("db/Msg_a", 101, ts, "2026-11-06前提交电气实验报告"),
+            ("db/Msg_a", 205, ts + 86400, "2026-11-06前提交电气实验报告"),
+        ]
+
+        def reader(name, cutoff):
+            yield from rows
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["电气专业学习群"]}, b"notice-merge-test", {},
+            reader=reader, now_ts=ts + 90000
+        )
+        self.assertEqual(len(records), 1)
+        self.assertEqual(len(records[0]["sourceMessages"]), 2)
+        self.assertTrue(records[0]["noticeKey"])
+        self.assertIn("电气实验报告", records[0]["sourceMessage"])
+
     def test_watermark_overlap(self):
         ts = 1793764800
         def reader(name, cutoff):
