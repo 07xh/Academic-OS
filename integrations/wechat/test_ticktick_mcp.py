@@ -53,6 +53,8 @@ class TickTickMcpTests(unittest.TestCase):
             "sentAt": "2026-11-30T10:00:00Z",
             "sourceMessage": "周五前提交高数作业",
             "deadline": {"precision": "date", "date": "2026-12-04"},
+            "links": ["https://school.example/report",
+                      "https://school.example/form?access_token=secret"],
         }
 
     def test_redirect_handler_never_forwards_pat(self):
@@ -65,6 +67,14 @@ class TickTickMcpTests(unittest.TestCase):
             request, None, 302, "Found", {}, "https://attacker.invalid/collect"
         ))
 
+    def test_safe_links_reject_credentials_and_secret_parameters(self):
+        self.assertEqual(ticktick_mcp._safe_links([
+            "https://school.example/report",
+            "https://school.example/form?access_token=secret",
+            "https://user:pw@school.example/private",
+            "http://school.example/insecure",
+        ]), ["https://school.example/report"])
+
     def test_creates_task_with_source_and_review_tag(self):
         result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=self.factory)
         self.assertEqual(result, {"created": 1, "duplicates": 0, "total": 1})
@@ -73,6 +83,9 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(task["tags"], [ticktick_mcp.REVIEW_TAG])
         self.assertIn("来源群聊：高数课程群", task["content"])
         self.assertIn("周五前提交高数作业", task["content"])
+        self.assertIn("【已过滤敏感参数的消息链接】", task["content"])
+        self.assertIn("https://school.example/report", task["content"])
+        self.assertNotIn("access_token=secret", task["content"])
         self.assertIn(ticktick_mcp._marker("stable-message-hash"), task["content"])
         self.assertEqual(task["dueDate"], "2026-12-04T23:59:00+08:00")
         names = [name for name, _ in self.clients[0].calls]
