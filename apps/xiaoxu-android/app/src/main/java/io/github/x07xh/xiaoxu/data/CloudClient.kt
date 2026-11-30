@@ -1144,7 +1144,7 @@ class CloudClient(context: Context) {
         state = state.copy(tickTickBusy = true, tickTickMessage = null)
         return try {
             val r = withContext(Dispatchers.IO) {
-                request("/api/v1/ticktick", "DELETE", authenticated = true)
+                request("/api/v1/ticktick", "DELETE", JSONObject(), authenticated = true)
             }
             if (epoch != sessionEpoch) return false
             if (r.code != 200 || r.json.optBoolean("connected")) {
