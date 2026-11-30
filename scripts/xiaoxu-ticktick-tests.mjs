@@ -329,6 +329,7 @@ test('WeChat task preserves its one due date and provenance without claiming ful
   assert.match(task.content, /【原始信息】/);
   assert.match(task.content, /并非完整微信原文/);
   assert.match(task.content, /https:\/\/example\.edu\/homework/);
+  assert.ok(task.content.endsWith('并非完整微信原文。'));
 });
 
 test('TickTick schema classifier rejects partial migrations', () => {
