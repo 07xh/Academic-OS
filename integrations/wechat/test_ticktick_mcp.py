@@ -130,7 +130,8 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(result["created"], 1)
         task = self.clients[0].created[0]
         self.assertTrue(task["title"].startswith("【取消通知待审核】"))
-        self.assertIn("通知性质：取消通知（待审核）", task["content"])
+        self.assertIn("事件：取消通知（待人工核对）", task["content"])
+        self.assertIn("原任务不会被自动删除或标记完成。", task["content"])
         self.assertNotIn("dueDate", task)
 
     def test_creates_permanent_source_tag_when_missing(self):
@@ -145,7 +146,8 @@ class TickTickMcpTests(unittest.TestCase):
         result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
         self.assertEqual(result["created"], 1)
         created = [args["tag"]["name"] for name, args in clients[0].calls if name == "create_tag"]
-        self.assertEqual(created, [ticktick_mcp.SOURCE_TAG])
+        self.assertIn(ticktick_mcp.SOURCE_TAG, created)
+        self.assertIn(ticktick_mcp.CHANGE_TAG, created)
         self.assertEqual(clients[0].created[0]["tags"],
                          [ticktick_mcp.SOURCE_TAG, ticktick_mcp.REVIEW_TAG])
 
