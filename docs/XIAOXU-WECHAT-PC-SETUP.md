@@ -28,7 +28,7 @@ python --version
 npx github:syskuku/wechat-todo
 ```
 
-> 校序不依赖滴答清单，**不需要** `--token`；不需要把令牌或微信聊天记录发送到 ChatGPT。
+> Windows 采集器不接收滴答清单 API 口令，也不接入 GPT/AI Agent。它只使用校序的一次性设备凭据上传候选；滴答清单个人访问令牌只在校序 App/网站绑定，并由 Cloudflare 加密保存。
 
 安装器默认把微信工具链放到 `%USERPROFILE%\.wechat-cli\`，并且仅在 Windows 上自动尝试本地初始化。未能初始化不等于安装失败，需按工具提示检查微信是否运行、版本是否兼容。
 
@@ -41,7 +41,7 @@ $python="$env:USERPROFILE\.wechat-cli\py312-venv\Scripts\python.exe"
 & $python "$env:USERPROFILE\.wechat-cli\tool\entry.py" history "你的课程群名称" --limit 20 --format text
 ```
 
-第一条应返回可读的会话列表；第二条选择自己正常参与的课程群，确认历史消息时间与内容。此阶段不需要 AI Agent；如果希望体验上游现成的“更新待办”工作流，还需要在兼容的 AI Agent 中运行两个已安装 Skills。
+第一条应返回可读的会话列表；第二条选择自己正常参与的课程群，确认历史消息时间与内容。校序不启动上游 AI Skills，不安装本机 AI Agent，也不配置 GPT API Key。原版仓库中的 AI Skill 是独立能力，本项目只复用已安装的微信读取工具和校序现有采集器。
 
 若出现密钥初始化错误，请先确认自己已登录 PC 微信，并参考上游仓库的 `wxcli init` 排障指南。不要在聊天、Issue、日志里粘贴密钥、Cookie、群成员信息或完整原始聊天内容。遇到失败时，只反馈去敏后的错误类别即可。
 
@@ -53,7 +53,7 @@ $python="$env:USERPROFILE\.wechat-cli\py312-venv\Scripts\python.exe"
 2. 在 Windows 上获取**合并并完成验证后**的 `main` 分支 `integrations/wechat/` 目录。`run.ps1` 使用本机 `~/.wechat-cli/py312-venv/Scripts/python.exe`，只加载 `.wechat-cli/tool` 源码；不再要求 `deps_x64`，不会改变默认 Python 3.15。修复处于 PR 阶段时，不得把旧 `main` 脚本当成已修复版本。
 3. 首次从 PowerShell 在项目目录执行 `& .\integrations\wechat\run.ps1 setup`。网址默认为 `https://dorm-os-dk9.pages.dev`；按提示输入设备 ID 和凭据（凭据输入不回显），逐个输入允许同步的群名。默认**不选任何群**。敏感凭据通过 Windows DPAPI 绑定当前登录用户保存，绝不写入 PowerShell 历史。
 4. 先执行 `& .\integrations\wechat\run.ps1 preview`，在**本机**检查候选数量和标题，不上传任何消息。确认分类可接受后，再手动执行 `& .\integrations\wechat\run.ps1 sync`。
-5. 到校序「任务 → 微信待审核」主动刷新，逐项「确认加入待办」或「忽略」。只有确认的候选进入原有云端待办；状态绝不冒充学习通/青果官方已提交。
+5. 到校序「任务 → 微信待审核」查看候选。未启用滴答自动接入时，逐项「确认加入待办」或「忽略」；启用后，只有类别、动作词均明确且通过排除规则的新候选才会自动进入校序任务并同步滴答，模糊候选仍需人工审核。状态绝不冒充学习通/青果官方已提交。
 6. 电脑同步游标保存在 `.wechat-cli/xiaoxu-sync-state.json`；仅在云端确认**全部批次**后推进。重复批次服务端按不透明 ID 去重。电脑断线不会删除已确认待办。首次默认回看 72 小时，后续回补 24 小时，单群单轮最多 1500 条记录以防止无意间无限读取。超限会失败并保留旧游标。
 
 ### 零候选任务也必须验证设备在线
@@ -140,6 +140,11 @@ git pull
 - **请不要手动调用以上接口或粘贴设备 token 到聊天中**。待 App 界面及电脑端一键配对完成后，通过校序已有登录界面操作。
 - CI 使用 SQLite 合成记录验证隔离、重放、去重与审批；**没有真实微信群内容参与 CI**。
 
-## 可选 AI Skill 试验（不同于现有规则同步）
+## AI 与滴答清单的边界
 
-原版 `syskuku/wechat-todo` 已经包含 AI 分类/汇总的 Skill 指令，但不是可直接调用的 Python 处理函数。校序现有 `collector.py` 默认规则同步保持不变；新增的 `ai-prepare` / `ai-submit` 是**本机脱敏快照 → 已安装 Agent Skill → D1 候选审核** 的手动验收路径，绝不会自动访问所有微信会话、直接同步滴答或写入第二套待办数据库。使用前请阅读 [AI-HANDOFF.md](../integrations/wechat/AI-HANDOFF.md) 与 [AI-AGENT-PROMPT.md](../integrations/wechat/AI-AGENT-PROMPT.md)。规则同步现已具备 07:00–23:00 每15分钟窗口守卫；目前仍未具备自动 AI 调度/日报，不可将此试验误判为已上线功能。
+- Windows 端没有 AI Agent、GPT API Key 或模型调用；不读取或上传完整聊天记录。
+- 电脑只负责复用现有微信读取器、按既有规则抽取候选、去重并上传校序。
+- 任务分类与自动接入由校序服务端确定性规则完成；疑问、通知和不明确内容留在待审核。
+- 滴答清单授权只在校序 App/网站完成，令牌加密保存在 Cloudflare D1，绝不下发到 Windows。
+- ChatGPT 如已连接滴答清单，可通过它自己的连接器读取滴答任务并运行晨间简报；这与电脑采集器、校序服务端令牌完全分离。
+- 本机不需要安装 GPT、配置模型 API 或运行额外 AI 进程。
