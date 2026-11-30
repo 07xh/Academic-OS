@@ -890,7 +890,12 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
             for url in event.get("task", {}).get("links", []):
                 if url not in links:
                     links.append(url)
-            parsed_deadline = due_date(event["text"], event["sentTs"])
+            parsed_deadline = (
+                event.get("task", {}).get("deadline")
+                if isinstance(event.get("task"), dict) else None
+            )
+            if not isinstance(parsed_deadline, dict) or parsed_deadline.get("precision") not in ("date", "ambiguous"):
+                parsed_deadline = due_date(event["text"], event["sentTs"])
             if parsed_deadline["precision"] in ("date", "ambiguous"):
                 deadline = parsed_deadline
             event_action = event.get("task", {}).get("action") or event.get("changeAction") or "create"
