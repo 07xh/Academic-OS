@@ -7,6 +7,7 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
   policy:{enabled:true,start:420,end:1380,interval:15,days:[0,1,2,3,4,5,6],disabledGroups:[]},
   waitingForRun:false};
  const privatePaths=[];
+ const patchRevisions=[];
  await page.addInitScript(()=>localStorage.setItem('xiaoxu_owner_login_seen','1'));
  await page.route('**/api/v1/auth/me',route=>route.fulfill({json:{authenticated:true,expiresAt:'2099-11-30T04:00:00Z'}}));
  await page.route('**/api/v1/wechat/**',async route=>{
@@ -43,8 +44,15 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
  device={...device,state:'waiting',appliedRevision:2};
  await page.getByRole('button',{name:'刷新设备'}).click();
  await expect(page.locator('.xu-wm-device')).toContainText('REDMI Book');
+ // The refreshed device must expose the persisted policy and exact enabled-group scope.
+ await expect(page.getByLabel('开始时间')).toHaveValue('08:00');
+ await expect(page.getByLabel('检查间隔')).toHaveValue('30');
+ await expect(page.locator('summary').filter({hasText:'群聊范围（1/2 启用）'})).toBeVisible();
+ await expect(page.getByLabel('高数群')).toBeChecked();
+ await expect(page.getByLabel('制图群')).not.toBeChecked();
  await page.getByRole('button',{name:'请求单次同步'}).click();
  await expect(page.getByRole('button',{name:'等待电脑执行'})).toBeDisabled();
+ expect(patchRevisions).toEqual([{revision:1,run:false},{revision:2,run:true}]);
  await expect(page.getByRole('heading',{name:'候选审核'})).toHaveCount(0);
  expect(privatePaths.length).toBeGreaterThan(0);
  expect(privatePaths.every(path=>/\/(devices|control)$/.test(path))).toBe(true);
