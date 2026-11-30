@@ -108,18 +108,28 @@ const batch={
 };
 const first=await ingestWechatCandidates(db,device,batch);
 assert.deepEqual([first.received,first.inserted,first.duplicateBatch],[1,1,false]);
+assert.equal(first.candidateIds.length,1,'only newly inserted candidates are eligible for automatic processing');
 assert.equal((await listWechatCandidates(db,owner)).length,1);
 assert.equal((await listWechatCandidates(db,'owner-b')).length,0,
  'candidate listings are owner isolated');
 assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM academic_assignments').get().n,0,
  'unreviewed WeChat messages are never silently promoted into coursework');
-assert.equal((await ingestWechatCandidates(db,device,batch)).duplicateBatch,true,
- 'identical batch can safely retry');
+const duplicateReplay=await ingestWechatCandidates(db,device,batch);
+assert.equal(duplicateReplay.duplicateBatch,true,'identical batch can safely retry');
+assert.deepEqual(duplicateReplay.candidateIds,[],
+ 'a replay is not a new event and must not re-trigger automatic task promotion');
 await refused(ingestWechatCandidates(db,device,{...batch,records:[
  {...batch.records[0],title:'changed'}
 ]}),'batch_id_conflict');
 const repeat=await ingestWechatCandidates(db,device,{...batch,batchId:str('r')});
 assert.equal(repeat.inserted,0,'same candidate ID in a different batch is still deduplicated');
+assert.deepEqual(repeat.candidateIds,[],
+ 'an already-existing pending candidate must not be treated as newly imported');
+const oldPendingAuto=await autoAcceptWechatCandidates(db,owner,repeat.candidateIds);
+assert.deepEqual(oldPendingAuto,{scanned:0,accepted:0},
+ 'turning automation on later cannot auto-accept a candidate from an earlier batch');
+assert.equal((await listWechatCandidates(db,owner)).length,1,
+ 'the earlier pending candidate remains in the manual review queue');
 assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM academic_wechat_candidates').get().n,1);
 await refused(ingestWechatCandidates(db,device,{...batch,deviceId:str('x')}),'device_mismatch');
 await refused(ingestWechatCandidates(db,device,{...batch,batchId:str('z'),records:[
