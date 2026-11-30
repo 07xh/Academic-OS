@@ -87,8 +87,8 @@ class AttachmentTextTests(unittest.TestCase):
     def test_utf16_little_and_big_endian_bom_are_detected_exactly(self):
         text = "电气工程实验报告"
         payloads = (
-            b"\\xff\\xfe" + text.encode("utf-16-le"),
-            b"\\xfe\\xff" + text.encode("utf-16-be"),
+            bytes.fromhex("fffe") + text.encode("utf-16-le"),
+            bytes.fromhex("feff") + text.encode("utf-16-be"),
         )
         with TemporaryDirectory() as temp:
             path = Path(temp) / "utf16.txt"
