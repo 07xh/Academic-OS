@@ -2,7 +2,7 @@
 # 仅加载微信工具源码；三方依赖从 py312-venv 读取，不再混用捆绑 deps。
 param(
  [Parameter(Position=0)]
- [ValidateSet("setup","preview","sync","status","verify","ticktick-token","manage-enable","manage-disable","manage-groups","scheduled")]
+ [ValidateSet("setup","preview","sync","status","verify","ticktick-token","manage-enable","manage-disable","manage-groups","scheduled","attachments-setup")]
  [string]$Command="status"
 )
 $ErrorActionPreference="Stop"
@@ -24,5 +24,14 @@ if(!(Test-Path -LiteralPath $collector -PathType Leaf)){
 }
 # 覆盖父进程的旧 PYTHONPATH，确保不会加载 deps 中不匹配的原生扩展。
 $env:PYTHONPATH=$toolDir
+if($Command -eq "attachments-setup"){
+ $requirements=Join-Path $PSScriptRoot "requirements-attachments.txt"
+ if(!(Test-Path -LiteralPath $requirements -PathType Leaf)){
+  Write-Error "未找到附件解析依赖清单。"
+  exit 1
+ }
+ & $python -m pip install --disable-pip-version-check --requirement $requirements
+ exit $LASTEXITCODE
+}
 & $python $collector $Command
 exit $LASTEXITCODE
