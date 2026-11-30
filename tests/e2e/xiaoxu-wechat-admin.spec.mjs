@@ -70,6 +70,7 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
  await expect(page.getByLabel('开始时间')).toHaveValue('08:00');
  await expect(page.getByLabel('检查间隔')).toHaveValue('30');
  await expect(page.locator('summary').filter({hasText:'群聊范围（1/2 启用）'})).toBeVisible();
+ await page.locator('summary').filter({hasText:'群聊范围（1/2 启用）'}).click();
  await expect(page.getByRole('checkbox',{name:'高数群',exact:true})).toBeChecked();
  await expect(page.getByRole('checkbox',{name:'制图群',exact:true})).not.toBeChecked();
  await page.locator('summary').filter({hasText:'个人适用范围与职务'}).click();
