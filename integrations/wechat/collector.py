@@ -46,7 +46,7 @@ BOOTSTRAP_SECONDS = 72 * 3600
 MAX_LINKS = 3
 MAX_LINK_LEN = 512
 RESOURCE_ASSOCIATION_SECONDS = 180
-FOLLOWUP_WORDS = re.compile(r"补充|更正|模板|附件|如下|具体要求|格式|入口|链接|文件|请看|说明|注意|参考|上传|下载|群文件|提交入口")
+FOLLOWUP_WORDS = re.compile(r"补充|更正|修正|延期|推迟|延后|顺延|改期|改到|调整|变更|取消|作废|撤销|模板|附件|如下|具体要求|格式|入口|链接|文件|请看|说明|注意|参考|上传|下载|群文件|提交入口")
 TASK_RULES = (
     ("exam", re.compile(r"考试|测验|考核|期中|期末|补考", re.I)),
     ("signup", re.compile(r"报名|登记|申请|预约|填报", re.I)),
@@ -54,7 +54,11 @@ TASK_RULES = (
     ("homework", re.compile(r"作业|实验报告|课程报告|提交|上交|截止|ddl|互评|作图|结课", re.I)),
 )
 TASK_WORDS = re.compile(r"作业|实验报告|课程报告|提交|上交|截止|ddl|考试|测验|互评|报名|签到|考核|作图|结课|打卡|登记|申请|预约|填报|活动|讲座|会议|竞赛|比赛|期中|期末|补考", re.I)
-IGNORE_TASK_WORDS = re.compile(r"无需提交|不需要提交|不用提交|不必提交|无需报名|不需要报名|不用报名|取消报名|报名已取消|考试已取消|已收齐|不再收取", re.I)
+IGNORE_TASK_WORDS = re.compile(r"已收齐", re.I)
+CANCEL_ACTION = re.compile(r"取消|作废|撤销|终止|不再举行|不再开展|无需提交|不需要提交|不用提交|不必提交|无需报名|不需要报名|不用报名|不再收取", re.I)
+CORRECTION_ACTION = re.compile(r"更正|修正|纠正|以.{1,12}为准|原定.{0,12}(?:有误|错误)", re.I)
+RESCHEDULE_ACTION = re.compile(r"延期|推迟|延后|顺延|改期|改到|调整到|调整为|更改为|变更为|截止(?:时间|日期)?(?:改为|改到|调整为|调整到)|延长(?:至|到)|提前(?:至|到)", re.I)
+SUBJECT_STOP_WORDS = re.compile(r"请(?:大家|同学们|各位)?|各位|同学们|大家|务必|记得|尽快|及时|按时|完成|提交|上交|截止(?:时间|日期)?|原定|现|现在|改为|改到|延期|推迟|延后|顺延|提前|调整|变更|取消|作废|撤销|更正|修正|补充|通知|提醒|安排|要求|之前|此前|本次|此次|请看|如下|截止前|之前|\bddl\b|\bdeadline\b", re.I)
 # Link extraction keeps the URL body away from adjacent Chinese text: real
 # chat links percent-encode non-ASCII, so raw CJK/full-width characters mark
 # the boundary between the URL and the surrounding sentence.
@@ -197,72 +201,126 @@ def _month_end(year: int, month: int) -> date:
     return date(year, month + 1, 1) - timedelta(days=1)
 
 
-def _relative_due_date(text: str, sent: date) -> date | None:
-    weekdays = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 6, "天": 6}
-    week_start = sent - timedelta(days=sent.weekday())
-
-    if "大后天" in text:
-        return sent + timedelta(days=3)
-    if "后天" in text:
-        return sent + timedelta(days=2)
-    if re.search(r"明天|明日", text):
-        return sent + timedelta(days=1)
-    if re.search(r"今天|今日", text):
-        return sent
-    if re.search(r"下(?:周末|星期末|礼拜末)", text):
-        return week_start + timedelta(days=13)
-    if re.search(r"(?:本周末|这周末|本星期末|这星期末|本礼拜末|这礼拜末|周末)", text):
-        return week_start + timedelta(days=6)
-
-    next_week = re.search(r"下(?:周|星期|礼拜)([一二三四五六日天])", text)
-    if next_week:
-        return week_start + timedelta(days=7 + weekdays[next_week.group(1)])
-    this_week = re.search(r"(?:本|这)(?:周|星期|礼拜)([一二三四五六日天])", text)
-    if this_week:
-        return week_start + timedelta(days=weekdays[this_week.group(1)])
-    weekday = re.search(r"(?:周|星期|礼拜)([一二三四五六日天])", text)
-    if weekday:
-        target = weekdays[weekday.group(1)]
-        delta = (target - sent.weekday()) % 7
-        return sent + timedelta(days=delta)
-
-    if re.search(r"下(?:个月|月)底", text):
-        year, month = (sent.year + 1, 1) if sent.month == 12 else (sent.year, sent.month + 1)
-        return _month_end(year, month)
-    if re.search(r"(?:本月|这月|月底)", text):
-        return _month_end(sent.year, sent.month)
-
-    days_after = re.search(r"(?<!\d)(\d{1,3})\s*天后", text)
-    if days_after:
-        count = int(days_after.group(1))
-        if 1 <= count <= 365:
-            return sent + timedelta(days=count)
-    return None
+def _parse_short_calendar_date(month: int, day: int, sent: date) -> date | None:
+    try:
+        parsed = date(sent.year, month, day)
+    except ValueError:
+        return None
+    if (sent - parsed).days > 30:
+        try:
+            parsed = date(sent.year + 1, month, day)
+        except ValueError:
+            return None
+    return parsed
 
 
 def due_date(text: str, sent_ts: int) -> dict:
+    """Parse the last explicit/relative date phrase in a message.
+
+    A vague period such as "下周" is deliberately marked ambiguous; it is
+    never converted into an invented deadline. When a message corrects an
+    earlier date, the last date expression wins.
+    """
     sent = datetime.fromtimestamp(sent_ts, CHINA).date()
-    # Explicit calendar dates take precedence over relative expressions.
-    for regex in (DAY_ISO, DAY_SHORT):
-        m = regex.search(text)
-        if not m:
-            continue
+    candidates: list[tuple[int, int, date | None, str]] = []
+
+    def add(pattern, parser):
+        for match in pattern.finditer(text):
+            parsed = parser(match)
+            if parsed is not False:
+                candidates.append((match.start(), match.end(), parsed, match.group(0)))
+
+    iso_matches = list(DAY_ISO.finditer(text))
+    for match in iso_matches:
         try:
-            if regex is DAY_ISO:
-                year, month, day = (int(p) for p in m.groups())
-            else:
-                month, day = (int(p) for p in m.groups())
-                year = sent.year
+            year, month, day = (int(part) for part in match.groups())
             parsed = date(year, month, day)
-            if regex is DAY_SHORT and (sent - parsed).days > 30:
-                parsed = date(year + 1, month, day)
-            return {"precision": "date", "date": parsed.isoformat()}
         except ValueError:
             continue
-    relative = _relative_due_date(text, sent)
-    if relative is not None:
-        return {"precision": "date", "date": relative.isoformat()}
-    return {"precision": "unknown"}
+        candidates.append((match.start(), match.end(), parsed, match.group(0)))
+
+    for match in DAY_SHORT.finditer(text):
+        if any(parent.start() <= match.start() and match.end() <= parent.end()
+               for parent in iso_matches):
+            continue
+        parsed = _parse_short_calendar_date(int(match.group(1)), int(match.group(2)), sent)
+        if parsed is not None:
+            candidates.append((match.start(), match.end(), parsed, match.group(0)))
+
+    def offset_days(days):
+        return lambda match: sent + timedelta(days=days)
+
+    add(re.compile(r"大后天"), offset_days(3))
+    add(re.compile(r"后天"), offset_days(2))
+    add(re.compile(r"明天|明日|明晚"), offset_days(1))
+    add(re.compile(r"今天|今日|今晚"), offset_days(0))
+
+    weekdays = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 6, "天": 6}
+    week_start = sent - timedelta(days=sent.weekday())
+
+    add(re.compile(r"下(?:周末|星期末|礼拜末)"),
+        lambda match: week_start + timedelta(days=13))
+    add(re.compile(r"(?:本|这)(?:周末|星期末|礼拜末)|周末"),
+        lambda match: week_start + timedelta(days=6))
+    add(re.compile(r"下(?:周|星期|礼拜)([一二三四五六日天])"),
+        lambda match: week_start + timedelta(days=7 + weekdays[match.group(1)]))
+    add(re.compile(r"(?:本|这)(?:周|星期|礼拜)([一二三四五六日天])"),
+        lambda match: week_start + timedelta(days=weekdays[match.group(1)]))
+    add(re.compile(r"(?<!下)(?<!本)(?<!这)(?:周|星期|礼拜)([一二三四五六日天])"),
+        lambda match: sent + timedelta(days=(weekdays[match.group(1)] - sent.weekday()) % 7))
+
+    def next_month_end(_match):
+        year, month = (sent.year + 1, 1) if sent.month == 12 else (sent.year, sent.month + 1)
+        return _month_end(year, month)
+
+    add(re.compile(r"下(?:个月|月)底"), next_month_end)
+    add(re.compile(r"(?:本月|这月|月底|本月末|这月末)"),
+        lambda match: _month_end(sent.year, sent.month))
+
+    def add_calendar_days(match):
+        count = int(match.group(1))
+        return sent + timedelta(days=count) if 1 <= count <= 365 else False
+
+    add(re.compile(r"(?<!\d)(\d{1,3})\s*天后"), add_calendar_days)
+
+    def add_weeks(match):
+        count = int(match.group(1))
+        return sent + timedelta(days=count * 7) if 1 <= count <= 52 else False
+
+    add(re.compile(r"(?<!\d)(\d{1,2})\s*周后"), add_weeks)
+    chinese_weeks = {"一": 1, "两": 2, "二": 2, "三": 3, "四": 4}
+    add(re.compile(r"([一两二三四])周后"),
+        lambda match: sent + timedelta(days=chinese_weeks[match.group(1)] * 7))
+
+    def add_workdays(match):
+        count = int(match.group(1))
+        if not 1 <= count <= 60:
+            return False
+        result = sent
+        while count:
+            result += timedelta(days=1)
+            if result.weekday() < 5:
+                count -= 1
+        return result
+
+    add(re.compile(r"(?<!\d)(\d{1,2})\s*个工作日后"), add_workdays)
+
+    ambiguous_patterns = (
+        re.compile(r"下(?:周|星期|礼拜)(?![一二三四五六日天末])"),
+        re.compile(r"(?:本|这)(?:周|星期|礼拜)(?![一二三四五六日天末])"),
+        re.compile(r"下(?:个月|月)(?!底|末)"),
+        re.compile(r"(?:本月|这月)(?!底|末)"),
+    )
+    for pattern in ambiguous_patterns:
+        for match in pattern.finditer(text):
+            candidates.append((match.start(), match.end(), None, match.group(0)))
+
+    if not candidates:
+        return {"precision": "unknown"}
+    _, _, parsed, expression = max(candidates, key=lambda item: (item[0], item[1]))
+    if parsed is None:
+        return {"precision": "ambiguous", "expression": expression}
+    return {"precision": "date", "date": parsed.isoformat()}
 
 
 def _sensitive_params(raw: str) -> bool:
@@ -339,6 +397,38 @@ def redact_message(text: str, max_units: int = 2000) -> str:
     return contract_text(cleaned, max_units)
 
 
+def _event_action(text: str) -> str:
+    if CORRECTION_ACTION.search(text):
+        return "correct"
+    if RESCHEDULE_ACTION.search(text):
+        return "reschedule"
+    if CANCEL_ACTION.search(text):
+        return "cancel"
+    return "create"
+
+
+def _task_subject(text: str) -> str:
+    """Remove dates and generic announcement verbs to form a conservative task key."""
+    value = CLEAN_URL.sub(" ", str(text or "")).casefold()
+    value = CLEAN_EMAIL.sub(" ", value)
+    value = CLEAN_PHONE.sub(" ", value)
+    value = DAY_ISO.sub(" ", value)
+    value = DAY_SHORT.sub(" ", value)
+    for pattern in (
+        r"大后天|后天|明天|明日|明晚|今天|今日|今晚|"
+        r"下(?:周末|星期末|礼拜末|周|星期|礼拜)[一二三四五六日天]?|"
+        r"(?:本|这)(?:周末|星期末|礼拜末|周|星期|礼拜)[一二三四五六日天]?|"
+        r"周末|周[一二三四五六日天]|星期[一二三四五六日天]|礼拜[一二三四五六日天]|"
+        r"(?:月底|本月末|这月末|本月|这月|下个月底|下月底)|"
+        r"\d{1,3}\s*天后|\d{1,2}\s*周后|\d{1,2}\s*个工作日后",
+    ):
+        value = re.sub(pattern, " ", value)
+    value = SUBJECT_STOP_WORDS.sub(" ", value)
+    value = re.sub(r"第\s*\d+\s*(?:章|节|次)", " ", value)
+    value = re.sub(r"[\W_]+", "", value, flags=re.UNICODE)
+    return value[:80]
+
+
 def classify(text: str, sent_ts: int) -> dict | None:
     # Deterministic local rules only; broad reading happens before this filter.
     if not isinstance(text, str) or not text.strip() or IGNORE_TASK_WORDS.search(text):
@@ -354,6 +444,7 @@ def classify(text: str, sent_ts: int) -> dict | None:
         return None
     return {
         "kind": kind,
+        "action": _event_action(text),
         "title": contract_text(cleaned, 120),
         "deadline": due_date(text, sent_ts),
         "links": links,
@@ -489,8 +580,10 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
     """合并同一发言人的补充消息，并关联附近的文件/链接卡片。"""
     task_events, context_events = [], []
     for event in text_events:
+        action = _event_action(event["text"])
         task = classify(event["text"], event["sentTs"])
         if task is None:
+            event["changeAction"] = action if action != "create" else ""
             context_events.append(event)
         else:
             event["task"] = task
@@ -528,7 +621,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
             })
 
     for event in context_events:
-        if not FOLLOWUP_WORDS.search(event["text"]):
+        if not (FOLLOWUP_WORDS.search(event["text"]) or event.get("changeAction")):
             continue
         group = _nearest_candidate_group(groups, event)
         if group is not None and all(
@@ -551,8 +644,13 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
         primary = task_events[0]
         all_text_events = sorted(group["allEvents"], key=lambda item: (int(item["sentTs"]), item["messageKey"]))
         source_messages, seen_messages, links = [], set(), []
+        source_message_keys = []
         deadline = {"precision": "unknown"}
+        action = "create"
+        action_ts = -1
         for event in all_text_events:
+            if event["messageKey"] not in source_message_keys:
+                source_message_keys.append(event["messageKey"])
             clean = redact_message(event["text"], 1200)
             if clean and clean not in seen_messages:
                 source_messages.append(clean)
@@ -561,8 +659,12 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
                 if url not in links:
                     links.append(url)
             parsed_deadline = due_date(event["text"], event["sentTs"])
-            if deadline["precision"] != "date" and parsed_deadline["precision"] == "date":
+            if parsed_deadline["precision"] in ("date", "ambiguous"):
                 deadline = parsed_deadline
+            event_action = event.get("task", {}).get("action") or event.get("changeAction") or "create"
+            if event_action != "create" and int(event["sentTs"]) >= action_ts:
+                action = event_action
+                action_ts = int(event["sentTs"])
 
         link_cards, seen_cards = [], set()
         for event in resource_events:
@@ -587,8 +689,13 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
 
         primary_key = primary["messageKey"]
         sender_name = next((item["senderName"] for item in all_text_events if item["senderName"]), "")
-        record = {
+        subject = _task_subject(primary["text"])
+        task_key = fingerprint(secret, "task", group["chatKey"], primary["task"]["kind"], subject) if len(subject) >= 4 else ""
+        records.append({
             "messageKey": primary_key,
+            "sourceMessageKeys": source_message_keys[:20],
+            "taskKey": task_key,
+            "action": action,
             "candidateKey": fingerprint(secret, "candidate", primary_key, 0),
             "chatKey": group["chatKey"],
             "chatLabel": group["chatLabel"],
@@ -603,16 +710,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
             "attachments": attachments[:10],
             "sourceMessages": source_messages[:8],
             "sourceMessage": contract_text("；".join(source_messages), 3000),
-        }
-        signature = _notice_signature(record["title"])
-        if len(signature) >= 3:
-            scope = deadline.get("date") if deadline.get("precision") == "date" else f"week:{record['sentAtTs'] // (7 * 86400)}"
-            record["noticeKey"] = fingerprint(
-                secret, "notice", record["chatKey"], record["kind"], signature, scope
-            )
-        else:
-            record["noticeKey"] = ""
-        records.append(record)
+        })
     return sorted(records, key=lambda item: (int(item["sentAtTs"]), item["candidateKey"]))
 
 
