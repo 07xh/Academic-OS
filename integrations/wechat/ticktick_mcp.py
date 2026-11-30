@@ -558,7 +558,8 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
                     (chat_marker and chat_marker in detail_content)
                     or legacy_chat_marker in detail_content
                 ):
-                    return {**row, **detail, "_xiaoxuCompleted": completed}
+                    return {**row, **detail, "_xiaoxuCompleted": completed,
+                            "_xiaoxuLegacyMatch": True}
     return None
 
 
@@ -575,13 +576,14 @@ def _append_missing_resources(client, existing, record, marker, notice_marker=""
     task_marker = task_marker or _task_marker(record.get("taskKey"))
     chat_marker = _chat_marker(record.get("chatKey"))
     match_markers = [*message_markers, notice_marker, task_marker]
-    if not content or not any(value and value in content for value in match_markers):
+    legacy_match = existing.get("_xiaoxuLegacyMatch") is True
+    if not content or (not any(value and value in content for value in match_markers) and not legacy_match):
         expanded = _task_detail(client, existing)
         if not expanded:
             return False
         detail = {**existing, **expanded}
         content = str(detail.get("content") or detail.get("desc") or "")
-    if not content or not any(value and value in content for value in match_markers):
+    if not content or (not any(value and value in content for value in match_markers) and not legacy_match):
         return False
 
     marker_prefixes = (SOURCE_MARKER, "【校序微信通知ID:", TASK_KEY_MARKER, CHAT_KEY_MARKER)
