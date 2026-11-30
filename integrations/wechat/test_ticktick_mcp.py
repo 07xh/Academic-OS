@@ -621,8 +621,11 @@ class TickTickMcpTests(unittest.TestCase):
             clients.append(client)
             return client
         result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=lower_factory)
-        self.assertEqual(result["updated"], 0)
-        self.assertFalse(any(name=="update_task" for name,_ in clients[0].calls))
+        # Missing idempotency markers may still be backfilled, but a lower
+        # incoming priority must never be included in the update payload.
+        self.assertEqual(result["updated"], 1)
+        update = next(args["task"] for name,args in clients[0].calls if name=="update_task")
+        self.assertNotIn("priority", update)
 
 
 if __name__ == "__main__":

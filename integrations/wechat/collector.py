@@ -607,11 +607,12 @@ def evaluate_scope(text: str, scope: dict | None = None) -> tuple[str, str]:
         aliases = _scope_aliases(scope.get(key))
         if not aliases:
             continue
-        normalised = {_scope_normalise(item) for item in aliases}
         found = list(pattern.finditer(str(text or "")))
         if not found:
             continue
-        if any(_scope_normalise(item.group(0)) in normalised for item in found):
+        # The dimension regex may include leading target words such as "面向".
+        # Match configured aliases against the complete message to avoid false conflicts.
+        if any(alias.casefold() in folded for alias in aliases):
             matched = True
             continue
         targets = [item for item in found if _scope_is_target(str(text or ""), item.start(), item.end())]

@@ -204,7 +204,7 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             )
             self.assertEqual(next_cursors[chat], sent + 30)
             self.assertTrue(
-                any("扫描 2 条消息（文字 2，资料 0）" in item for item in summary)
+                any("扫描 2 条消息（文字 2，资料 0，范围排除 0）" in item for item in summary)
             )
 
 
