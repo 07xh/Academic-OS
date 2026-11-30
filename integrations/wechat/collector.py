@@ -330,7 +330,7 @@ def due_date(text: str, sent_ts: int) -> dict:
     change_cues = [
         cue for cue in raw_change_cues
         if not re.search(
-            r"(?:不要|请勿|禁止|未|并未|没有|无需|不必|不用|不再)\\s*$",
+            r"(?:不要|请勿|禁止|未|并未|没有|无需|不必|不用|不再)\s*$",
             text[max(0, cue.start() - 8):cue.start()],
         )
     ]
