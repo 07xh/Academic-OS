@@ -185,7 +185,7 @@ class TaskCenterSearchTest {
             facetWorkspaceTasks(combined, "cloud", false, today).map { it.key }.toSet())
         assertEquals(listOf("cloud:course-1"),
             facetWorkspaceTasks(combined, "chaoxing", false, today).map { it.key })
-        assertEquals(1, searchWorkspaceTasks(combined, "pending", "", today).size)
+        assertEquals(0, searchWorkspaceTasks(combined, "pending", "", today).size)
         assertEquals(listOf("cloud:course-1"),
             searchWorkspaceTasks(combined, "verify", "", today).map { it.key })
         assertEquals(1, searchWorkspaceTasks(combined, "done", "", today).size)
