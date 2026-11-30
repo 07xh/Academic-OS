@@ -39,15 +39,22 @@ export function classifyWechatLinksSchema(tableNames,columnNames={}){
  const found=new Set(columns.map(x=>typeof x==='string'?x:x?.name));
  return LINK_COLUMNS.every(c=>found.has(c))?'ready':'partial';
 }
+const CONTROL_TABLE='academic_wechat_controls';
+const CONTROL_COLUMNS=['device_id','user_id','revision','policy_json','groups_json','requested_run',
+ 'claimed_run','applied_revision','device_state','last_contact_at','last_run_json','group_metrics_json'];
+function controlSchema(names,columns){
+ if(!names.some(row=>row.name===CONTROL_TABLE))return 'missing';
+ return CONTROL_COLUMNS.every(name=>columns[CONTROL_TABLE]?.some(row=>row.name===name))?'ready':'partial';
+}
 function audit(db){
  const names=remoteRows(db,
   "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'academic_%'");
  const columns={};
- for(const name of [...TABLES,LINK_TABLE]){
+ for(const name of [...TABLES,LINK_TABLE,CONTROL_TABLE]){
   if(names.some(x=>x.name===name))columns[name]=remoteRows(db,'PRAGMA table_info('+name+')');
  }
  return {state:classifyWechatSchema(names,columns),
-  linksState:classifyWechatLinksSchema(names,columns),
+  linksState:classifyWechatLinksSchema(names,columns),controlState:controlSchema(names,columns),
   hasUsers:names.some(x=>x.name==='academic_users'),
   hasAssignments:names.some(x=>x.name==='academic_assignments')};
 }
@@ -69,6 +76,7 @@ export async function ensureWechatSchema(){
  const before=audit(db);
  if(!before.hasUsers||!before.hasAssignments)
   throw Error('academic_core_schema_missing');
+ if(before.controlState==='partial')throw Error('wechat_control_schema_partial_requires_manual_review');
  if(before.state==='partial')
   throw Error('wechat_schema_partial_requires_manual_review');
  integrity(db);
@@ -83,7 +91,13 @@ export async function ensureWechatSchema(){
   localWrangler(['d1','execute',db,'--remote','--yes','--json',
    '--file=./migrations/0018_academic_wechat_candidate_links.sql']);
  }
+ if(before.controlState==='missing'){
+  // Add control metadata only. Existing device, candidate and task rows stay untouched.
+  localWrangler(['d1','execute',db,'--remote','--yes','--json',
+   '--file=./migrations/0020_academic_wechat_control.sql']);
+ }
  const after=audit(db);
+ if(after.controlState!=='ready')throw Error('wechat_control_schema_not_ready');
  if(after.state!=='ready')throw Error('wechat_schema_not_ready');
  if(after.linksState!=='ready')throw Error('wechat_links_schema_not_ready');
  integrity(db);

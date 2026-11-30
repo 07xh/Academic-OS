@@ -8,7 +8,8 @@ export async function onRequestGet(context){
   const rows=await listWechatCandidates(auth.db,auth.userId,{
    limit:q.has('limit')?Number(q.get('limit')):30,
    offset:q.has('offset')?Number(q.get('offset')):0,
-   status:q.get('status')||'needs_review'
+   status:q.get('status')||'needs_review',
+   chat:q.get('chat')||'',from:q.get('from')||'',through:q.get('through')||''
   });
   return json({status:'personal_candidates',items:rows});
  }catch(e){
