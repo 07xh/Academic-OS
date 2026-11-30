@@ -209,7 +209,7 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
                     for index in range(1501)
                 ]
                 rows.append((2000, 1, sent + 200, 1,
-                             "wxid_teacher:\\n请于12月4日前提交电气实验报告", 0))
+                             "wxid_teacher:\n请于12月4日前提交电气实验报告", 0))
                 con.executemany(f"INSERT INTO [{table}] VALUES (?, ?, ?, ?, ?, ?)", rows)
 
             class SyntheticCache:
