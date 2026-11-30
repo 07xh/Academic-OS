@@ -922,7 +922,7 @@ assert.match(designSystem, /XiaoxuGroupSurface\(verticalPadding = 4\.dp, content
 
 
 
-// 消息中心：公开公告与微信待审核分开，失败/过期要显式提示，不伪造正文。
+// Android 消息中心只展示华水官方公告；微信候选审核由网站管理台统一负责。
 const messageCenter = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/ui/MessageCenter.kt');
 assert.doesNotMatch(messageCenter, /private val TileShape\s*=/,
   '消息中心不得恢复未使用的页面级形状常量');
@@ -981,27 +981,6 @@ const secondaryActionSource = panels.slice(panels.indexOf('private fun Secondary
 assert.match(secondaryActionSource, /border\(XiaoxuSpacing\.glassStroke, XiaoxuPalette\.GlassBorder/,
   '我的连接次要操作统一玻璃描边而非旧1dp灰色硬边');
 
-
-// 消息中心来源分区（Issue #263）：官方公告与微信候选必须各有分区标题与真实计数，
-// 顶部不能再用单一「官方来源」徽标覆盖整页。
-assert.match(messageCenter, /fun pendingWechatShortLabel\(/);
-assert.match(messageCenter, /state\.notices\.isNotEmpty\(\)/,
-  "只有已读取的公告数量非零时，顶部来源标签才显示计数");
-assert.match(messageCenter, /暂无已保存的官方公告/, "零条状态需区分尚未读取与官方确认空列表");
-assert.match(messageCenter, /private fun SourceSectionHeader\(/, '需要独立来源分区标题');
-assert.match(messageCenter, /XiaoxuSegmentOption\(MSG_FILTER_NOTICE, noticeTitle\)/,
-  '官方通知的真实数量只在来源分段栏显示，不再堆额外标题');
-assert.match(messageCenter, /title = "微信候选"/);
-assert.match(messageCenter, /badge = "本人云端"/);
-assert.equal((messageCenter.match(/SourceSectionHeader\(/g) || []).length, 2,
-  '只有微信审核保留来源身份行，官方通知标题与数量归入单一分段栏');
-assert.doesNotMatch(messageCenter, /MessageFooterNote\(/,
-  '消息中心禁止持续显示面向开发人员的来源免责声明');
-assert.doesNotMatch(messageCenter, /text = "官方来源"/, '顶部不得用单一官方徽标覆盖含微信候选的页面');
-assert.doesNotMatch(messageCenter, /private fun SourceChip\(/,
-  '来源摘要卡已退出消息主布局，防止第二套来源容器回流');
-assert.ok(messageCenter.includes('val noticeTitle = "官方通知" +'),
-  '官方来源分段标题必须仍显示真实公告数量');
 
 // 公告只有标题/分类/日期/链接：入口与抽屉都不得声称"全文"或提供正文/附件。
 assert.match(messageCenter, /onClickLabel = "查看公告详情与官网链接"/,
