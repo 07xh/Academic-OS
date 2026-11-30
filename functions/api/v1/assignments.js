@@ -27,7 +27,7 @@ export async function onRequestGet(context) {
     const offset = query.has('offset') ? Number(query.get('offset')) : 0;
     const status = query.has('status') ? query.get('status') : null;
     const excludeLegacyWechat = query.has('excludeLegacyWechat')
-      ? query.get('excludeLegacyWechat') === '1' : false;
+      ? query.get('excludeLegacyWechat') === '1' : true;
     if (query.has('excludeLegacyWechat') &&
         !['0','1'].includes(query.get('excludeLegacyWechat'))) {
       return json({error:'invalid_query'},400);
