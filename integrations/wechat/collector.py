@@ -1161,6 +1161,72 @@ def sync_to_ticktick(config: dict, records: list[dict], next_state: dict) -> dic
     return result
 
 
+def preview_lines(records: list[dict], limit: int = 10) -> list[str]:
+    """Return a bounded, privacy-filtered local preview shared by both run modes."""
+    action_labels = {"create": "新任务", "reschedule": "延期/改期", "cancel": "取消", "correct": "更正"}
+    kind_labels = {"homework": "作业", "exam": "考试", "signup": "报名", "activity": "活动"}
+    lines = []
+    for item in records[:limit]:
+        deadline = item.get("deadline") or {}
+        if deadline.get("precision") == "date":
+            deadline_label = str(deadline.get("date") or "")
+        elif deadline.get("precision") == "ambiguous":
+            deadline_label = "日期待确认：" + str(deadline.get("expression") or "时间范围不明确")
+        else:
+            deadline_label = "日期未识别"
+        action_label = action_labels.get(item.get("action") or "create", "新任务")
+        fields = []
+        chat = contract_text(redact_message(str(item.get("chatLabel") or "")), 80)
+        sender = contract_text(redact_message(str(item.get("senderName") or "")), 80)
+        sent_at = contract_text(str(item.get("sentAt") or ""), 32)
+        kind = kind_labels.get(item.get("kind") or "", "")
+        if chat:
+            fields.append("群 " + chat)
+        if sender:
+            fields.append("发言人 " + sender)
+        if sent_at:
+            fields.append("发送 " + sent_at)
+        if kind:
+            fields.append("类型 " + kind)
+        title = contract_text(redact_message(str(item.get("title") or "")), 120) or "（无标题）"
+        prefix = " / ".join(fields)
+        lines.append("· " + ((prefix + "：") if prefix else "") +
+                     title + " [" + deadline_label + "] [" + action_label + "]")
+
+        resources = []
+        attachments = item.get("attachments") if isinstance(item.get("attachments"), list) else []
+        names = [
+            contract_text(redact_message(str(entry.get("name") or "")), 60)
+            for entry in attachments[:3] if isinstance(entry, dict) and entry.get("name")
+        ]
+        if names:
+            suffix = f" 等 {len(attachments)} 个" if len(attachments) > len(names) else ""
+            resources.append("附件：" + "、".join(names) + suffix)
+        cards = item.get("linkCards") if isinstance(item.get("linkCards"), list) else []
+        card_titles = [
+            contract_text(redact_message(str(card.get("title") or "")), 60) or "未命名链接"
+            for card in cards[:3] if isinstance(card, dict)
+        ]
+        if card_titles:
+            suffix = f" 等 {len(cards)} 个" if len(cards) > len(card_titles) else ""
+            resources.append("链接卡片：" + "、".join(card_titles) + suffix)
+        elif item.get("links"):
+            resources.append(f"安全链接：{len(item['links'])} 条")
+        if resources:
+            lines.append("  " + "；".join(resources))
+    if len(records) > limit:
+        lines.append(f"… 其余 {len(records) - limit} 条候选未显示")
+    return lines
+
+
+def print_preview(records: list[dict]) -> None:
+    """Print the same safe candidate details in managed and standalone preview."""
+    print(f"规则筛选得到 {len(records)} 条微信任务候选；未调用 GPT 或其他 AI。")
+    for line in preview_lines(records):
+        print(line)
+    print("仅在本机预览，没有创建滴答任务或推进游标。")
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="校序 · 原有微信读取器 → 滴答清单 MCP（无本机 AI）")
     parser.add_argument("command", choices=("setup", "preview", "sync", "status", "verify", "ticktick-token",
@@ -1208,18 +1274,7 @@ def main(argv=None) -> int:
         print(note)
     print(f"规则筛选得到 {len(records)} 条微信任务候选；未调用 GPT 或其他 AI。")
     if args.command == "preview":
-        action_labels = {"create": "新任务", "reschedule": "延期/改期", "cancel": "取消", "correct": "更正"}
-        for item in records[:10]:
-            deadline = item.get("deadline") or {}
-            if deadline.get("precision") == "date":
-                deadline_label = str(deadline.get("date") or "")
-            elif deadline.get("precision") == "ambiguous":
-                deadline_label = "日期待确认：" + str(deadline.get("expression") or "时间范围不明确")
-            else:
-                deadline_label = "日期未识别"
-            action_label = action_labels.get(item.get("action") or "create", "新任务")
-            print("· " + item["title"] + " [" + deadline_label + "] [" + action_label + "]")
-        print("仅在本机预览，没有创建滴答任务或推进游标。")
+        print_preview(records)
         return 0
     sync_to_ticktick(config, records, next_state)
     return 0
