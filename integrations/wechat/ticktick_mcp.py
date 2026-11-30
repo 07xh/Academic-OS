@@ -667,6 +667,11 @@ def _append_missing_resources(client, existing, record, marker, notice_marker=""
         if due and old_due[:10] != due[:10]:
             task["dueDate"] = due
 
+    if action in action_labels:
+        existing_tags = detail.get("tags") or existing.get("tags")
+        if isinstance(existing_tags, list) and all(isinstance(value, str) for value in existing_tags):
+            task["tags"] = list(dict.fromkeys([*existing_tags, CHANGE_TAG]))
+
     existing["content"] = updated_content
     if "dueDate" in task:
         existing["dueDate"] = task["dueDate"]
