@@ -487,18 +487,22 @@ def _append_missing_resources(client, existing, record, marker, notice_marker=""
         line = "再次通知：" + sent_at + (" · " + source if source else "")
         if line not in content:
             additions.append(line)
-        additions.append(marker)
-    if notice_marker and notice_marker not in content:
-        additions.append(notice_marker)
-
     missing_resources = [line for line in _resource_lines(record) if line not in content]
     if missing_resources:
         additions.extend(["补充资料：", *missing_resources])
-    if not additions:
+    markers = [item for item in (marker, notice_marker) if item]
+    marker_missing = any(item not in content for item in markers)
+    if not additions and not marker_missing:
         return False
 
-    updated_content = content.rstrip() + "\n\n" + "\n".join(additions)
-    task = {"id": task_id, "content": updated_content[:6000], "kind": "TEXT"}
+    # Keep the current stable markers at the end even when user-authored content is long.
+    body = content.replace(marker, "") if marker else content
+    if notice_marker:
+        body = body.replace(notice_marker, "")
+    tail = "\n".join([*additions, *markers])
+    body_limit = max(0, 6000 - len(tail) - 2)
+    updated_content = body.rstrip()[:body_limit].rstrip() + "\n\n" + tail
+    task = {"id": task_id, "content": updated_content, "kind": "TEXT"}
     project_id = detail.get("projectId") or existing.get("projectId")
     if isinstance(project_id, str) and project_id:
         task["projectId"] = project_id
