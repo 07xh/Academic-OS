@@ -117,5 +117,96 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             self.assertTrue(any("文字 1，资料 2" in item for item in summary))
 
 
+    def test_upstream_024_reads_same_chat_across_multiple_message_db_shards(self):
+        self.assertEqual(upstream_main._VERSION, "0.2.4")
+
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            db_storage = root / "account" / "db_storage"
+            db_storage.mkdir(parents=True)
+            chat = "电气工程课程群"
+            username = "course@chatroom"
+            table = "Msg_" + hashlib.md5(username.encode("utf-8")).hexdigest()
+            sent = int(datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc).timestamp())
+
+            shard_rows = [
+                ("message/message_1.db", "message_1.db", 1, sent,
+                 "wxid_teacher:\\n请于12月5日前提交电气实验报告"),
+                ("message/message_2.db", "message_2.db", 2, sent + 30,
+                 "wxid_teacher:\\n请于12月6日前提交高数作业"),
+            ]
+            paths = {}
+            for relative_key, filename, local_id, timestamp, content in shard_rows:
+                db_path = root / filename
+                paths[relative_key] = str(db_path)
+                with sqlite3.connect(db_path) as con:
+                    con.execute("CREATE TABLE Name2Id (user_name TEXT)")
+                    con.execute(
+                        "INSERT INTO Name2Id(rowid, user_name) VALUES (1, ?)",
+                        ("wxid_teacher",),
+                    )
+                    con.execute(
+                        f"CREATE TABLE [{table}] (local_id INTEGER, local_type INTEGER, "
+                        "create_time INTEGER, real_sender_id INTEGER, message_content TEXT, "
+                        "WCDB_CT_message_content INTEGER)"
+                    )
+                    con.execute(
+                        f"INSERT INTO [{table}] VALUES (?, ?, ?, ?, ?, ?)",
+                        (local_id, 1, timestamp, 1, content, 0),
+                    )
+
+            class SyntheticCache:
+                def get(self, relative_path):
+                    return paths.get(relative_path)
+
+            app = SimpleNamespace(
+                msg_db_keys=list(paths),
+                cache=SyntheticCache(),
+                decrypted_dir=str(root / "decrypted"),
+                db_dir=str(db_storage),
+                display_name_fn=lambda value, names: names.get(value, value),
+            )
+            names = {"wxid_teacher": "张老师", username: chat}
+
+            # Keep the upstream database discovery, table enumeration, SQL
+            # paging, Name2Id mapping and sender resolution live across both
+            # message_*.db shards. Only OS AppContext and contact lookup are
+            # replaced with deterministic synthetic fixtures.
+            with (
+                patch.object(context, "AppContext", return_value=app),
+                patch.object(contacts, "get_contact_names", return_value=names),
+                patch.object(contacts, "resolve_username", return_value=username),
+                patch.object(bridge, "PAGE", 1),
+            ):
+                resolved = messages.resolve_chat_context(
+                    chat, app.msg_db_keys, app.cache, app.decrypted_dir
+                )
+                table_contexts = list(messages._iter_table_contexts(resolved))
+                self.assertEqual(len(table_contexts), 2)
+                self.assertEqual(
+                    {item["db_path"] for item in table_contexts},
+                    set(paths.values()),
+                )
+
+                records, next_cursors, summary = bridge.extract_groups(
+                    {"chats": [chat]}, b"synthetic-multi-shard-key", {},
+                    now_ts=sent + 3600,
+                )
+
+            self.assertEqual(len(records), 2)
+            self.assertEqual(
+                {record["senderName"] for record in records},
+                {"张老师"},
+            )
+            self.assertEqual(
+                {record["sentAtTs"] for record in records},
+                {sent, sent + 30},
+            )
+            self.assertEqual(next_cursors[chat], sent + 30)
+            self.assertTrue(
+                any("扫描 2 条消息（文字 2，资料 0）" in item for item in summary)
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
