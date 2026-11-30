@@ -356,8 +356,10 @@ def _resource_lines(record):
         if card["url"]:
             card_urls.add(card["url"])
             line = f"- [{title}]({card['url']})"
-        else:
+        elif card["kind"] == "mini_program":
             line = "- " + title + "（小程序）"
+        else:
+            line = "- " + title + "（链接地址未保留）"
         if card["description"]:
             line += " · " + card["description"]
         lines.append(line)
@@ -502,10 +504,6 @@ def sync_records(token, records, *, client_factory=Client):
             if _append_missing_resources(client, existing, record, marker):
                 updated += 1
             continue
-        sent_at = str(record.get("sentAt") or "")
-        source_text = str(record.get("sourceMessage") or "").strip()
-        chat = str(record.get("chatLabel") or "已授权微信群")
-        links = _safe_links(record.get("links"))
         content = _format_markdown_content(record, marker)
         task = {
             "title": title[:200],
