@@ -803,8 +803,8 @@ private fun SheetMetaRow(label: String, value: String) {
 private fun MessageEmptyHint(query: String?) {
     MessageBanner(
         icon = Icons.Outlined.Search,
-        text = if (query == null) "该筛选下没有已成功读取的官方公告。微信候选不在官方公告里，请切到“微信审核”查看。"
-        else "没有匹配“" + query.trim() + "”的官方公告；搜索只覆盖官方公告，不搜索微信候选。",
+        text = if (query == null) "该筛选下没有已成功读取的官方公告。微信候选请在校序网站后台查看。"
+        else "没有匹配“" + query.trim() + "”的官方公告；搜索只覆盖官方公告。",
         container = XiaoxuPalette.GlassCard,
         ink = XiaoxuPalette.Ink2
     )
