@@ -131,9 +131,9 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
 
             shard_rows = [
                 ("message/message_1.db", "message_1.db", 1, sent,
-                 "wxid_teacher:\\n请于12月5日前提交电气实验报告"),
+                 "wxid_teacher:\n请于12月5日前提交电气实验报告"),
                 ("message/message_2.db", "message_2.db", 2, sent + 30,
-                 "wxid_teacher:\\n请于12月6日前提交高数作业"),
+                 "wxid_teacher:\n请于12月6日前提交高数作业"),
             ]
             paths = {}
             for relative_key, filename, local_id, timestamp, content in shard_rows:
