@@ -999,7 +999,10 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                     while True:
                         rows = _query_messages(con, table["table_name"], start_ts=cutoff,
                                                limit=PAGE, offset=offset)
-                        total += len(rows)
+                        total += sum(
+                            1 for row in rows
+                            if (int(row[1]) & 0xFFFFFFFF) in (1, 49)
+                        )
                         if total > MAX_ROWS_PER_CHAT:
                             raise BridgeError("某个群消息量超过本轮安全上限；未推进游标，避免漏消息")
                         for local_id, local_type, ts, sender_id, content, ct in rows:
@@ -1034,12 +1037,12 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                             if not parsed:
                                 continue
                             if parsed.get("title"):
-                                title_limit = 1200 if parsed["kind"] == "reference" else 180
+                                title_limit = 160 if parsed["kind"] == "text" else 180
                                 parsed["title"] = redact_message(parsed["title"], title_limit)
                             if parsed.get("description"):
                                 parsed["description"] = redact_message(parsed["description"], 300)
-                            if parsed["kind"] == "reference":
-                                quoted_text = redact_message(parsed.get("quotedText") or "", 1200)
+                            if parsed["kind"] == "text":
+                                quoted_text = redact_message(parsed.get("quotedText") or "", 160)
                                 quoted_sender = _public_sender_name(parsed.get("quotedSenderName") or "")
                                 # Reuse the pinned upstream formatter for the human-readable
                                 # quote representation. Keep current reply text separate so
@@ -1050,7 +1053,7 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                                 )
                                 yield {
                                     **common,
-                                    "kind": "reference",
+                                    "kind": "text",
                                     "text": parsed.get("title") or "",
                                     "quotedText": quoted_text,
                                     "quotedSenderName": quoted_sender,
@@ -1108,7 +1111,7 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                 event["messageKey"] = fingerprint(
                     secret, "msg", chat, event["shard"], event["localId"], ts
                 )
-                if event["kind"] in ("text", "reference"):
+                if event["kind"] == "text":
                     text_total += 1
                     scope_text = event["text"]
                     if event.get("quotedText"):
