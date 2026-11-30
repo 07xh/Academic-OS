@@ -1,3 +1,5 @@
+> **迁移状态（2026-11-30）：此文档是旧版“校序候选审核”桥接流程，已被 `docs/XIAOXU-WECHAT-TODO-DIRECT.md` 取代。新流程由本机上游 `wechat-todo` Skill 直接调用滴答清单 MCP；不要再运行 `ai-submit`，不要把候选上传到校序 D1，也不要把任务写入 `academic_assignments`。此文件暂时保留仅供旧设备/历史审计，待新流程验收后再删除。**
+
 # 校序 · Wechat-Todo 原生 AI Skill 适配试验（先手动验收）
 
 > 这是 **本地 AI → 校序候选审核** 的最小闭环，不是已上线的定时 AI。
