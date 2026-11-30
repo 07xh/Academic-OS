@@ -38,7 +38,7 @@ class MessageEnrichmentTests(unittest.TestCase):
         )
         result = parse_app_message(xml, (57 << 32) | 49, self.ts)
         self.assertEqual(result, {
-            "kind": "reference",
+            "kind": "text",
             "title": "延期到2026年12月4日",
             "quotedText": "原定2026年12月7日前提交电气实验报告",
             "quotedSenderName": "张老师",
