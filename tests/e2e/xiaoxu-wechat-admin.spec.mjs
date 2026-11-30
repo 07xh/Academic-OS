@@ -4,7 +4,7 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
  const id='wxd_'+'a'.repeat(24),group='b'.repeat(43),other='c'.repeat(43);
  let device={id,revision:1,appliedRevision:1,state:'waiting',lastContactAt:new Date().toISOString(),
   groups:[{key:group,label:'高数群'},{key:other,label:'制图群'}],groupMetrics:{},
-  policy:{enabled:true,start:420,end:1380,interval:15,days:[0,1,2,3,4,5,6],disabledGroups:[]},
+  policy:{enabled:true,start:420,end:1380,interval:15,days:[0,1,2,3,4,5,6],disabledGroups:[],senderRoles:[],scope:{school:'',campus:'',grade:'',major:'',class:'',ownRoles:[],excludePhrases:[]}},
   waitingForRun:false};
  const privatePaths=[];
  const patchRevisions=[];
@@ -34,6 +34,9 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
     expect(input.policy.interval).toBe(30);
     expect(input.policy.start).toBe(480);
     expect(input.policy.disabledGroups).toEqual([other]);
+    expect(input.policy.scope.campus).toBe('江淮校区');
+    expect(input.policy.scope.ownRoles).toEqual(['学习委员']);
+    expect(input.policy.senderRoles).toEqual([{groupKey:group,senderName:'张老师',role:'teacher'}]);
     device={...device,revision:device.revision+1,policy:input.policy};
    }
    return route.fulfill({json:{device}});
@@ -52,6 +55,12 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
  await page.getByLabel('检查间隔').selectOption('30');
  await page.locator('summary').filter({hasText:'群聊范围'}).click();
  await page.getByLabel('制图群').uncheck();
+ await page.locator('summary').filter({hasText:'个人适用范围与职务'}).click();
+ await page.getByLabel('校区').fill('江淮校区');
+ await page.getByLabel('本人职务（逗号分隔）').fill('学习委员');
+ await page.locator('summary').filter({hasText:'发言人角色与任务优先级'}).click();
+ await page.getByLabel('发言人显示名').fill('张老师');
+ await page.getByLabel('角色').selectOption('teacher');
  await page.getByRole('button',{name:'保存运行策略'}).click();
  await expect(page.locator('#xuWechatAdmin')).toContainText('运行策略已保存，等待本机运行器读取。');
  device={...device,state:'waiting',appliedRevision:2};
@@ -63,6 +72,9 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
  await expect(page.locator('summary').filter({hasText:'群聊范围（1/2 启用）'})).toBeVisible();
  await expect(page.getByLabel('高数群')).toBeChecked();
  await expect(page.getByLabel('制图群')).not.toBeChecked();
+ await page.locator('summary').filter({hasText:'个人适用范围与职务'}).click();
+ await expect(page.getByLabel('校区')).toHaveValue('江淮校区');
+ await expect(page.getByLabel('本人职务（逗号分隔）')).toHaveValue('学习委员');
  await page.getByRole('button',{name:'请求单次同步'}).click();
  await expect(page.getByRole('button',{name:'等待电脑执行'})).toBeDisabled();
  expect(patchRevisions).toEqual([{revision:1,run:false},{revision:2,run:true}]);

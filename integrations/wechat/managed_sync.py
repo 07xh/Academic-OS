@@ -79,8 +79,9 @@ def verify_policy(value):
         raise bridge.BridgeError("云端采集策略无效。")
     days, disabled = policy.get("days"), policy.get("disabledGroups")
     start, end, interval = policy.get("start"), policy.get("end"), policy.get("interval")
-    sender_roles, rules = policy.get("senderRoles"), policy.get("rules")
+    sender_roles, rules, scope = policy.get("senderRoles"), policy.get("rules"), policy.get("scope")
     role_values = {"teacher", "class_rep", "monitor", "student", "other"}
+    scope_keys = {"school", "campus", "grade", "major", "class", "ownRoles", "excludePhrases"}
     rule_keys = {"extraHomework", "extraExam", "extraSignup", "extraActivity",
                  "ignorePhrases", "associationSeconds", "duplicateWindowDays"}
     def valid_list(value, limit, length):
@@ -88,6 +89,15 @@ def verify_policy(value):
                 all(isinstance(item, str) and item and item == item.strip() and len(item) <= length
                     and not any(ord(ch) < 32 or ord(ch) == 127 for ch in item) for item in value) and
                 len({item.casefold() for item in value}) == len(value))
+    def valid_scope(value):
+        if not isinstance(value, dict) or set(value) != scope_keys:
+            return False
+        text_keys = ("school", "campus", "grade", "major", "class")
+        return (all(isinstance(value.get(key), str) and value[key] == value[key].strip()
+                    and len(value[key]) <= 80 and not any(ord(ch) < 32 or ord(ch) == 127 for ch in value[key])
+                    for key in text_keys)
+                and valid_list(value.get("ownRoles"), 20, 40)
+                and valid_list(value.get("excludePhrases"), 40, 80))
     if (type(policy.get("enabled")) is not bool or not isinstance(days, list) or not 1 <= len(days) <= 7
             or not all(type(day) is int and 0 <= day <= 6 for day in days)
             or type(start) is not int or type(end) is not int or not 0 <= start <= end <= 1425
@@ -95,6 +105,7 @@ def verify_policy(value):
             or not isinstance(disabled, list) or len(disabled) > 36
             or not all(isinstance(key, str) and KEY.fullmatch(key) for key in disabled)
             or not isinstance(sender_roles, list) or len(sender_roles) > 100
+            or not valid_scope(scope)
             or not all(isinstance(item, dict) and set(item) == {"groupKey", "senderName", "role"}
                        and isinstance(item.get("groupKey"), str) and KEY.fullmatch(item["groupKey"])
                        and isinstance(item.get("senderName"), str) and item["senderName"]
@@ -149,7 +160,7 @@ def run(config, secret, mode):
         if mode == "scheduled" and (not slot or not pending and (not slot[2] or local.get("slot") == slot_key)):
             report("waiting")
             return 0
-        scan_config = {**config, "chats": list(selected.values()), "senderRoles": policy["senderRoles"], "rules": policy["rules"]}
+        scan_config = {**config, "chats": list(selected.values()), "senderRoles": policy["senderRoles"], "rules": policy["rules"], "scope": policy["scope"]}
         if mode == "preview":
             records, _, _ = bridge.extract_groups(scan_config, secret, bridge.read_state())
             print(f"本机预览：{len(records)} 条候选；未上传候选或推进游标。")

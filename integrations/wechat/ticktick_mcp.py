@@ -469,6 +469,11 @@ def _resource_lines(record):
     return list(dict.fromkeys(lines))
 
 
+def _task_priority(record):
+    value = record.get("priority", 0) if isinstance(record, dict) else 0
+    return value if type(value) is int and value in (0, 1, 3, 5) else 0
+
+
 def _format_markdown_content(record, marker, notice_marker=""):
     chat = _markdown_text(record.get("chatLabel") or "已授权微信群", 80)
     sender = _markdown_text(record.get("senderName") or "发言人未识别", 80)
@@ -480,6 +485,15 @@ def _format_markdown_content(record, marker, notice_marker=""):
         _markdown_text(item, 500) for item in source_messages[:4] if str(item or "").strip()
     ]
     lines = [f"来源：{chat} · {sender} · {sent_at}"]
+    role_labels = {"teacher": "老师/上级", "class_rep": "班委", "monitor": "班长", "student": "普通同学", "other": "其他"}
+    sender_role = record.get("senderRole")
+    if sender_role in role_labels:
+        lines.append("发言人角色：" + role_labels[sender_role])
+    priority_reason = _markdown_text(record.get("priorityReason") or "", 60)
+    if _task_priority(record) > 0 and priority_reason:
+        lines.append("优先级依据：" + priority_reason)
+    if record.get("scopeStatus") == "unscoped":
+        lines.append("适用范围：通知未明确限定对象，保留人工核对")
     if source_messages:
         lines.extend(["", "内容：" + "；".join(source_messages)])
     deadline = record.get("deadline")
@@ -674,7 +688,13 @@ def _append_missing_resources(client, existing, record, marker, notice_marker=""
     if missing_resources:
         additions.extend(["补充资料：", *missing_resources])
 
-    if not new_markers and not additions:
+    requested_priority = _task_priority(record)
+    current_priority = detail.get("priority", existing.get("priority"))
+    priority_update = requested_priority > 0 and (type(current_priority) is not int or requested_priority > current_priority)
+    priority_reason = _markdown_text(record.get("priorityReason") or "", 60)
+    if priority_update and priority_reason and ("优先级依据：" + priority_reason) not in body:
+        additions.append("优先级依据：" + priority_reason)
+    if not new_markers and not additions and not priority_update:
         return False
 
     new_body = body
@@ -686,6 +706,8 @@ def _append_missing_resources(client, existing, record, marker, notice_marker=""
     updated_content = new_body[:max_body].rstrip() + marker_block
 
     task = {"id": str(task_id), "content": updated_content, "kind": "TEXT"}
+    if priority_update:
+        task["priority"] = requested_priority
     project_id = detail.get("projectId") or existing.get("projectId")
     if isinstance(project_id, str) and project_id:
         task["projectId"] = project_id
@@ -702,6 +724,8 @@ def _append_missing_resources(client, existing, record, marker, notice_marker=""
             task["tags"] = list(dict.fromkeys([*existing_tags, CHANGE_TAG]))
 
     existing["content"] = updated_content
+    if "priority" in task:
+        existing["priority"] = task["priority"]
     if "dueDate" in task:
         existing["dueDate"] = task["dueDate"]
     client.call("update_task", {
@@ -783,6 +807,7 @@ def sync_records(token, records, *, client_factory=Client):
             "timeZone": CLIENT_TZ,
             "isAllDay": True,
             "tags": task_tags,
+            "priority": _task_priority(record),
             "kind": "TEXT",
         }
         due = _due_date(record.get("deadline")) if action != "cancel" else None

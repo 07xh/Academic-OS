@@ -104,6 +104,7 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(task["title"], "提交高数作业")
         self.assertEqual(task["projectId"], "project-review")
         self.assertEqual(task["tags"], [ticktick_mcp.SOURCE_TAG, ticktick_mcp.REVIEW_TAG])
+        self.assertEqual(task["priority"], 0)
         self.assertIn("来源：高数课程群 · 张老师 · 2026-11-30 18:00:00", task["content"])
         self.assertIn("内容：周五前提交高数作业", task["content"])
         self.assertIn("[打开链接](https://school.example/report)", task["content"])
@@ -586,6 +587,42 @@ class TickTickMcpTests(unittest.TestCase):
 
         with self.assertRaises(ticktick_mcp.TickTickError):
             ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=BadClient)
+
+
+    def test_role_priority_is_written_to_ticktick_task(self):
+        record = {**self.record, "priority": 5, "priorityReason": "本人职务匹配：学习委员", "senderRole": "teacher", "scopeStatus": "unscoped"}
+        ticktick_mcp.sync_records("x" * 32, [record], client_factory=self.factory)
+        task = self.clients[0].created[0]
+        self.assertEqual(task["priority"], 5)
+        self.assertIn("优先级依据：本人职务匹配：学习委员", task["content"])
+        self.assertIn("发言人角色：老师/上级", task["content"])
+        self.assertIn("适用范围：通知未明确限定对象", task["content"])
+
+    def test_existing_task_priority_only_increases(self):
+        record = {**self.record, "priority": 5, "priorityReason": "老师/上级通知"}
+        marker = ticktick_mcp._marker(record["messageKey"])
+        clients = []
+        def factory(token):
+            client = FakeClient(token)
+            client.open_tasks = [{"id": "existing-priority", "projectId": "project-review", "status": 0, "priority": 1, "title": record["title"], "content": "已有任务\n" + marker}]
+            clients.append(client)
+            return client
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["updated"], 1)
+        update = next(args["task"] for name,args in clients[0].calls if name=="update_task")
+        self.assertEqual(update["priority"], 5)
+        self.assertIn("优先级依据：老师/上级通知", update["content"])
+        clients.clear()
+        record = {**record, "priority": 3}
+        def lower_factory(token):
+            client = FakeClient(token)
+            client.open_tasks = [{"id": "existing-priority", "projectId": "project-review", "status": 0, "priority": 5, "title": record["title"], "content": "已有任务\n" + marker}]
+            clients.append(client)
+            return client
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=lower_factory)
+        self.assertEqual(result["updated"], 0)
+        self.assertFalse(any(name=="update_task" for name,_ in clients[0].calls))
 
 
 if __name__ == "__main__":

@@ -559,6 +559,83 @@ def _public_sender_name(value: str) -> str:
     return contract_text(label, 80)
 
 
+def _scope_aliases(value) -> list[str]:
+    if isinstance(value, str):
+        values = re.split(r"[,，;；|]", value)
+    elif isinstance(value, list):
+        values = value
+    else:
+        values = []
+    return [str(item).strip() for item in values if isinstance(item, str) and item.strip()]
+
+
+def _scope_normalise(value: str) -> str:
+    value = str(value or "").casefold().strip()
+    value = re.sub(r"(校区|专业|年级|班级|级|班)$", "", value)
+    return re.sub(r"[\W_]+", "", value, flags=re.UNICODE)
+
+
+def _scope_is_target(text: str, start: int, end: int) -> bool:
+    before = text[max(0, start - 14):start]
+    after = text[end:min(len(text), end + 12)]
+    return bool(
+        re.search(r"仅限|只限|面向|针对|适用于|适用对象|限于|只面向|仅面向", before)
+        or re.match(r"\s*(?:的)?(?:学生|同学|本科生|研究生|班级|人员|报名)", after)
+    )
+
+
+def evaluate_scope(text: str, scope: dict | None = None) -> tuple[str, str]:
+    """Only exclude a message when its target scope clearly conflicts with the configured profile."""
+    scope = scope if isinstance(scope, dict) else {}
+    configured = any(_scope_aliases(scope.get(key)) for key in ("school", "campus", "grade", "major", "class"))
+    own_roles = _scope_aliases(scope.get("ownRoles"))
+    excludes = _scope_aliases(scope.get("excludePhrases"))
+    folded = str(text or "").casefold()
+    for phrase in excludes:
+        if phrase.casefold() in folded:
+            return "out_of_scope", "命中用户排除词：" + contract_text(phrase, 40)
+
+    dimensions = (
+        ("school", re.compile(r"[\u4e00-\u9fff]{2,24}(?:大学|学院)")),
+        ("campus", re.compile(r"[\u4e00-\u9fff]{2,12}校区")),
+        ("grade", re.compile(r"(?:20\d{2}级|大[一二三四])")),
+        ("major", re.compile(r"[\u4e00-\u9fffA-Za-z0-9]{2,28}专业")),
+        ("class", re.compile(r"[\u4e00-\u9fffA-Za-z0-9]{1,16}班")),
+    )
+    matched = False
+    for key, pattern in dimensions:
+        aliases = _scope_aliases(scope.get(key))
+        if not aliases:
+            continue
+        normalised = {_scope_normalise(item) for item in aliases}
+        found = list(pattern.finditer(str(text or "")))
+        if not found:
+            continue
+        if any(_scope_normalise(item.group(0)) in normalised for item in found):
+            matched = True
+            continue
+        targets = [item for item in found if _scope_is_target(str(text or ""), item.start(), item.end())]
+        if targets:
+            return "out_of_scope", f"范围冲突：{key}={contract_text(targets[0].group(0), 32)}"
+
+    if not configured and not own_roles and not excludes:
+        return "not_configured", ""
+    return ("matched", "") if matched else ("unscoped", "")
+
+
+def _candidate_priority(sender_role: str, text: str, scope: dict | None = None) -> tuple[int, str]:
+    scope = scope if isinstance(scope, dict) else {}
+    folded = str(text or "").casefold()
+    for role in _scope_aliases(scope.get("ownRoles")):
+        if role.casefold() in folded:
+            return 5, "本人职务匹配：" + contract_text(role, 32)
+    if sender_role == "teacher":
+        return 3, "老师/上级通知"
+    if sender_role in ("class_rep", "monitor"):
+        return 1, "班委/学生干部通知"
+    return 0, "按截止日期排序"
+
+
 def _nearest_candidate_group(groups: list[dict], event: dict, window_seconds: int = RESOURCE_ASSOCIATION_SECONDS) -> dict | None:
     sender_key = event.get("senderKey")
     if not sender_key:
@@ -632,6 +709,9 @@ def _merge_duplicate_notices(records: list[dict]) -> list[dict]:
         target["sourceMessageKeys"] = source_keys[:20]
         if not target.get("senderName") and record.get("senderName"):
             target["senderName"] = record["senderName"]
+        if int(record.get("priority") or 0) > int(target.get("priority") or 0):
+            target["priority"] = int(record.get("priority") or 0)
+            target["priorityReason"] = record.get("priorityReason") or ""
         target_action_ts = int(target.get("actionAtTs") or -1)
         record_action_ts = int(record.get("actionAtTs") or -1)
         if record_action_ts > target_action_ts:
@@ -777,6 +857,10 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
             notice_key = fingerprint(secret, "notice", task_key, notice_scope)
         else:
             notice_key = ""
+        sender_role = next((item.get("senderRole") for item in all_text_events if item.get("senderRole")), "")
+        scope_status = ("matched" if any(item.get("scopeStatus") == "matched" for item in all_text_events)
+                        else next((item.get("scopeStatus") for item in all_text_events if item.get("scopeStatus")), "not_configured"))
+        priority, priority_reason = _candidate_priority(sender_role, "；".join(source_messages), rules.get("scope"))
         records.append({
             "messageKey": primary_key,
             "sourceMessageKeys": source_message_keys[:20],
@@ -789,7 +873,10 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
             "chatKey": group["chatKey"],
             "chatLabel": group["chatLabel"],
             "senderName": sender_name,
-            "senderRole": next((item.get("senderRole") for item in all_text_events if item.get("senderRole")), ""),
+            "senderRole": sender_role,
+            "priority": priority,
+            "priorityReason": priority_reason,
+            "scopeStatus": scope_status,
             "kind": primary["task"]["kind"],
             "title": primary["task"]["title"],
             "sentAt": datetime.fromtimestamp(primary["sentTs"], CHINA).strftime("%Y-%m-%d %H:%M:%S"),
@@ -808,6 +895,8 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                    reader=None, now_ts=None) -> tuple[list[dict], dict, list[str]]:
     now_ts = int(time.time()) if now_ts is None else int(now_ts)
     config_rules = config.get("rules") if isinstance(config.get("rules"), dict) else {}
+    scope = config.get("scope") if isinstance(config.get("scope"), dict) else {}
+    config_rules = {**config_rules, "scope": scope}
     sender_roles = config.get("senderRoles") if isinstance(config.get("senderRoles"), list) else []
     if reader is None:
         # 复用已安装的 wechat-cli-plus 及其联系人/Name2Id 解析。
@@ -897,7 +986,7 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
     for chat in config["chats"]:
         old = int(cursors.get(chat, 0))
         since = max(0, old - OVERLAP_SECONDS) if old else now_ts - BOOTSTRAP_SECONDS
-        total = text_total = resource_total = 0
+        total = text_total = resource_total = scope_excluded = 0
         max_ts = old
         text_events, resource_events = [], []
         group_key = fingerprint(secret, "chat", chat)
@@ -923,13 +1012,19 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
             )
             if event["kind"] == "text":
                 text_total += 1
+                scope_status, scope_reason = evaluate_scope(event["text"], scope)
+                if scope_status == "out_of_scope":
+                    scope_excluded += 1
+                    continue
+                event["scopeStatus"] = scope_status
+                event["scopeReason"] = scope_reason
                 text_events.append(event)
             elif event["kind"] in ("file", "link"):
                 resource_total += 1
                 resource_events.append(event)
         candidates.extend(_merge_candidate_events(text_events, resource_events, secret, config_rules))
         next_cursors[chat] = max_ts or now_ts
-        summary.append(f"已选群：扫描 {total} 条消息（文字 {text_total}，资料 {resource_total}）")
+        summary.append(f"已选群：扫描 {total} 条消息（文字 {text_total}，资料 {resource_total}，范围排除 {scope_excluded}）")
     unique = {item["candidateKey"]: item for item in candidates}
     ordered = sorted(unique.values(), key=lambda item: (int(item["sentAtTs"]), item["candidateKey"]))
     return _merge_duplicate_notices(ordered), next_cursors, summary

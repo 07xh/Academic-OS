@@ -11,6 +11,8 @@ class ManagedSyncTests(unittest.TestCase):
         self.policy = {
             "enabled": True, "start": 420, "end": 1380, "days": list(range(7)),
             "interval": 30, "disabledGroups": [], "senderRoles": [],
+            "scope": {"school": "", "campus": "", "grade": "", "major": "", "class": "",
+                      "ownRoles": [], "excludePhrases": []},
             "rules": {
                 "extraHomework": [], "extraExam": [], "extraSignup": [],
                 "extraActivity": [], "ignorePhrases": [],
@@ -63,3 +65,9 @@ class ManagedSyncTests(unittest.TestCase):
         self.policy["interval"] = 1
         with self.assertRaises(managed.bridge.BridgeError):
             managed.verify_policy({"revision": 1, "policy": self.policy, "request": 0})
+
+    def test_scope_policy_is_required_and_validated(self):
+        self.assertEqual(managed.verify_policy({"revision": 1, "policy": self.policy, "request": 0}), self.policy)
+        invalid = {**self.policy, "scope": {**self.policy["scope"], "ownRoles": [""]}}
+        with self.assertRaises(managed.bridge.BridgeError):
+            managed.verify_policy({"revision": 1, "policy": invalid, "request": 0})

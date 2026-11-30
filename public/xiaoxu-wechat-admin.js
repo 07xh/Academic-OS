@@ -6,6 +6,8 @@ let devices=[],controls=[],token='',tokenDevice='',busy=false,loaded=false,note=
 const days=['周一','周二','周三','周四','周五','周六','周日'];
 const clock=n=>[Math.floor(n/60),n%60].map(x=>String(x).padStart(2,'0')).join(':');
 const minute=v=>{const [h,m]=String(v).split(':').map(Number);return h*60+m;};
+const splitTerms=v=>[...new Map(String(v||'').split(/[,，;；|]/).map(x=>x.trim()).filter(Boolean).map(x=>[x.toLocaleLowerCase(),x])).values()];
+const roleOptions=[['teacher','老师/上级'],['class_rep','班委'],['monitor','班长'],['student','普通同学'],['other','其他']];
 async function api(path,method='GET',body){
  const r=await fetch('/api/v1/wechat/'+path,{method,credentials:'same-origin',cache:'no-store',redirect:'error',
  headers:{accept:'application/json',...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
@@ -21,6 +23,21 @@ function deviceCard(d){
  '<label>检查间隔<select name="interval">'+[15,30,45,60,90,120].map(v=>'<option value="'+v+'" '+(p.interval===v?'selected':'')+'>'+v+' 分钟</option>').join('')+'</select></label></div>'+
  '<fieldset><legend>运行日期（北京时间）</legend><div class="xu-wm-days">'+days.map((d,i)=>'<label><input type="checkbox" name="days" value="'+i+'" '+(p.days.includes(i)?'checked':'')+'> '+d+'</label>').join('')+'</div></fieldset>'+
  '<details><summary>群聊范围（'+c.groups.filter(g=>!p.disabledGroups.includes(g.key)).length+'/'+c.groups.length+' 启用）</summary><div class="xu-wm-groups">'+c.groups.map(g=>'<label><input type="checkbox" name="group" value="'+esc(g.key)+'" '+(p.disabledGroups.includes(g.key)?'':'checked')+'><span>'+esc(g.label)+'</span></label>').join('')+'</div></details>'+
+ '<details><summary>个人适用范围与职务</summary><div class="xu-wm-controls">'+
+ '<label>学校<input name="scopeSchool" maxlength="80" value="'+esc(p.scope?.school||'')+'" placeholder="可留空"></label>'+
+ '<label>校区<input name="scopeCampus" maxlength="80" value="'+esc(p.scope?.campus||'')+'" placeholder="可填写多个别名"></label>'+
+ '<label>年级<input name="scopeGrade" maxlength="80" value="'+esc(p.scope?.grade||'')+'" placeholder="例如 2026级，大一"></label>'+
+ '<label>专业<input name="scopeMajor" maxlength="80" value="'+esc(p.scope?.major||'')+'" placeholder="例如 电气工程及其自动化"></label>'+
+ '<label>班级<input name="scopeClass" maxlength="80" value="'+esc(p.scope?.class||'')+'" placeholder="可留空"></label>'+
+ '<label>本人职务（逗号分隔）<input name="ownRoles" maxlength="240" value="'+esc((p.scope?.ownRoles||[]).join('，'))+'" placeholder="例如 学习委员，学生会成员"></label>'+
+ '<label>明确排除词（逗号分隔）<input name="excludePhrases" maxlength="400" value="'+esc((p.scope?.excludePhrases||[]).join('，'))+'" placeholder="只填写确定不适用的通知词"></label>'+
+ '</div><p class="small muted">仅在通知明确指向其他校区、年级、专业或班级时排除；范围不明确的消息仍保留审核，不会因缺少匹配词而丢弃。</p></details>'+
+ '<details><summary>发言人角色与任务优先级（'+(p.senderRoles||[]).length+' 条）</summary><div class="xu-wm-groups">'+
+ (p.senderRoles||[]).map((item,i)=>'<div><span>'+esc(c.groups.find(g=>g.key===item.groupKey)?.label||'已授权群')+' · '+esc(item.senderName)+'</span><select name="senderRole_'+i+'">'+roleOptions.map(([value,label])=>'<option value="'+value+'" '+(item.role===value?'selected':'')+'>'+label+'</option>').join('')+'</select><label><input type="checkbox" name="removeSenderRole_'+i+'">移除</label><input type="hidden" name="senderGroup_'+i+'" value="'+esc(item.groupKey)+'"><input type="hidden" name="senderName_'+i+'" value="'+esc(item.senderName)+'"></div>').join('')+
+ '<div class="xu-wm-controls"><label>群聊<select name="newSenderGroup">'+c.groups.map(g=>'<option value="'+esc(g.key)+'">'+esc(g.label)+'</option>').join('')+'</select></label>'+
+ '<label>发言人显示名<input name="newSenderName" maxlength="80" placeholder="与微信显示名称一致"></label>'+
+ '<label>角色<select name="newSenderRole">'+roleOptions.map(([value,label])=>'<option value="'+value+'">'+label+'</option>').join('')+'</select></label></div>'+
+ '<p class="small muted">本人职务匹配为高优先级；老师/上级为中优先级；班委/班长为低优先级；其他按截止日期排序。角色仅按你手动配置的群聊与发言人匹配。</p></details>'+
  '<div class="button-row"><button class="secondary" type="button" data-wm-run="'+esc(d.id)+'" '+(!p.enabled||c.waitingForRun||c.groups.every(g=>p.disabledGroups.includes(g.key))?'disabled':'')+'>'+(c.waitingForRun?'等待电脑执行':'请求单次同步')+'</button><button class="primary" type="submit">保存运行策略</button><button class="secondary" type="button" data-wm-revoke="'+esc(d.id)+'">撤销电脑</button></div></form></section>';
 }
 function panel(){
@@ -60,7 +77,22 @@ document.addEventListener('submit',e=>{
  const f=e.target.closest('#xuWechatAdmin form[data-wm-settings]');if(!f)return;e.preventDefault();
  const row=controls.find(x=>x.id===f.dataset.wmSettings);if(!row)return;
  const d=new FormData(f),picked=new Set(d.getAll('group'));
- const p={enabled:d.has('enabled'),days:d.getAll('days').map(Number),start:minute(d.get('start')),end:minute(d.get('end')),interval:Number(d.get('interval')),disabledGroups:row.groups.filter(g=>!picked.has(g.key)).map(g=>g.key)};
+ const senderRoles=[];
+ (row.policy.senderRoles||[]).forEach((item,i)=>{
+  if(!d.has('removeSenderRole_'+i))senderRoles.push({...item,role:String(d.get('senderRole_'+i)||item.role)});
+ });
+ const newSenderName=String(d.get('newSenderName')||'').trim();
+ if(newSenderName){
+  const groupKey=String(d.get('newSenderGroup')||''),role=String(d.get('newSenderRole')||'other');
+  if(!groupKey){note='添加发言人角色时必须选择群聊。';update();return;}
+  if(senderRoles.some(item=>item.groupKey===groupKey&&item.senderName.toLocaleLowerCase()===newSenderName.toLocaleLowerCase())){
+   note='同一群聊中的发言人角色不能重复。';update();return;
+  }
+  senderRoles.push({groupKey,senderName:newSenderName,role});
+ }
+ const p={enabled:d.has('enabled'),days:d.getAll('days').map(Number),start:minute(d.get('start')),end:minute(d.get('end')),interval:Number(d.get('interval')),
+  disabledGroups:row.groups.filter(g=>!picked.has(g.key)).map(g=>g.key),senderRoles,
+  scope:{school:String(d.get('scopeSchool')||'').trim(),campus:String(d.get('scopeCampus')||'').trim(),grade:String(d.get('scopeGrade')||'').trim(),major:String(d.get('scopeMajor')||'').trim(),class:String(d.get('scopeClass')||'').trim(),ownRoles:splitTerms(d.get('ownRoles')),excludePhrases:splitTerms(d.get('excludePhrases'))}};
  if(!p.days.length||p.start>p.end){note='请选择运行日期并检查时间范围。';update();return;}
  void work(async()=>{const r=await api('control','PATCH',{id:row.id,revision:row.revision,policy:p});controls=controls.map(x=>x.id===row.id?r.device:x);note='运行策略已保存，等待本机运行器读取。';});
 });

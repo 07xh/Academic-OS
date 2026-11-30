@@ -438,5 +438,51 @@ class CollectorTests(TestCase):
 
 
 
+    def test_scope_filter_only_excludes_explicit_target_conflicts(self):
+        scope = {"school": "", "campus": "江淮校区", "grade": "2026级，大一", "major": "电气工程及其自动化", "class": "", "ownRoles": [], "excludePhrases": []}
+        self.assertEqual(bridge.evaluate_scope("仅限龙子湖校区学生提交实验报告", scope)[0], "out_of_scope")
+        self.assertEqual(bridge.evaluate_scope("面向江淮校区同学提交实验报告", scope)[0], "matched")
+        self.assertEqual(bridge.evaluate_scope("龙子湖校区图书馆的实验报告说明", scope)[0], "unscoped")
+        self.assertEqual(bridge.evaluate_scope("仅限2025级同学报名", scope)[0], "out_of_scope")
+        self.assertEqual(bridge.evaluate_scope("2025级和2026级同学均可报名", scope)[0], "matched")
+        self.assertEqual(bridge.evaluate_scope("非本专业学生无需报名", {**scope, "excludePhrases": ["非本专业"]})[0], "out_of_scope")
+
+    def test_role_priority_prefers_own_duty_then_teacher_then_class_roles(self):
+        scope = {"ownRoles": ["学习委员"]}
+        self.assertEqual(bridge._candidate_priority("teacher", "学习委员负责收集实验报告", scope)[0], 5)
+        self.assertEqual(bridge._candidate_priority("teacher", "提交高数作业", {})[0], 3)
+        self.assertEqual(bridge._candidate_priority("class_rep", "提交高数作业", {})[0], 1)
+        self.assertEqual(bridge._candidate_priority("student", "提交高数作业", {})[0], 0)
+
+    def test_extract_groups_filters_explicitly_out_of_scope_and_keeps_unknown(self):
+        ts = 1793764800
+        rows = [("db/Msg_a", 1, ts, "仅限龙子湖校区学生提交实验报告"), ("db/Msg_a", 2, ts + 10, "龙子湖校区图书馆的实验报告说明")]
+        def reader(name, cutoff):
+            yield from rows
+        records, _, summary = bridge.extract_groups(
+            {"chats": ["课程群"], "scope": {"school": "", "campus": "江淮校区", "grade": "", "major": "", "class": "", "ownRoles": [], "excludePhrases": []}},
+            b"scope-filter-test", {}, reader=reader, now_ts=ts + 100)
+        self.assertEqual(len(records), 1)
+        self.assertIn("范围排除 1", summary[0])
+        self.assertEqual(records[0]["scopeStatus"], "unscoped")
+
+    def test_candidate_priority_is_attached_to_records(self):
+        ts = 1793764800
+        secret = b"record-priority-test"
+        chat = "课程群"
+        group_key = bridge.fingerprint(secret, "chat", chat)
+        rows = [{"shard": "db/Msg_a", "localId": 1, "sentTs": ts, "kind": "text", "text": "学习委员负责收集电气实验报告，请于11月6日前提交", "senderName": "张老师", "senderIdentity": "teacher"}]
+        def reader(name, cutoff):
+            yield from rows
+        records, _, _ = bridge.extract_groups(
+            {"chats": [chat], "scope": {"school": "", "campus": "", "grade": "", "major": "", "class": "", "ownRoles": ["学习委员"], "excludePhrases": []},
+             "senderRoles": [{"groupKey": group_key, "senderName": "张老师", "role": "teacher"}]},
+            secret, {}, reader=reader, now_ts=ts + 100)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["senderRole"], "teacher")
+        self.assertEqual(records[0]["priority"], 5)
+        self.assertIn("本人职务匹配", records[0]["priorityReason"])
+
+
 if __name__ == "__main__":
     main()
