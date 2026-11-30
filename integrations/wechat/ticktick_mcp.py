@@ -172,7 +172,18 @@ def _task_detail(client, result):
     task_id = result.get("id") or result.get("taskId")
     if not isinstance(task_id, str) or not task_id:
         return None
-    value = client.call("get_task_by_id", {"id": task_id})
+    tool = getattr(client, "tools", {}).get("get_task_by_id")
+    if tool is None:
+        argument = "id"  # Legacy adapters without advertised schemas.
+    else:
+        properties = tool.get("inputSchema", {}).get("properties", {})
+        if "task_id" in properties:
+            argument = "task_id"
+        elif "id" in properties:
+            argument = "id"
+        else:
+            raise TickTickError("滴答任务详情工具参数不受支持")
+    value = client.call("get_task_by_id", {argument: task_id})
     if isinstance(value, dict) and isinstance(value.get("result"), dict):
         value = value["result"]
     if isinstance(value, dict) and isinstance(value.get("task"), dict):
@@ -295,26 +306,6 @@ def _normalise_task_subject(value):
         r"截止前|\bddl\b|\bdeadline\b",
         " ", value)
     return re.sub(r"[\W_]+", "", value, flags=re.UNICODE)[:80]
-
-
-def _already_exists(client, record, marker, open_tasks, completed_tasks):
-    # The remote search tool can return empty results for existing tasks.
-    # Prefer the stable source marker in active/completed task content. If a
-    # list row omits content, expand only exact-title matches by task ID.
-    title = " ".join(str(record.get("title") or "").split()).casefold()
-    for row in [*open_tasks, *completed_tasks]:
-        if not isinstance(row, dict):
-            continue
-        content = str(row.get("content") or row.get("desc") or "")
-        if marker in content:
-            return True
-        row_title = " ".join(str(row.get("title") or "").split()).casefold()
-        if title and row_title == title:
-            detail = _task_detail(client, row)
-            detail_content = str((detail or {}).get("content") or (detail or {}).get("desc") or "")
-            if marker in detail_content:
-                return True
-    return False
 
 
 def _safe_links(value):

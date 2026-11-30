@@ -4,6 +4,7 @@ No live WeChat process, account, encryption key, or user database is accessed.
 Only AppContext discovery is replaced; SQL pagination, Name2Id resolution,
 decompression, group sender parsing, and table iteration use upstream code.
 """
+from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
 from pathlib import Path
@@ -52,7 +53,7 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             compressed_text = "wxid_teacher:\n请于11月6日前提交电气实验报告"
             compressed_content = zstd.ZstdCompressor().compress(compressed_text.encode("utf-8"))
 
-            with sqlite3.connect(db_path) as con:
+            with closing(sqlite3.connect(db_path)) as con, con:
                 con.execute("CREATE TABLE Name2Id (user_name TEXT)")
                 con.execute("INSERT INTO Name2Id(rowid, user_name) VALUES (1, ?)", ("wxid_teacher",))
                 con.execute(
@@ -139,7 +140,7 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             for relative_key, filename, local_id, timestamp, sender_id, content in shard_rows:
                 db_path = root / filename
                 paths[relative_key] = str(db_path)
-                with sqlite3.connect(db_path) as con:
+                with closing(sqlite3.connect(db_path)) as con, con:
                     con.execute("CREATE TABLE Name2Id (user_name TEXT)")
                     con.execute(
                         "INSERT INTO Name2Id(rowid, user_name) VALUES (?, ?)",

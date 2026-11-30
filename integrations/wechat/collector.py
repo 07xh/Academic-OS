@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import base64
 import ctypes
+from contextlib import closing
 from ctypes import wintypes
 from datetime import date, datetime, timedelta, timezone
 import getpass
@@ -315,6 +316,29 @@ def due_date(text: str, sent_ts: int) -> dict:
         for match in pattern.finditer(text):
             candidates.append((match.start(), match.end(), None, match.group(0)))
 
+    def is_opening_date(item):
+        start, end = item[:2]
+        separators = list(re.finditer(r"[，,。；;！？!?\n]", text))
+        left = max((m.end() for m in separators if m.end() <= start), default=0)
+        right = min((m.start() for m in separators if m.start() >= end), default=len(text))
+        clause = text[left:right]
+        opening = re.compile(r"开启|开放|开通|开始|启动")
+        deadline_action = re.compile(r"截止|截至|最迟|不晚于|之前|以前|提交|上交|补交|交齐|完成")
+        if not opening.search(clause):
+            return False
+        if not deadline_action.search(clause):
+            return True
+        next_date = min((other[0] for other in candidates if other[0] >= end), default=right)
+        following = text[end:min(right, next_date)]
+        if re.search(r"(?:之前|以前|前)[^。！？!?；;\n]{0,8}(?:提交|上交|补交|交齐|完成)", following):
+            return False
+        open_match = opening.search(following)
+        deadline_match = deadline_action.search(following)
+        if open_match and (deadline_match is None or open_match.start() < deadline_match.start()):
+            return True
+        return bool(re.search(r"(?:开启|开放|开通|开始|启动)(?:时间)?(?:为|是|在|于|：|:|\s)*$", text[left:start]))
+
+    candidates = [item for item in candidates if not is_opening_date(item)]
     if not candidates:
         return {"precision": "unknown"}
 
@@ -477,12 +501,40 @@ def _task_subject(text: str) -> str:
     return value[:80]
 
 
+def _non_actionable_personal_message(text: str, action: str = "create") -> bool:
+    # Keep instructions even when an announcement quotes a question or past work.
+    directive = re.search(
+        r"(?:请(?!允许|问|老师|您|你(?!们)|帮)|务必|必须|记得|要求|需要)[^。！？!?；;\n]{0,24}"
+        r"(?:提交|上交|补交|上传|完成|报名|参加|参与|填写|交齐)"
+        r"|(?:^|[，,。；;：:\n])\s*(?:大家|同学们|全体|所有人|各位|你们)"
+        r"[^。！？!?；;\n]{0,24}(?:提交|上交|补交|上传|完成|报名|参加|参与|填写|交齐)", text)
+    if directive:
+        return False
+    completed = re.search(
+        r"(?:我|本人)[^。！？!?；;\n]{0,12}(?:已经|已|早就|刚刚)"
+        r"[^。！？!?；;\n]{0,8}(?:完成|提交|交了|交过|做完|写完)", text)
+    request = re.search(
+        r"(?:能不能|能否|可不可以|可否)[^。！？!?；;\n]{0,12}"
+        r"(?:晚|迟|补|延期|延迟)[^。！？!?；;\n]{0,12}(?:交|提交|作业|报告)"
+        r"|"
+        r"(?:能不能|能否|能|可不可以|可以|可否)[^。！？!?；;\n]{0,12}"
+        r"(?:晚|迟|补|延期|延迟)[^。！？!?；;\n]{0,12}"
+        r"(?:交|提交|作业|报告)[^。！？!?；;\n]{0,8}(?:吗|么|嘛|[?？])", text)
+    question = re.search(
+        r"(?:作业|报告|考试|报名)[^。！？!?；;\n]{0,16}(?:怎么|如何|何时|什么时候|哪里|在哪)"
+        r"|(?:怎么|如何|何时|什么时候|哪里|在哪)[^。！？!?；;\n]{0,16}(?:提交|交作业|考试|报名)", text)
+    explanation = re.search(r"见附件|见群公告|见通知|方法如下|流程如下|说明如下", text)
+    return bool((completed and action == "create") or request or (question and not explanation))
+
+
 def classify(text: str, sent_ts: int, rules: dict | None = None) -> dict | None:
     # Deterministic local rules only; all new text is read before this filter.
     if not isinstance(text, str) or not text.strip() or IGNORE_TASK_WORDS.search(text):
         return None
     rules = rules if isinstance(rules, dict) else {}
     action = _event_action(text)
+    if _non_actionable_personal_message(text, action):
+        return None
     folded = text.casefold()
     ignore_phrases = rules.get("ignorePhrases", [])
     if action == "create" and any(
@@ -918,7 +970,7 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                 raise BridgeError("所选群不存在、名称不唯一或没有可读历史；请在电脑上核对群名称")
             total = 0
             for table in _iter_table_contexts(ctx):
-                with sqlite3.connect(table["db_path"]) as con:
+                with closing(sqlite3.connect(table["db_path"])) as con:
                     id_to_username = _load_name2id_maps(con)
                     offset = 0
                     while True:
@@ -1182,6 +1234,7 @@ def read_state() -> dict:
 
 
 if __name__ == "__main__":
+    sys.modules.setdefault("collector", sys.modules[__name__])
     try:
         raise SystemExit(main())
     except BridgeError as exc:

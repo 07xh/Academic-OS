@@ -1,7 +1,9 @@
 from contextlib import nullcontext
 from datetime import datetime, timezone
+import ssl
+import urllib.error
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import managed_sync as managed
 
@@ -30,6 +32,67 @@ class ManagedSyncTests(unittest.TestCase):
         self.assertEqual(managed.schedule_slot(self.policy, when), ("2026-11-30", 0, True))
         self.assertFalse(managed.schedule_slot(self.policy, when.replace(minute=15))[2])
         self.assertIsNone(managed.schedule_slot(self.policy, when.replace(day=28)))
+
+    def test_policy_poll_retries_tls_disconnect(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.headers = {"Content-Type": "application/json"}
+        response.read.return_value = b'{"revision": 3}'
+        with patch.object(managed.urllib.request, "build_opener") as build, patch("time.sleep"):
+            attempt = build.return_value.open
+            attempt.side_effect = [urllib.error.URLError(ssl.SSLEOFError("disconnected")), response]
+            self.assertEqual(managed.request(self.config, "test", {"op": "poll"}), {"revision": 3})
+            self.assertEqual(attempt.call_count, 2)
+
+    def test_auth_failure_and_report_disconnect_are_not_retried(self):
+        for op, error in (
+            ("poll", urllib.error.HTTPError(self.config["site"], 403, "", {}, None)),
+            ("report", urllib.error.URLError(ssl.SSLEOFError("disconnected"))),
+        ):
+            with self.subTest(op=op), patch.object(managed.urllib.request, "build_opener") as build:
+                attempt = build.return_value.open
+                attempt.side_effect = error
+                with self.assertRaises(managed.bridge.BridgeError):
+                    managed.request(self.config, "test", {"op": op})
+                self.assertEqual(attempt.call_count, 1)
+
+    def test_running_report_without_command_retries_but_claim_does_not(self):
+        for command, expected in ((0, 2), (7, 1)):
+            with self.subTest(command=command), patch.object(
+                managed.urllib.request, "build_opener"
+            ) as build, patch("time.sleep"):
+                attempt = build.return_value.open
+                response = MagicMock()
+                response.__enter__.return_value = response
+                response.status = 200
+                response.headers = {"Content-Type": "application/json"}
+                response.read.return_value = b'{"acknowledged":true}'
+                attempt.side_effect = [urllib.error.URLError(ConnectionResetError()), response]
+                payload = {"op": "report", "state": "running", "request": command}
+                if command:
+                    with self.assertRaises(managed.bridge.BridgeError):
+                        managed.request(self.config, "test", payload)
+                else:
+                    self.assertTrue(managed.request(self.config, "test", payload)["acknowledged"])
+                self.assertEqual(attempt.call_count, expected)
+
+    def test_completion_report_retries_only_failure_before_request(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.headers = {"Content-Type": "application/json"}
+        response.read.return_value = b'{"acknowledged":true}'
+        with patch.object(managed.urllib.request, "build_opener") as build, patch("time.sleep"):
+            attempt = build.return_value.open
+            attempt.side_effect = [
+                urllib.error.URLError(managed.ControlConnectError("TLS disconnected")),
+                response,
+            ]
+            self.assertTrue(managed.request(
+                self.config, "test", {"op": "report", "state": "complete", "request": 0}
+            )["acknowledged"])
+            self.assertEqual(attempt.call_count, 2)
 
     def test_group_pause_and_local_stop(self):
         self.policy["disabledGroups"] = [self.second]

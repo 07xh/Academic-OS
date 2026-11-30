@@ -15,6 +15,71 @@ spec.loader.exec_module(bridge)
 
 
 class CollectorTests(TestCase):
+    def test_personal_requests_and_completion_reports_are_not_new_tasks(self):
+        ts = 1793764800
+        for text in (
+            "老师电脑登不上学习通了能晚点交作业吗",
+            "老师，我昨天已经完成，但忘记交了，希望您能看一下我的作业",
+            "老师，我已经提交实验报告了",
+            "高数作业什么时候交？",
+            "老师，可以延期交作业吗？",
+            "老师能不能晚交作业，请允许我明天提交",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(bridge.classify(text, ts))
+
+    def test_announcements_are_kept_when_they_contain_questions_or_personal_context(self):
+        ts = 1793764800
+        for text in (
+            "我已经发布作业，请大家明天提交实验报告",
+            "作业怎么交？请同学们明天上传到学习通",
+            "请大家周五前提交高数作业，都知道了吗？",
+            "我已经通知老师，明天考试取消",
+            "作业如何提交见附件，周五前交齐",
+            "我已经完成批改，大家明天提交实验报告",
+            "作业怎么交？请你们周五前提交到学习通",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNotNone(bridge.classify(text, ts))
+
+    def test_opening_time_is_not_a_deadline(self):
+        ts = 1793764800
+        for text in (
+            "我们将于周一开启线上考试板块，现发布本课程后续任务及考试指南",
+            "考试开始时间为周一，请阅读指南",
+            "线上考试周一至周五开放",
+            "周一开始提交实验报告，具体截止时间另行通知",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(bridge.due_date(text, ts), {"precision": "unknown"})
+
+    def test_explicit_deadline_wins_over_a_later_opening_date(self):
+        ts = 1793764800
+        self.assertEqual(bridge.due_date("周五前提交实验报告，系统周一开启", ts),
+                         {"precision": "date", "date": "2026-11-06"})
+        self.assertEqual(bridge.due_date("考试周一开始，周五截止", ts),
+                         {"precision": "date", "date": "2026-11-06"})
+        self.assertEqual(bridge.due_date("开始时间周一，截止时间周五", ts),
+                         {"precision": "date", "date": "2026-11-06"})
+        self.assertEqual(bridge.due_date("在周五开始考试之前提交实验报告", ts),
+                         {"precision": "date", "date": "2026-11-06"})
+
+    def test_full_extraction_filters_chatter_and_keeps_opening_notice_without_due(self):
+        ts = 1793764800
+        rows = [
+            ("synthetic-shard", 1, ts, "老师能晚点交作业吗"),
+            ("synthetic-shard", 2, ts + 400, "我已经完成实验报告了"),
+            ("synthetic-shard", 3, ts + 800, "周一开启线上考试板块，请阅读指南"),
+        ]
+        records, next_state, _ = bridge.extract_groups(
+            {"chats": ["合成课程群"]}, b"synthetic-key", {},
+            reader=lambda chat, cutoff: iter(rows), now_ts=ts + 900,
+        )
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["deadline"], {"precision": "unknown"})
+        self.assertIn("开启", records[0]["sourceMessage"])
+        self.assertEqual(next_state["合成课程群"], ts + 800)
+
     def test_classify_and_date(self):
         ts = int(datetime(2026, 11, 4, 4, tzinfo=timezone.utc).timestamp())
         task = bridge.classify("本周提交电工实验报告，11月6日截止", ts)

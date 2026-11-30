@@ -1,9 +1,12 @@
 """Opt-in control of the existing collector. The remote protocol cannot add groups or run commands."""
 from contextlib import contextmanager
 from datetime import datetime
+from http.client import HTTPSConnection
 import json
 import re
+import ssl
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -13,6 +16,23 @@ CONTROL = bridge.CONFIG.with_name("xiaoxu-management.json")
 LOCK = bridge.CONFIG.with_name("xiaoxu-management.lock")
 KEY = re.compile(r"^[A-Za-z0-9_-]{43}$")
 INTERVALS = {15, 30, 45, 60, 90, 120}
+
+
+class ControlConnectError(OSError):
+    """A transient error before any control request bytes could be sent."""
+
+
+class ControlConnection(HTTPSConnection):
+    def connect(self):
+        try:
+            super().connect()
+        except (TimeoutError, ConnectionError, ssl.SSLEOFError) as exc:
+            raise ControlConnectError(type(exc).__name__) from exc
+
+
+class ControlHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(ControlConnection, req, context=self._context)
 
 
 def local_settings():
@@ -60,13 +80,33 @@ def request(config, token, payload):
         url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"), method="POST",
         headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
                  "Accept": "application/json", "User-Agent": "Xiaoxu-Desktop-Connector/1.0"})
-    try:
-        with urllib.request.build_opener(bridge.NoRedirect()).open(req, timeout=12) as response:
-            if response.status != 200 or "application/json" not in response.headers.get("Content-Type", ""):
-                raise bridge.BridgeError("云端管理接口尚不可用；本轮未继续。")
-            value = json.loads(response.read(24000))
-    except (ValueError, OSError, urllib.error.URLError):
-        raise bridge.BridgeError("无法核验云端采集设置；本轮未继续。") from None
+    opener = urllib.request.build_opener(bridge.NoRedirect(), ControlHTTPSHandler())
+    # Running without a command refreshes status without claiming work or appending history.
+    repeatable = payload.get("op") == "poll" or (
+        payload.get("op") == "report" and payload.get("state") == "running" and payload.get("request") == 0
+    )
+    for attempt in range(3):
+        try:
+            with opener.open(req, timeout=12) as response:
+                if response.status != 200 or "application/json" not in response.headers.get("Content-Type", ""):
+                    raise bridge.BridgeError("云端管理接口尚不可用。")
+                value = json.loads(response.read(24000))
+            break
+        except urllib.error.HTTPError as exc:
+            code = exc.code
+            exc.close()
+            if not repeatable or code not in (502, 503, 504) or attempt == 2:
+                raise bridge.BridgeError(f"校序控制接口返回 HTTP {code}。") from None
+        except OSError as exc:
+            reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+            safe_retry = isinstance(reason, ControlConnectError) or (
+                repeatable and isinstance(reason, (TimeoutError, ConnectionError, ssl.SSLEOFError))
+            )
+            if not safe_retry or attempt == 2:
+                raise bridge.BridgeError(f"校序控制接口连接失败（{type(reason).__name__}）。") from None
+        except ValueError:
+            raise bridge.BridgeError("云端管理回执不是有效 JSON。") from None
+        time.sleep(attempt + 1)
     if not isinstance(value, dict):
         raise bridge.BridgeError("云端管理回执格式无效；本轮未继续。")
     return value
@@ -200,8 +240,6 @@ def run(config, secret, mode):
             print(f"本机预览：{len(records)} 条候选；未上传候选或推进游标。")
             return 0
         report("running", pending)
-        if slot_key:
-            bridge.save_json(CONTROL, {**local, "slot": slot_key})
         try:
             records, next_state, _ = bridge.extract_groups(scan_config, secret, bridge.read_state())
         except Exception:
@@ -215,5 +253,10 @@ def run(config, secret, mode):
         counts = dict.fromkeys(selected, 0)
         for item in records:
             counts[item["chatKey"]] += 1
-        report("complete", counts=counts)
+        if slot_key:
+            bridge.save_json(CONTROL, {**local, "slot": slot_key})
+        try:
+            report("complete", counts=counts)
+        except bridge.BridgeError as exc:
+            print(f"滴答同步和游标保存已成功，校序状态回执失败：{exc}", file=sys.stderr)
         return 0

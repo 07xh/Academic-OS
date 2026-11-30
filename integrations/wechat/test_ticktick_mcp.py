@@ -58,6 +58,21 @@ class FakeClient:
 
 
 class TickTickMcpTests(unittest.TestCase):
+    def test_task_detail_uses_advertised_task_id_argument(self):
+        class SchemaClient:
+            tools = {"get_task_by_id": {"inputSchema": {
+                "properties": {"task_id": {"type": "string"}},
+                "required": ["task_id"],
+            }}}
+
+            def call(inner, name, arguments):
+                self.assertEqual(name, "get_task_by_id")
+                self.assertEqual(arguments, {"task_id": "synthetic-task"})
+                return {"result": {"id": "synthetic-task", "content": "synthetic"}}
+
+        self.assertEqual(ticktick_mcp._task_detail(SchemaClient(), {"id": "synthetic-task"})["id"],
+                         "synthetic-task")
+
     def setUp(self):
         self.clients = []
 
