@@ -260,7 +260,7 @@ def due_date(text: str, sent_ts: int) -> dict:
 
     add(re.compile(r"下(?:周末|星期末|礼拜末)"),
         lambda match: week_start + timedelta(days=13))
-    add(re.compile(r"(?:本|这)(?:周末|星期末|礼拜末)|周末"),
+    add(re.compile(r"(?:本|这)(?:周末|星期末|礼拜末)|(?<!下)周末"),
         lambda match: week_start + timedelta(days=6))
     add(re.compile(r"下(?:周|星期|礼拜)([一二三四五六日天])"),
         lambda match: week_start + timedelta(days=7 + weekdays[match.group(1)]))
@@ -563,8 +563,18 @@ def _merge_duplicate_notices(records: list[dict]) -> list[dict]:
                 if identity not in seen:
                     existing.append(item)
                     seen.add(identity)
+        source_keys = target.setdefault("sourceMessageKeys", [])
+        for source_key in record.get("sourceMessageKeys", []):
+            if source_key not in source_keys:
+                source_keys.append(source_key)
+        target["sourceMessageKeys"] = source_keys[:20]
         if not target.get("senderName") and record.get("senderName"):
             target["senderName"] = record["senderName"]
+        target_action_ts = int(target.get("actionAtTs") or -1)
+        record_action_ts = int(record.get("actionAtTs") or -1)
+        if record_action_ts > target_action_ts:
+            target["action"] = record.get("action") or target.get("action", "create")
+            target["actionAtTs"] = record_action_ts
         if target.get("deadline", {}).get("precision") != "date" and record.get("deadline", {}).get("precision") == "date":
             target["deadline"] = record["deadline"]
         target["sourceMessages"] = target["sourceMessages"][:8]
@@ -707,6 +717,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
             "taskKey": task_key,
             "noticeKey": notice_key,
             "action": action,
+            "actionAtTs": action_ts if action_ts >= 0 else None,
             "candidateKey": fingerprint(secret, "candidate", primary_key, 0),
             "chatKey": group["chatKey"],
             "chatLabel": group["chatLabel"],
