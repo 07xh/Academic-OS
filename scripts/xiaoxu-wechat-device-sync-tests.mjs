@@ -199,6 +199,51 @@ assert.equal(sqlite.prepare(
 assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM academic_assignments').get().n,2,
  'only one explicit candidate is promoted into the existing task ledger');
 
+// The authenticated device ingest event triggers auto-accept + background
+// TickTick sync only after the owner has enabled it and selected a project.
+// A deliberately invalid encrypted token proves that the sync path fails
+// closed before any remote request while preserving the accepted local task.
+sqlite.prepare(
+ 'INSERT INTO academic_ticktick_connections '+
+ '(user_id,token_ciphertext,token_nonce,token_sha256,status,last_verified_at,created_at,updated_at,'+
+ 'target_project_id,auto_sync_enabled) VALUES (?,?,?,?,?,?,?,?,?,?)'
+).run(owner,'not-a-ciphertext','bad-nonce','0'.repeat(64),'connected',
+ '2026-11-04T15:00:00.000Z','2026-11-04T15:00:00.000Z',
+ '2026-11-04T15:00:00.000Z','school-project',1);
+const autoRouteBatch={...batch,batchId:str('v'),capturedAt:'2026-11-04T16:00:00+08:00',records:[
+ {
+  messageKey:str('p'),candidateKey:str('q'),chatKey:str('g'),
+  kind:'homework',title:'请在12月8日前提交电路实验报告',
+  sentAt:'2026-11-04T15:59:00+08:00',
+  deadline:{precision:'date',date:'2026-12-08'}
+ }
+]};
+const background=[];
+const autoHttp=await ingestRoute({
+ env:{ACADEMIC_DB:db,SCHOOL_SESSION_KEY:Buffer.alloc(32,7).toString('base64url')},
+ waitUntil:job=>background.push(job),
+ request:new Request('https://academic.example/api/v1/wechat/ingest',{
+  method:'POST',headers:{authorization:'Bearer '+paired.token,'content-type':'application/json'},
+  body:JSON.stringify(autoRouteBatch)
+ })
+});
+assert.equal(autoHttp.status,202);
+const autoHttpBody=await autoHttp.json();
+assert.equal(autoHttpBody.autoAccepted,1);
+assert.equal(autoHttpBody.autoSyncQueued,true);
+assert.equal(background.length,1,'the ingest route registers the automatic sync as background work');
+await Promise.all(background);
+const autoAudit=sqlite.prepare(
+ 'SELECT last_auto_sync_result,last_auto_sync_error FROM academic_ticktick_connections WHERE user_id=?'
+).get(owner);
+assert.equal(autoAudit.last_auto_sync_result,'failed');
+assert.equal(autoAudit.last_auto_sync_error,'vault_decryption_failed',
+ 'invalid credentials fail before any external TickTick write and are audited');
+const autoRouteCandidate=sqlite.prepare(
+ 'SELECT review_status,review_method FROM academic_wechat_candidates WHERE candidate_key=?'
+).get(str('q'));
+assert.deepEqual(autoRouteCandidate,{review_status:'accepted',review_method:'auto_rule'});
+
 await refused(revokeWechatDevice(db,'owner-b',device.id),'device_not_found');
 assert.equal((await revokeWechatDevice(db,owner,device.id)).revoked,true);
 await refused(authenticateWechatDevice(db,'Bearer '+paired.token),'device_unauthorized');
