@@ -3,7 +3,7 @@
  */
 (function(root){
  'use strict';
- let data=null,loading=false,error='',lastReadAt=0,view='open',generation=0;
+ let data=null,loading=false,error='',errorCode='',lastReadAt=0,view='open',generation=0;
  const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({
   '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
  }[c]));
@@ -33,7 +33,7 @@
  async function refresh(){
   if(loading)return false;
   if(!connected()){disconnect();return false;}
-  loading=true;error='';const turn=++generation;update();
+  loading=true;error='';errorCode='';const turn=++generation;update();
   try{
    const response=await fetch('/api/v1/ticktick/tasks',{
     method:'GET',credentials:'same-origin',cache:'no-store',redirect:'error',
@@ -49,7 +49,7 @@
     throw Error('ticktick_dashboard_unavailable');
    data=result;lastReadAt=Date.now();return true;
   }catch(e){
-   if(turn===generation)error=messageFor(String(e?.message||''));
+   if(turn===generation){errorCode=String(e?.message||'');error=messageFor(errorCode);}
    return false;
   }finally{
    if(turn===generation){loading=false;update();}
@@ -82,7 +82,9 @@
   if(!data){
    return '<section class="card xu-ticktick-board" aria-label="滴答清单只读看板">'+
     '<div class="card-header"><span class="card-title">滴答清单看板</span><span class="pill">只读</span></div>'+
-    (error?'<p class="small xu-private-error" role="alert">'+esc(error)+'</p>':
+    (error?'<p class="small xu-private-error" role="alert">'+esc(error)+'</p>'+
+      (['connection_not_found','ticktick_target_project_not_set','ticktick_project_not_found','ticktick_unauthorized'].includes(errorCode)?
+       '<a class="action-link" href="#settings">打开数据连接</a>':''):
      '<p class="small muted">读取本人已选定的滴答清单…</p>')+
     '<div class="button-row"><button type="button" class="secondary" data-xu-tick-board-refresh '+(loading?'disabled':'')+'>重新读取</button></div></section>';
   }
@@ -107,7 +109,7 @@
   if(host)host.innerHTML=panel();
  }
  function disconnect(){
-  generation++;data=null;loading=false;error='';lastReadAt=0;view='open';update();
+  generation++;data=null;loading=false;error='';errorCode='';lastReadAt=0;view='open';update();
  }
  document.addEventListener('click',event=>{
   const button=event.target.closest('[data-xu-tick-board-refresh],[data-xu-tick-view]');
