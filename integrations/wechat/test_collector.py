@@ -43,6 +43,10 @@ class CollectorTests(TestCase):
         self.assertEqual(bridge.due_date("下周", ts), {"precision": "ambiguous", "expression": "下周"})
         self.assertEqual(bridge.due_date("本月内提交", ts), {"precision": "ambiguous", "expression": "本月"})
         self.assertEqual(bridge.due_date("明天提交，改到下周一", ts), {"precision": "date", "date": "2026-11-09"})
+        self.assertEqual(bridge.due_date("原定11月6日，延期到下周一", ts), {"precision": "date", "date": "2026-11-09"})
+        self.assertEqual(bridge.due_date("改到下周一（原定11月6日）", ts), {"precision": "date", "date": "2026-11-09"})
+        self.assertEqual(bridge.due_date("更正为2026年12月7日（原截止日期2026年12月4日）", ts),
+                         {"precision": "date", "date": "2026-12-07"})
         self.assertEqual(bridge.due_date("2027年12月5日截止", ts), {"precision": "date", "date": "2027-12-05"})
         self.assertEqual(
             bridge._task_subject("周五前提交高数作业"),
