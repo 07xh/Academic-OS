@@ -82,9 +82,11 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             # Keep upstream resolve_chat_context, _find_msg_tables_for_user,
             # _iter_table_contexts and SQL query code live. Only replace the
             # OS-specific AppContext and synthetic contact lookup boundary.
-            with patch.object(context, "AppContext", return_value=app), \\
-                 patch.object(contacts, "get_contact_names", return_value=names), \\
-                 patch.object(contacts, "resolve_username", return_value=username):
+            with (
+                patch.object(context, "AppContext", return_value=app),
+                patch.object(contacts, "get_contact_names", return_value=names),
+                patch.object(contacts, "resolve_username", return_value=username),
+            ):
                 records, next_cursors, summary = bridge.extract_groups(
                     {"chats": [chat]}, b"synthetic-integration-key", {},
                     now_ts=sent + 3600,
