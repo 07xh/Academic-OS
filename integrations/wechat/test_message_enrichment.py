@@ -31,10 +31,10 @@ class MessageEnrichmentTests(unittest.TestCase):
 
     def test_parse_file_metadata_and_exact_local_path(self):
         with TemporaryDirectory() as temp:
-            db_path = Path(temp) / "db_storage" / "message_0.db"
-            db_path.parent.mkdir(parents=True)
+            db_storage_dir = Path(temp) / "db_storage"
+            db_storage_dir.mkdir(parents=True)
             month = datetime.fromtimestamp(self.ts).strftime("%Y-%m")
-            file_dir = db_path.parent / "msg" / "file" / month
+            file_dir = db_storage_dir.parent / "msg" / "file" / month
             file_dir.mkdir(parents=True)
             local_file = file_dir / "实验报告模板.docx"
             local_file.write_bytes(b"synthetic-docx")
@@ -43,7 +43,7 @@ class MessageEnrichmentTests(unittest.TestCase):
                 "<appattach><fileext>docx</fileext><totallen>14</totallen>"
                 "</appattach></appmsg></msg>"
             )
-            result = parse_app_message(xml, 49, self.ts, str(db_path), self.safe_links)
+            result = parse_app_message(xml, 49, self.ts, str(db_storage_dir), self.safe_links)
             self.assertEqual(result["name"], "实验报告模板.docx")
             self.assertEqual(result["extension"], "docx")
             self.assertEqual(result["sizeBytes"], 14)
@@ -53,8 +53,8 @@ class MessageEnrichmentTests(unittest.TestCase):
 
     def test_reject_file_path_traversal(self):
         with TemporaryDirectory() as temp:
-            db_path = Path(temp) / "db_storage" / "message_0.db"
-            db_path.parent.mkdir(parents=True)
+            db_storage_dir = Path(temp) / "db_storage"
+            db_storage_dir.mkdir(parents=True)
             xml = (
                 "<msg><appmsg><title>../private.pdf</title><type>6</type>"
                 "<appattach><fileext>pdf</fileext></appattach></appmsg></msg>"
