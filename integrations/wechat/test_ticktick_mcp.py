@@ -120,6 +120,19 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertIn("create_task", names)
         self.assertNotIn("search", names)
 
+    def test_cancel_notice_is_marked_for_review_and_never_gets_a_due_date(self):
+        record = {
+            **self.record,
+            "action": "cancel",
+            "title": "无需提交高数作业",
+        }
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=self.factory)
+        self.assertEqual(result["created"], 1)
+        task = self.clients[0].created[0]
+        self.assertTrue(task["title"].startswith("【取消通知待审核】"))
+        self.assertIn("通知性质：取消通知（待审核）", task["content"])
+        self.assertNotIn("dueDate", task)
+
     def test_creates_permanent_source_tag_when_missing(self):
         clients = []
 
