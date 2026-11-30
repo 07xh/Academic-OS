@@ -11,6 +11,8 @@ import {WECHAT_CANDIDATE_SCHEMA} from '../lib/academic-wechat-candidate-contract
 import {listAssignments} from '../lib/academic-assignments.mjs';
 import {patchPersonalTask,WorkspaceError} from '../lib/academic-workspace.mjs';
 import {onRequestPost as ingestRoute} from '../functions/api/v1/wechat/ingest.js';
+import {getTickTickAutomationConfig,setTickTickAutomationSettings}
+ from '../lib/academic-ticktick.mjs';
 
 import {listWechatControls,pollWechatControl,reportWechatControl,saveWechatControl}
  from '../lib/academic-wechat-control.mjs';
@@ -260,6 +262,13 @@ sqlite.prepare(
 ).run(owner,'not-a-ciphertext','bad-nonce','0'.repeat(64),'connected',
  '2026-11-04T15:00:00.000Z','2026-11-04T15:00:00.000Z',
  '2026-11-04T15:00:00.000Z','school-project',1);
+assert.equal((await getTickTickAutomationConfig(db,owner)).enabled,true);
+const pausedSettings=await setTickTickAutomationSettings(db,owner,{
+ targetProjectId:'school-project',autoSyncEnabled:false
+},{});
+assert.equal(pausedSettings.autoSyncEnabled,false,
+ 'pausing does not require a live remote project lookup');
+sqlite.prepare('UPDATE academic_ticktick_connections SET auto_sync_enabled=1 WHERE user_id=?').run(owner);
 const autoRouteBatch={...batch,batchId:str('v'),capturedAt:'2026-11-04T16:00:00+08:00',records:[
  {
   messageKey:str('p'),candidateKey:str('q'),chatKey:str('g'),
