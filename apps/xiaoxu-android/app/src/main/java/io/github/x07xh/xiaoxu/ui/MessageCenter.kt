@@ -93,14 +93,11 @@ import kotlinx.coroutines.launch
  * 校序消息中心（Issue #209 消息页 → Issue #275 海报级复刻）。
  *
  * 数据边界：
- * - 不发起新请求、不解析新接口、不写数据库。唯一数据源是 CloudClient.state 里已有的
- *   notices（华水官方教务公告，CloudClient 已做 https/host/路径白名单）与
- *   pendingWechatCount（微信待审核候选的真实计数）。
- * - 公告只有标题 / 分类 / 日期标签 / 原文链接，没有正文。因此"全文"sheet 不编造正文，
- *   只展示完整标题与来源信息，并提供跳转学校官网原文的入口。
- * - 微信候选经现有本人会话读取，App 原生审核只显示已接收的候选摘要，
- *   不伪造完整微信聊天记录；确认后由服务端创建普通云端任务。
- * - 使用统一原生蓝白视觉：紧凑标题、来源 Tab、搜索、四枚 pill、
+ * - 不发起新请求、不解析新接口、不写数据库。唯一数据源是 CloudClient.state 里的
+ *   notices（华水官方教务公告，CloudClient 已做 HTTPS/host/路径白名单）。
+ * - 公告只有标题 / 分类 / 日期标签 / 原文链接，没有正文，因此只展示来源信息并跳转官网原文。
+ * - 微信任务由 Windows 读取器直接写入滴答清单，不再经过 Android 候选审核队列。
+ * - 使用统一原生蓝白视觉：紧凑标题、搜索、三枚官方公告筛选 pill、
  *   图标 + 短句 + 右侧箭头；海报里的演示消息、角标与智能总结一律不落地。
  */
 
@@ -111,11 +108,10 @@ import kotlinx.coroutines.launch
 const val MSG_FILTER_ALL = "all"
 const val MSG_FILTER_NOTICE = "notice"
 const val MSG_FILTER_EXAM = "exam"
-const val MSG_FILTER_WECHAT = "wechat"
 
 data class MessageFilterOption(val key: String, val label: String)
 
-/** Official notice subfilters; WeChat is a separate source tab, not a notice category. */
+/** Official notice subfilters. */
 val MESSAGE_FILTERS = listOf(
     MessageFilterOption(MSG_FILTER_ALL, "全部公告"),
     MessageFilterOption(MSG_FILTER_NOTICE, "通知公告"),
@@ -126,7 +122,6 @@ val MESSAGE_FILTERS = listOf(
 private fun messageFilterIcon(key: String): ImageVector = when (key) {
     MSG_FILTER_NOTICE -> Icons.Outlined.MailOutline
     MSG_FILTER_EXAM -> Icons.Outlined.DateRange
-    MSG_FILTER_WECHAT -> Icons.Outlined.PersonOutline
     else -> Icons.Outlined.Inbox
 }
 
@@ -144,7 +139,6 @@ fun filterNotices(
     filterKey: String
 ): List<AcademicNotice> {
     val keyword = query.trim()
-    if (filterKey == MSG_FILTER_WECHAT) return emptyList()
     return notices.filter { notice ->
         val bySource = when (filterKey) {
             MSG_FILTER_NOTICE -> notice.category != "exam"
@@ -178,29 +172,6 @@ fun deriveMessagePhase(state: CloudUiState): MessagePhase {
     // was fetched. Only the notice endpoint's fetchedAt can establish a verified empty.
     if (state.noticeFetchedAt.isNullOrBlank()) return MessagePhase.NotConnected
     return MessagePhase.Empty
-}
-
-/**
- * 待审核数量的真实文案；null 表示本次读取失败，不能当成 0。
- * wechatError != null 说明本次微信候选读取失败，count 是上次保留的缓存值，
- * 必须标注"（快照）"，不能冒充本次成功读取的数量。
- */
-fun pendingWechatLabel(count: Int?, authenticated: Boolean, wechatError: String? = null): String = when {
-    !authenticated -> "未连接校序云端，无法读取待审核数量"
-    count == null -> "本次未成功读取待审核数量"
-    wechatError != null -> "待审核候选 $count 条（快照，本次读取失败）"
-    count >= 30 -> "至少 30 条待审核候选（接口单次只返回前 30 条）"
-    else -> "待审核候选 $count 条"
-}
-
-/** 分区徽标用的短文案；完整口径仍由 pendingWechatLabel 表达，这里只是入口提示。 */
-fun pendingWechatShortLabel(count: Int?, authenticated: Boolean, wechatError: String? = null): String = when {
-    !authenticated -> "未连接云端"
-    count == null -> "数量未读取"
-    wechatError != null -> "$count（快照）"
-    count == 0 -> "无待审核"
-    count >= 30 -> "≥30 条待审核"
-    else -> "$count 条待审核"
 }
 
 // ---------------------------------------------------------------------------
@@ -560,53 +531,8 @@ private fun MessageHeader(onRefresh: () -> Unit, onBack: (() -> Unit)?) {
         )
         XiaoxuToolbarAction(
             icon = Icons.Outlined.Refresh,
-            label = "刷新官方公告与待审核数量",
+            label = "刷新官方公告",
             onClick = onRefresh
-        )
-    }
-}
-
-/**
- * 来源分区标题：把"哪一份数据"写在列表前面，避免混合页面被当成同一个来源。
- */
-@Composable
-private fun SourceSectionHeader(
-    icon: ImageVector,
-    title: String,
-    badge: String,
-    detail: String
-) {
-    // 只用一行呈现来源、数量和身份：不在分段控件下重复堆标题+徽标两层。
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 44.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f).semantics { heading() },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        SourceBadge(
-            text = badge,
-            tone = if (title == "微信候选") XiaoxuTone.Warning else XiaoxuTone.Brand
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = detail,
-            style = MaterialTheme.typography.labelSmall,
-            color = XiaoxuPalette.Ink3,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -694,7 +620,6 @@ private fun FilterRow(selected: String, onSelect: (String) -> Unit) {
                 isSelected = selected == option.key,
                 a11yLabel = when (option.key) {
                     MSG_FILTER_ALL -> "全部官方公告筛选"
-                    MSG_FILTER_WECHAT -> "微信候选筛选"
                     else -> option.label + "筛选"
                 },
                 onClick = { onSelect(option.key) }
@@ -763,8 +688,6 @@ private fun MessageCountLine(
 ) {
     val filterLabel = MESSAGE_FILTERS.firstOrNull { it.key == filterKey }?.label ?: "全部"
     val text = when {
-        filterKey == MSG_FILTER_WECHAT ->
-            "本人云端候选 · 逐条审核"
         query.isNotBlank() ->
             "命中 $matched 条"
         total == 0 ->
