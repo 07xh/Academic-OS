@@ -14,7 +14,9 @@ import {
   normalizeTickTickProjects,
   findTickTickDuplicate,
   formatWechatTask,
-  unwrapTickTickToolResult
+  unwrapTickTickToolResult,
+  rowsFromTool,
+  normalizeTickTickBatchItem
 } from '../lib/academic-ticktick.mjs';
 import {classifyTickTickSchema} from './ensure-ticktick-schema.mjs';
 
@@ -475,4 +477,47 @@ test('actual TickTick MCP $ref/$defs and anyOf schemas build valid query and wri
     dueDate: '2026-12-03'
   }]), {tasks: [expectedTask], client_timezone: 'Asia/Shanghai'});
   assert.deepEqual(planTickTickCreateBatches(2), [{kind: 'batch', count: 2}]);
+});
+
+
+test('actual TickTick read responses unwrap the result array envelope', () => {
+  const rows = [
+    {id: 'task-1', projectId: 'project-1', title: 'Existing task', status: 0},
+    {id: 'task-2', projectId: 'project-1', title: 'Another task', status: 0}
+  ];
+  assert.deepEqual(rowsFromTool({structuredContent: {result: rows}}), rows);
+});
+
+test('actual batch_add_tasks SyncTaskResultDto maps by index and taskId', () => {
+  const response = {
+    structuredContent: {
+      status: 'partial',
+      items: [
+        {operation: 'add', index: 0, taskId: 'created-1', etag: 'etag-1'},
+        {operation: 'update', index: 1, taskId: 'linked-2', etag: 'etag-2'},
+        {operation: 'add', index: 2, errorCode: 'invalid_due_date'}
+      ]
+    }
+  };
+  const task = {title: 'Test task', dueDate: '2026-12-03'};
+  assert.deepEqual(normalizeTickTickBatchItem(response, 0, task),
+    {kind: 'created', taskId: 'created-1'});
+  assert.deepEqual(normalizeTickTickBatchItem(response, 1, task),
+    {kind: 'linked', taskId: 'linked-2'});
+  assert.deepEqual(normalizeTickTickBatchItem(response, 2, task),
+    {kind: 'failed', errorCode: 'invalid_due_date'});
+  assert.deepEqual(normalizeTickTickBatchItem({
+    structuredContent: {status: 'complete', items: [{operation: 'add', taskId: 'created-positional'}]}
+  }, 0, task), {kind: 'created', taskId: 'created-positional'});
+});
+
+test('batch_add_tasks legacy task-object response remains supported', () => {
+  const task = {title: 'Test task', dueDate: '2026-12-03'};
+  assert.deepEqual(normalizeTickTickBatchItem({
+    structuredContent: {items: [{
+      id: 'legacy-created',
+      title: 'Test task',
+      dueDate: '2026-12-03'
+    }]}
+  }, 0, task), {kind: 'created', taskId: 'legacy-created'});
 });
