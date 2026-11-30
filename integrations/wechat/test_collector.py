@@ -25,7 +25,7 @@ class CollectorTests(TestCase):
         self.assertEqual(bridge.classify("报名信息请查看群公告", ts)["kind"], "signup")
         self.assertEqual(bridge.classify("请预约实验室时段", ts)["kind"], "signup")
         self.assertEqual(bridge.classify("周三参加学院讲座并签到", ts)["kind"], "activity")
-        self.assertIsNone(bridge.classify("无需提交实验报告", ts))
+        self.assertEqual(bridge.classify("无需提交实验报告", ts)["action"], "cancel")
         self.assertEqual(bridge.due_date("月底前提交", ts), {"precision": "date", "date": "2026-11-30"})
         self.assertEqual(bridge.due_date("明天提交实验报告", ts), {"precision": "date", "date": "2026-11-05"})
         self.assertEqual(bridge.due_date("后天截止", ts), {"precision": "date", "date": "2026-11-06"})
