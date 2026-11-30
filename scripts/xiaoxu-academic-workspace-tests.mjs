@@ -105,15 +105,18 @@ await assert.rejects(()=>patchPersonalTask(db,'me','manual-1',{
  revision:2,deadline:{precision:'date',date:'2026-02-30'}
 },options),e=>e instanceof WorkspaceError);
 const rows=await listAssignments(db,'me');
-assert.equal(rows.length,3,'legacy WeChat history remains available to the default data reader');
+assert.equal(rows.length,2,'current task readers exclude historical WeChat copies by default');
+assert.equal(rows.some(x=>x.id==='wechat-legacy'),false);
 assert.equal(rows.find(x=>x.id==='manual-1').revision,2);
-const currentAndroidRows=await listAssignments(db,'me',{excludeLegacyWechat:true});
-assert.equal(currentAndroidRows.length,2,'Android can exclude legacy WeChat copies at the SQL source');
-assert.equal(currentAndroidRows.some(x=>x.id==='wechat-legacy'),false);
-assert.equal(Object.hasOwn(currentAndroidRows[0], 'links'), false,
+assert.equal(Object.hasOwn(rows[0], 'links'), false,
  'current task readers no longer hydrate obsolete D1 WeChat links');
-assert.equal(Object.hasOwn(currentAndroidRows[1], 'links'), false,
+assert.equal(Object.hasOwn(rows[1], 'links'), false,
  'current task readers do not expose historical WeChat link payloads');
+const historicalRows=await listAssignments(db,'me',{excludeLegacyWechat:false});
+assert.equal(historicalRows.length,3,'history remains available only by explicit opt-in');
+assert.equal(historicalRows.some(x=>x.id==='wechat-legacy'),true);
+const currentAndroidRows=await listAssignments(db,'me',{excludeLegacyWechat:true});
+assert.equal(currentAndroidRows.length,2,'Android can explicitly request the current-task projection');
 const websiteTaskClient=readFileSync(new URL('../public/xiaoxu-cloud-tasks.js',import.meta.url),'utf8');
 assert.match(websiteTaskClient, /excludeLegacyWechat=1/,
  'website cloud task reader must exclude retained WeChat history just like Android');
