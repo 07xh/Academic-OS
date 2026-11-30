@@ -10,6 +10,7 @@
  const safeId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{12,128}$/.test(v);
  let devices=[],candidates=[],loaded=false,busy=false,error='',note='',opened=false,devicesOpen=false,tickOpened=false;
  let tickTick=null,tickProjects=[],tickUnavailable=false,tickProjectError='';
+ let tickProjectsLoaded=false,tickProjectsVerifiedAt=null;
  let oneTimeToken=null,tokenDevice=null,epoch=0,lastReadAt=0;
  let monitorDevices=new Map(),monitorUnavailable=false;
  const AUTO_REFRESH_MS=2*60*1000;
@@ -67,6 +68,7 @@
   oneTimeToken=null;tokenDevice=null;opened=false;devicesOpen=false;tickOpened=false;lastReadAt=0;
   monitorDevices=new Map();monitorUnavailable=false;
   tickTick=null;tickProjects=[];tickUnavailable=false;tickProjectError='';
+  tickProjectsLoaded=false;tickProjectsVerifiedAt=null;
   update();
  }
  function when(t){
@@ -208,8 +210,13 @@
    candidates=c.items.filter(x=>safeId(x.id)&&typeof x.title==='string');
    tickUnavailable=!t||t.schema!=='xiaoxu/ticktick-connection-v1';
    tickTick=tickUnavailable?null:t;
-   tickProjects=[];tickProjectError='';
-   if(tickTick?.connected){
+   if(!tickTick?.connected){
+    tickProjects=[];tickProjectError='';
+    tickProjectsLoaded=false;tickProjectsVerifiedAt=null;
+   }else if(!tickProjectsLoaded||tickProjectsVerifiedAt!==(tickTick.lastVerifiedAt||'')){
+    tickProjects=[];tickProjectError='';
+    tickProjectsLoaded=true;
+    tickProjectsVerifiedAt=tickTick.lastVerifiedAt||'';
     try{
      const p=await tickRequest('projects');
      if(p.schema!=='xiaoxu/ticktick-projects-v1'||!Array.isArray(p.projects))
@@ -249,7 +256,9 @@
     if(turn!==epoch)return;
     if(p.schema!=='xiaoxu/ticktick-projects-v1'||!Array.isArray(p.projects))
      throw Error('滴答清单项目列表格式异常');
-    tickProjects=p.projects;tickProjectError='';note='滴答清单清单列表已刷新';
+    tickProjects=p.projects;tickProjectError='';
+    tickProjectsLoaded=true;tickProjectsVerifiedAt=tickTick?.lastVerifiedAt||'';
+    note='滴答清单项目列表已刷新';
    });return;
   }
   if(button.hasAttribute('data-xu-tick-save')||button.hasAttribute('data-xu-tick-toggle')){
