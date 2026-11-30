@@ -387,7 +387,7 @@ def _format_markdown_content(record, marker):
     if not isinstance(source_messages, list) or not source_messages:
         source_messages = [record.get("sourceMessage") or record.get("title") or ""]
     source_messages = [
-        _markdown_text(item, 1200) for item in source_messages if str(item or "").strip()
+        _markdown_text(item, 500) for item in source_messages[:4] if str(item or "").strip()
     ]
     lines = [f"来源：{chat} · {sender} · {sent_at}"]
     if source_messages:
@@ -403,32 +403,34 @@ def _format_markdown_content(record, marker):
     resources = _resource_lines(record)
     if resources:
         lines.extend(["", "资料：", *resources])
-    lines.extend(["", marker])
-    return "\n".join(lines)[:6000]
+    marker_block = "\n\n" + marker
+    body = "\n".join(lines)
+    body = body[:max(0, 6000 - len(marker_block))]
+    return body.rstrip() + marker_block
 
 
 def _find_existing_task(client, record, marker, open_tasks, completed_tasks):
     title = " ".join(str(record.get("title") or "").split()).casefold()
-    for row in [*open_tasks, *completed_tasks]:
-        if not isinstance(row, dict):
-            continue
-        content = str(row.get("content") or row.get("desc") or "")
-        if marker in content:
-            return row
-        row_title = " ".join(str(row.get("title") or "").split()).casefold()
-        if title and row_title == title:
-            detail = _task_detail(client, row)
-            detail_content = str((detail or {}).get("content") or (detail or {}).get("desc") or "")
-            if marker in detail_content:
-                return {**row, **detail}
+    for rows, completed in ((open_tasks, False), (completed_tasks, True)):
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            content = str(row.get("content") or row.get("desc") or "")
+            if marker in content:
+                return {**row, "_xiaoxuCompleted": completed}
+            row_title = " ".join(str(row.get("title") or "").split()).casefold()
+            if title and row_title == title:
+                detail = _task_detail(client, row)
+                detail_content = str((detail or {}).get("content") or (detail or {}).get("desc") or "")
+                if marker in detail_content:
+                    return {**row, **detail, "_xiaoxuCompleted": completed}
     return None
-
 
 def _append_missing_resources(client, existing, record, marker):
     task_id = existing.get("id") or existing.get("taskId")
     if not isinstance(task_id, str) or not task_id:
         return False
-    if existing.get("status") not in (None, 0):
+    if existing.get("_xiaoxuCompleted") is True or existing.get("status") not in (None, 0):
         return False
     detail = existing
     content = str(detail.get("content") or detail.get("desc") or "")
