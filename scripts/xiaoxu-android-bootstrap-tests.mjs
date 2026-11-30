@@ -932,7 +932,7 @@ assert.doesNotMatch(messageCenter, /state\.pendingWechatCount/);
 assert.match(messageCenter, /state\.publicError/);
 assert.match(messageCenter, /noticesPartial/);
 assert.match(messageCenter, /openArticle\(notice\.url\)/);
-assert.match(messageCenter, /未连接校序云端/);
+assert.match(messageCenter, /尚未成功读取官方公告/);
 assert.doesNotMatch(messageCenter, /HttpURLConnection|openConnection|WebView|addJavascriptInterface|CookieManager|document\.cookie/);
 assert.doesNotMatch(messageCenter, /AcademicNotice\(/, '不得在界面层手写公告对象冒充真实数据');
 
