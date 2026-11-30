@@ -23,7 +23,7 @@ const success=inspectAcademicPagesProject(config);
 assert.deepEqual(success,{
  d1Bound:true,authMode:'access',authSettingsReady:true,
  ownerSecretConfigured:false,schoolVaultConfigured:false,accessIssuerConfigured:true,accessAudienceConfigured:true,
- productionBranchMain:true,pagesFunctionsPresent:true
+ ticktickMcpSecretConfigured:true,productionBranchMain:true,pagesFunctionsPresent:true
 });
 assert.equal(JSON.stringify(success).includes('DO_NOT_LEAK'),false);
 assert.equal(success.ticktickMcpSecretConfigured,true,'only the secret name should be exposed by the audit');
@@ -38,7 +38,7 @@ const missing=inspectAcademicPagesProject({
 assert.deepEqual(missing,{
  d1Bound:false,authMode:'access',authSettingsReady:false,
  ownerSecretConfigured:false,schoolVaultConfigured:false,accessIssuerConfigured:true,accessAudienceConfigured:false,
- productionBranchMain:false,pagesFunctionsPresent:false
+ ticktickMcpSecretConfigured:false,productionBranchMain:false,pagesFunctionsPresent:false
 });
 
 const ownerMode=inspectAcademicPagesProject({...config,deployment_configs:{
