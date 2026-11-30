@@ -421,6 +421,7 @@ class TickTickMcpTests(unittest.TestCase):
             client.open_tasks = [{
                 "id": "existing-task", "projectId": "project-review", "status": 0,
                 "title": "提交高数作业", "dueDate": "2026-12-04T23:59:00+08:00",
+                "tags": [ticktick_mcp.SOURCE_TAG, ticktick_mcp.REVIEW_TAG],
                 "content": "来源：高数课程群\\n内容：周五前提交高数作业\\n"
                            + ticktick_mcp._marker("old-message") + "\\n" + task_marker + "\\n" + chat_marker,
             }]
