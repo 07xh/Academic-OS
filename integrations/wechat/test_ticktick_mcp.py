@@ -330,6 +330,125 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertIn(notice_marker, update_call["task"]["content"])
         self.assertNotIn("title", update_call["task"])
 
+    def test_reschedule_notice_updates_existing_task_and_keeps_history(self):
+        task_key = "t" * 43
+        chat_key = "c" * 43
+        old_notice = ticktick_mcp._notice_marker("o" * 43)
+        task_marker = ticktick_mcp._task_marker(task_key)
+        chat_marker = ticktick_mcp._chat_marker(chat_key)
+        old_message = ticktick_mcp._marker("old-message-key")
+        record = {
+            **self.record,
+            "messageKey": "new-message-key",
+            "sourceMessageKeys": ["new-message-key", "new-followup-key"],
+            "noticeKey": "n" * 43,
+            "taskKey": task_key,
+            "chatKey": chat_key,
+            "taskSubject": "高数作业",
+            "action": "reschedule",
+            "title": "延期到下周一提交高数作业",
+            "sourceMessage": "更正：高数作业截止日期改为2026年12月7日",
+            "sourceMessages": ["更正：高数作业截止日期改为2026年12月7日"],
+            "deadline": {"precision": "date", "date": "2026-12-07"},
+        }
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.open_tasks = [{
+                "id": "existing-task", "projectId": "project-review", "status": 0,
+                "title": "提交高数作业", "dueDate": "2026-12-04T23:59:00+08:00",
+                "content": "来源：高数课程群\\n内容：周五前提交高数作业\\n截止：2026-12-04\\n"
+                           + old_message + "\\n" + old_notice + "\\n" + task_marker + "\\n" + chat_marker,
+            }]
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(result, {"created": 0, "updated": 1, "duplicates": 1, "total": 1})
+        update = next(args["task"] for name, args in clients[0].calls if name == "update_task")
+        self.assertEqual(update["dueDate"], "2026-12-07T23:59:00+08:00")
+        self.assertIn("变更记录（延期/改期）", update["content"])
+        self.assertIn("截止日期调整：2026-12-04 → 2026-12-07", update["content"])
+        self.assertIn("更正：高数作业截止日期改为2026年12月7日", update["content"])
+        self.assertIn(ticktick_mcp._marker("new-message-key"), update["content"])
+        self.assertIn(ticktick_mcp._marker("new-followup-key"), update["content"])
+        self.assertIn(task_marker, update["content"])
+        self.assertIn(chat_marker, update["content"])
+        self.assertNotIn("title", update)
+        self.assertNotIn("status", update)
+
+    def test_cancel_notice_updates_existing_task_without_completing_or_deleting(self):
+        task_key = "t" * 43
+        chat_key = "c" * 43
+        task_marker = ticktick_mcp._task_marker(task_key)
+        chat_marker = ticktick_mcp._chat_marker(chat_key)
+        record = {
+            **self.record,
+            "messageKey": "cancel-message-key",
+            "noticeKey": "z" * 43,
+            "taskKey": task_key,
+            "chatKey": chat_key,
+            "taskSubject": "高数作业",
+            "action": "cancel",
+            "title": "高数作业取消",
+            "sourceMessage": "通知：高数作业取消",
+            "sourceMessages": ["通知：高数作业取消"],
+            "deadline": {"precision": "unknown"},
+        }
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.open_tasks = [{
+                "id": "existing-task", "projectId": "project-review", "status": 0,
+                "title": "提交高数作业", "dueDate": "2026-12-04T23:59:00+08:00",
+                "content": "来源：高数课程群\\n内容：周五前提交高数作业\\n"
+                           + ticktick_mcp._marker("old-message") + "\\n" + task_marker + "\\n" + chat_marker,
+            }]
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(result, {"created": 0, "updated": 1, "duplicates": 1, "total": 1})
+        update = next(args["task"] for name, args in clients[0].calls if name == "update_task")
+        self.assertIn("变更记录（取消）", update["content"])
+        self.assertIn("原任务未自动删除或标记完成", update["content"])
+        self.assertNotIn("dueDate", update)
+        self.assertNotIn("status", update)
+        self.assertFalse(any(name in ("delete_task", "complete_task") for name, _ in clients[0].calls))
+
+    def test_task_key_fallback_expands_same_subject_when_title_and_deadline_change(self):
+        task_key = "t" * 43
+        chat_key = "c" * 43
+        record = {
+            **self.record,
+            "messageKey": "new-message-key",
+            "noticeKey": "n" * 43,
+            "taskKey": task_key,
+            "chatKey": chat_key,
+            "taskSubject": "高数作业",
+            "title": "延期到下周一提交高数作业",
+        }
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.open_tasks = [{"id": "existing-task", "title": "周五前提交高数作业"}]
+            client.details["existing-task"] = {
+                "id": "existing-task", "projectId": "project-review",
+                "content": "来源：高数课程群\\n内容：周五前提交高数作业\\n"
+                           + ticktick_mcp._task_marker(task_key) + "\\n"
+                           + ticktick_mcp._chat_marker(chat_key),
+            }
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertIn(("get_task_by_id", {"id": "existing-task"}), clients[0].calls)
+
     def test_missing_create_id_fails_closed(self):
         class BadClient(FakeClient):
             def call(self, name, args):
