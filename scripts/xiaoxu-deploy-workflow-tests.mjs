@@ -29,6 +29,10 @@ assert.match(yaml,/if \[ "\$GITHUB_EVENT_NAME" = "workflow_dispatch" \]; then\s*
  'manual dispatch still needs full E2E before deploying');
 assert.ok(yaml.indexOf('needs: verify')>yaml.indexOf('jobs:\n  verify:'));
 assert.ok(!/^on:\s*\n\s*push:/m.test(yaml),'must not run duplicate E2E suite directly on push');
+assert.match(yaml,/Verify and safely migrate WeChat device\/control metadata/);
+assert.match(yaml,/node scripts\/ensure-wechat-device-control-schema[.]mjs/);
+assert.doesNotMatch(yaml,/ensure-wechat-candidates-schema|academic_wechat_candidates/,
+ 'routine deployment must not provision the retired D1 task inbox');
 
 // GitHub Actions `GITHUB_TOKEN` pushes do NOT trigger another push workflow.
 // The notice collector therefore MUST explicitly workflow_dispatch the trusted

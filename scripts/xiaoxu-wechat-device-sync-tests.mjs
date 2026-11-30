@@ -20,8 +20,8 @@ sqlite.exec('PRAGMA foreign_keys=ON');
 for(const name of [
  '0001_academic_core.sql','0002_academic_legacy_links.sql',
  '0003_academic_verified_snapshots.sql','0004_academic_source_course.sql',
- '0005_academic_workspace.sql','0017_academic_wechat_candidates.sql',
- '0018_academic_wechat_candidate_links.sql','0020_academic_wechat_control.sql'
+ '0005_academic_workspace.sql','0021_academic_wechat_devices.sql',
+ '0020_academic_wechat_control.sql'
 ]) sqlite.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
 const db={
  prepare(sql){let params=[];return{
@@ -111,8 +111,12 @@ for (const method of ['GET','POST','PUT','PATCH','DELETE','OPTIONS']) {
  assert.equal((await response.json()).canonical,'ticktick',
   'D1 ingest '+method+' must direct callers to TickTick');
 }
-assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM academic_wechat_candidates').get().n,0,
- 'retired task endpoints must not create D1 candidate rows');
+const legacyTables=sqlite.prepare(
+ "SELECT name FROM sqlite_master WHERE type='table' AND name IN ("+
+ "'academic_wechat_batches','academic_wechat_candidates','academic_wechat_candidate_links') ORDER BY name"
+).all();
+assert.deepEqual(legacyTables,[],
+ 'fresh device/control setup must not provision retired D1 task tables');
 assert.equal(sqlite.prepare('PRAGMA quick_check').get().quick_check,'ok');
 sqlite.close();
 console.log('校序 WeChat: 设备授权/撤销、跨账户隔离、策略轮询、同步回执与隐私边界通过');

@@ -107,12 +107,12 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: node scripts/ensure-second-class-session-schema.mjs
-      - name: Verify and safely migrate WeChat collector candidate tables
+      - name: Verify and safely migrate WeChat device/control metadata
         if: steps.publish_guard.outputs.fresh == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: node scripts/ensure-wechat-candidates-schema.mjs
+        run: node scripts/ensure-wechat-device-control-schema.mjs
       - name: Publish verified static website
         if: steps.publish_guard.outputs.fresh == 'true'
         env:
