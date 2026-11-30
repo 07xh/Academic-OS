@@ -8,8 +8,15 @@ import managed_sync as managed
 
 class ManagedSyncTests(unittest.TestCase):
     def setUp(self):
-        self.policy = {"enabled": True, "start": 420, "end": 1380, "days": list(range(7)),
-                       "interval": 30, "disabledGroups": []}
+        self.policy = {
+            "enabled": True, "start": 420, "end": 1380, "days": list(range(7)),
+            "interval": 30, "disabledGroups": [], "senderRoles": [],
+            "rules": {
+                "extraHomework": [], "extraExam": [], "extraSignup": [],
+                "extraActivity": [], "ignorePhrases": [],
+                "associationSeconds": 180, "duplicateWindowDays": 7,
+            },
+        }
         self.config = {"site": "https://dorm-os-dk9.pages.dev", "chats": ["高数", "制图"], "tokenDpapi": "synthetic"}
         self.key = b"local-test"
         group_key = lambda label: managed.bridge.fingerprint(self.key, "chat", label)
