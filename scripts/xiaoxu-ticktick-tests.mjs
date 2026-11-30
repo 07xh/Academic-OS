@@ -10,6 +10,7 @@ import {
   buildTickTickBatchArgs,
   buildTickTickCreateArgs,
   buildTickTickQueryArgs,
+  planTickTickCreateBatches,
   normalizeTickTickProjects,
   findTickTickDuplicate,
   formatWechatTask,
@@ -163,6 +164,18 @@ test('official batch_add_tasks arguments include projectId in each task', () => 
       priority: 0
     }]
   });
+});
+
+test('batch planner respects remote minimum and maximum sizes', () => {
+  assert.deepEqual(planTickTickCreateBatches(50, 3, 20), [
+    {kind: 'batch', count: 20}, {kind: 'batch', count: 20}, {kind: 'batch', count: 10}
+  ]);
+  assert.deepEqual(planTickTickCreateBatches(4, 3, 3), [
+    {kind: 'batch', count: 3}, {kind: 'single', count: 1}
+  ]);
+  assert.deepEqual(planTickTickCreateBatches(2, 3, 20), [
+    {kind: 'single', count: 1}, {kind: 'single', count: 1}
+  ]);
 });
 
 test('official create_task schema supports one or two pending tasks', () => {
