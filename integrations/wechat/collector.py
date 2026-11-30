@@ -355,7 +355,9 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                 "messageKey": msg_key, "candidateKey": candidate_key,
                 "chatKey": group_key, "chatLabel": contract_text(chat, 80),
                 "kind": task["kind"], "title": task["title"],
-                "sentAt": datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
+                # Display time in China Standard Time; retain source Unix time for ordering.
+                "sentAt": datetime.fromtimestamp(ts, CHINA).strftime("%Y-%m-%d %H:%M:%S"),
+                "sentAtTs": int(ts),
                 "deadline": task["deadline"],
                 "links": task.get("links", []),
                 # Never copy raw phone/email/URL/token-like text into TickTick.
@@ -366,7 +368,7 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
         summary.append(f"已选群：扫描 {total} 条文本记录")
     # Dedup when the upstream reader references the same logical message twice.
     unique = {item["candidateKey"]: item for item in candidates}
-    return sorted(unique.values(), key=lambda v: (v["sentAt"], v["candidateKey"])), next_cursors, summary
+    return sorted(unique.values(), key=lambda v: (int(v["sentAtTs"]), v["candidateKey"])), next_cursors, summary
 
 
 def choose_chats() -> list[str]:
