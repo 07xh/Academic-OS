@@ -142,6 +142,8 @@ test('official batch_add_tasks arguments include projectId in each task', () => 
               projectId: {type: 'string'},
               content: {type: 'string'},
               dueDate: {type: 'string'},
+              isAllDay: {type: 'boolean'},
+              timeZone: {type: 'string'},
               priority: {type: 'integer'}
             },
             required: ['title', 'projectId']
@@ -190,7 +192,9 @@ test('official create_task schema supports one or two pending tasks', () => {
             title: {type: 'string'},
             projectId: {type: 'string'},
             content: {type: 'string'},
-            dueDate: {type: 'string'}
+            dueDate: {type: 'string'},
+            isAllDay: {type: 'boolean'},
+            timeZone: {type: 'string'}
           },
           required: ['title', 'projectId']
         }
@@ -252,11 +256,11 @@ test('official filter and completed query arguments use nested filter/search obj
     }
   };
   assert.deepEqual(buildTickTickQueryArgs(completedTool, {
-    projectId: 'inbox', startDate: '2026-11-01', endDate: '2026-11-30'
+    projectId: 'inbox', startDate: '2026-11-01T00:00:00+08:00', endDate: '2026-11-30T23:59:59+08:00'
   }), {
     search: {
-      startDate: '2026-11-01',
-      endDate: '2026-11-30',
+      startDate: '2026-11-01T00:00:00+08:00',
+      endDate: '2026-11-30T23:59:59+08:00',
       projectIds: ['inbox']
     }
   });
