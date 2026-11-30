@@ -181,7 +181,7 @@ class CollectorTests(TestCase):
         def reader(name, cutoff):
             # Deliberately return rows out of order; output must use the source
             # Unix timestamp rather than the formatted display string.
-            yield ("shard", 12, ts + 1, "11月6日提交电路实验报告")
+            yield ("shard", 12, ts + 1, "11月6日提交模拟电路实验报告")
             yield ("shard", 11, ts, "11月6日提交电路实验报告")
 
         records, _, _ = bridge.extract_groups(
@@ -195,6 +195,28 @@ class CollectorTests(TestCase):
         self.assertEqual([row["sentAtTs"] for row in records], [ts, ts + 1])
         self.assertEqual(len({row["messageKey"] for row in records}), 2)
 
+
+    def test_repeated_notices_merge_but_different_deadlines_stay_separate(self):
+        ts = int(datetime(2026, 11, 4, 4, 0, 0, tzinfo=timezone.utc).timestamp())
+        rows = [
+            ("shard", 21, ts, "请于11月6日前提交电路实验报告"),
+            ("shard", 22, ts + 300, "提醒：11月6日前提交电路实验报告"),
+            ("shard", 23, ts + 600, "请于11月7日前提交电路实验报告"),
+        ]
+
+        def reader(name, cutoff):
+            yield from rows
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["课程群"]}, b"notice-dedup-test-key", {},
+            reader=reader, now_ts=ts + 900
+        )
+        self.assertEqual(len(records), 2)
+        merged = next(row for row in records if row["deadline"].get("date") == "2026-11-06")
+        distinct = next(row for row in records if row["deadline"].get("date") == "2026-11-07")
+        self.assertEqual(len(merged["sourceMessages"]), 2)
+        self.assertEqual(len(distinct["sourceMessages"]), 1)
+        self.assertNotEqual(merged["noticeKey"], distinct["noticeKey"])
 
     def test_sender_and_file_link_events_are_associated_with_candidate(self):
         ts = 1793764800
