@@ -21,7 +21,7 @@ function deviceCard(d){
  '<label>检查间隔<select name="interval">'+[15,30,45,60,90,120].map(v=>'<option value="'+v+'" '+(p.interval===v?'selected':'')+'>'+v+' 分钟</option>').join('')+'</select></label></div>'+
  '<fieldset><legend>运行日期（北京时间）</legend><div class="xu-wm-days">'+days.map((d,i)=>'<label><input type="checkbox" name="days" value="'+i+'" '+(p.days.includes(i)?'checked':'')+'> '+d+'</label>').join('')+'</div></fieldset>'+
  '<details><summary>群聊范围（'+c.groups.filter(g=>!p.disabledGroups.includes(g.key)).length+'/'+c.groups.length+' 启用）</summary><div class="xu-wm-groups">'+c.groups.map(g=>'<label><input type="checkbox" name="group" value="'+esc(g.key)+'" '+(p.disabledGroups.includes(g.key)?'':'checked')+'><span>'+esc(g.label)+'</span></label>').join('')+'</div></details>'+
- '<div class="button-row"><button class="primary" type="submit">保存运行策略</button><button class="secondary" type="button" data-wm-revoke="'+esc(d.id)+'">撤销电脑</button></div></form></section>';
+ '<div class="button-row"><button class="secondary" type="button" data-wm-run="'+esc(d.id)+'" '+(!p.enabled||c.waitingForRun||c.groups.every(g=>p.disabledGroups.includes(g.key))?'disabled':'')+'>'+(c.waitingForRun?'等待电脑执行':'请求立即同步')+'</button><button class="primary" type="submit">保存运行策略</button><button class="secondary" type="button" data-wm-revoke="'+esc(d.id)+'">撤销电脑</button></div></form></section>';
 }
 function panel(){
  return '<div class="xu-wechat-admin"><section class="card"><div class="card-header"><h2>微信自动化管理</h2><span class="pill">本机执行</span></div>'+
@@ -43,6 +43,16 @@ document.addEventListener('click',e=>{
  if(b.hasAttribute('data-wm-refresh')){void refresh();return;}
  if(b.hasAttribute('data-wm-hide')){token='';tokenDevice='';update();return;}
  if(b.hasAttribute('data-wm-copy')){if(token)void navigator.clipboard?.writeText(token).then(()=>{note='凭据已复制';update();}).catch(()=>{note='复制失败，请检查剪贴板权限';update();});return;}
+ const runId=b.dataset.wmRun;
+ if(runId){
+  const row=controls.find(x=>x.id===runId);if(!row)return;
+  void work(async()=>{
+   const r=await api('control','PATCH',{id:row.id,revision:row.revision,run:true});
+   controls=controls.map(x=>x.id===row.id?r.device:x);
+   note='已请求本机立即同步；电脑在线且运行器启动后会领取请求。';
+  });
+  return;
+ }
  if(b.hasAttribute('data-wm-pair')){const name=document.getElementById('xuWmName')?.value.trim();if(!name){note='请填写电脑名称';update();return;}void work(async()=>{const r=await api('devices','POST',{name});token=r.token;tokenDevice=r.device?.id||'';const [d,c]=await Promise.all([api('devices'),api('control')]);devices=d.devices||[];controls=c.devices||[];loaded=true;note='电脑已绑定，请完成 Windows 本机配置。';});return;}
  const id=b.dataset.wmRevoke;if(id&&confirm('确定撤销这台电脑？'))void work(async()=>{await api('devices/'+encodeURIComponent(id),'DELETE');const [d,c]=await Promise.all([api('devices'),api('control')]);devices=d.devices||[];controls=c.devices||[];note='设备已撤销。';});
 });
