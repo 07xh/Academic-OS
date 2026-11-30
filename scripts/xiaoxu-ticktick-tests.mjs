@@ -357,3 +357,122 @@ test('TickTick schema classifier rejects partial migrations', () => {
     academic_ticktick_task_links: ['user_id']
   }), 'partial');
 });
+
+
+test('actual TickTick MCP $ref/$defs and anyOf schemas build valid query and write arguments', () => {
+  const filterTool = {
+    name: 'filter_tasks',
+    inputSchema: {
+      $defs: {
+        TaskFilterOpenapi: {
+          type: 'object',
+          properties: {
+            projectIds: {anyOf: [{type: 'array', items: {type: 'string'}}, {type: 'null'}]},
+            status: {anyOf: [{type: 'array', items: {type: 'integer'}}, {type: 'null'}]}
+          }
+        }
+      },
+      properties: {
+        filter: {$ref: '#/$defs/TaskFilterOpenapi'},
+        client_timezone: {anyOf: [{type: 'string'}, {type: 'null'}]}
+      },
+      required: ['filter']
+    }
+  };
+  assert.deepEqual(buildTickTickQueryArgs(filterTool, {
+    projectId: 'project-1', undone: true
+  }), {
+    filter: {projectIds: ['project-1'], status: [0]},
+    client_timezone: 'Asia/Shanghai'
+  });
+
+  const completedTool = {
+    name: 'list_completed_tasks_by_date',
+    inputSchema: {
+      $defs: {
+        CompletedTaskSearchOpenapi: {
+          type: 'object',
+          properties: {
+            projectIds: {anyOf: [{type: 'array', items: {type: 'string'}}, {type: 'null'}]},
+            startDate: {anyOf: [{type: 'string'}, {type: 'null'}]},
+            endDate: {anyOf: [{type: 'string'}, {type: 'null'}]}
+          }
+        }
+      },
+      properties: {
+        search: {$ref: '#/$defs/CompletedTaskSearchOpenapi'},
+        client_timezone: {type: 'string'}
+      },
+      required: ['search']
+    }
+  };
+  assert.deepEqual(buildTickTickQueryArgs(completedTool, {
+    projectId: 'project-1',
+    startDate: '2026-11-01T00:00:00+08:00',
+    endDate: '2026-11-30T23:59:59+08:00'
+  }), {
+    search: {
+      startDate: '2026-11-01T00:00:00+08:00',
+      endDate: '2026-11-30T23:59:59+08:00',
+      projectIds: ['project-1']
+    },
+    client_timezone: 'Asia/Shanghai'
+  });
+
+  const taskDefinition = {
+    type: 'object',
+    properties: {
+      title: {type: 'string'},
+      projectId: {type: 'string'},
+      content: {type: 'string'},
+      dueDate: {type: 'string'},
+      isAllDay: {type: 'boolean'},
+      timeZone: {type: 'string'},
+      priority: {type: 'integer'}
+    },
+    required: ['title', 'projectId']
+  };
+  const createTool = {
+    name: 'create_task',
+    inputSchema: {
+      $defs: {TaskInput: taskDefinition},
+      properties: {
+        task: {$ref: '#/$defs/TaskInput'},
+        client_timezone: {type: 'string'}
+      },
+      required: ['task']
+    }
+  };
+  const expectedTask = {
+    title: '提交高数作业',
+    projectId: 'project-1',
+    content: '来源：校序微信任务',
+    dueDate: '2026-12-03T00:00:00+08:00',
+    isAllDay: true,
+    timeZone: 'Asia/Shanghai',
+    priority: 0
+  };
+  assert.deepEqual(buildTickTickCreateArgs(createTool, 'project-1', {
+    title: '提交高数作业',
+    content: '来源：校序微信任务',
+    dueDate: '2026-12-03'
+  }), {task: expectedTask, client_timezone: 'Asia/Shanghai'});
+
+  const batchTool = {
+    name: 'batch_add_tasks',
+    inputSchema: {
+      $defs: {TaskInput: taskDefinition},
+      properties: {
+        tasks: {type: 'array', items: {$ref: '#/$defs/TaskInput'}},
+        client_timezone: {type: 'string'}
+      },
+      required: ['tasks']
+    }
+  };
+  assert.deepEqual(buildTickTickBatchArgs(batchTool, 'project-1', [{
+    title: '提交高数作业',
+    content: '来源：校序微信任务',
+    dueDate: '2026-12-03'
+  }]), {tasks: [expectedTask], client_timezone: 'Asia/Shanghai'});
+  assert.deepEqual(planTickTickCreateBatches(2), [{kind: 'batch', count: 2}]);
+});
