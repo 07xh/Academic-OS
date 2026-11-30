@@ -352,6 +352,40 @@ class CollectorTests(TestCase):
         self.assertIn("https://school.example/submit", record["links"])
         self.assertNotIn("无关文件.pdf", str(record["attachments"]))
 
+    def test_custom_association_window_is_applied_to_files_and_link_cards(self):
+        ts = 1793764800
+        sender = "wxid_teacher_custom_window"
+        rows = [
+            {"shard": "db/Msg_custom", "localId": 1, "sentTs": ts, "kind": "text",
+             "text": "周五前提交电气实验报告", "senderName": "张老师",
+             "senderIdentity": sender},
+            {"shard": "db/Msg_custom", "localId": 2, "sentTs": ts + 240, "kind": "file",
+             "senderName": "张老师", "senderIdentity": sender,
+             "attachment": {"kind": "file", "name": "延迟关联模板.docx",
+                            "extension": "docx", "sizeBytes": 2048,
+                            "localAvailable": True}},
+            {"shard": "db/Msg_custom", "localId": 3, "sentTs": ts + 270, "kind": "link",
+             "senderName": "张老师", "senderIdentity": sender,
+             "linkCard": {"kind": "link", "title": "延迟关联提交入口",
+                          "description": "在线提交",
+                          "url": "https://school.example/custom-window"}},
+        ]
+
+        def reader(name, cutoff):
+            yield from rows
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["电气专业学习群"], "rules": {"associationSeconds": 300}},
+            b"custom-association-window-test", {},
+            reader=reader, now_ts=ts + 300
+        )
+        self.assertEqual(len(records), 1)
+        self.assertEqual([item["name"] for item in records[0]["attachments"]],
+                         ["延迟关联模板.docx"])
+        self.assertEqual([item["title"] for item in records[0]["linkCards"]],
+                         ["延迟关联提交入口"])
+        self.assertIn("https://school.example/custom-window", records[0]["links"])
+
     def test_followup_text_is_merged_but_different_sender_is_not(self):
         ts = 1793764800
         rows = [
@@ -408,12 +442,34 @@ class CollectorTests(TestCase):
         self.assertEqual(states["选中群"], ts)
 
     def test_setup_validation(self):
+        self.assertEqual(bridge.DEFAULT_SITE, "https://dorm.0701000.xyz")
+        self.assertEqual(bridge.validate_site("https://dorm.0701000.xyz/"),
+                         "https://dorm.0701000.xyz")
+        self.assertEqual(bridge.validate_site("https://DORM.0701000.XYZ"),
+                         "https://dorm.0701000.xyz")
         self.assertEqual(bridge.validate_site("https://dorm-os-dk9.pages.dev/"),
                          "https://dorm-os-dk9.pages.dev")
-        for bad in ("http://not-secure", "https://example.com", "https://user:pw@example.com",
-                    "https://example.com/path", "https://example.com/?key=123"):
+        for bad in (
+            "http://not-secure", "https://example.com", "https://user:pw@example.com",
+            "https://example.com/path", "https://example.com/?key=123",
+            "https://dorm.0701000.xyz.evil.example", "https://www.dorm.0701000.xyz",
+            "https://dorm.0701000.xyz:444", "https://dorm.0701000.xyz/path",
+        ):
             with self.assertRaises(bridge.BridgeError):
                 bridge.validate_site(bad)
+
+    def test_empty_candidate_batch_advances_cursor_without_ticktick_connection(self):
+        with TemporaryDirectory() as temp:
+            state_path = Path(temp) / "empty-state.json"
+            next_state = {"课程群": 1793764800}
+            with patch.object(bridge, "STATE", state_path), \
+                 patch.object(bridge, "ticktick_token",
+                              side_effect=AssertionError("empty batch must not read a TickTick token")):
+                result = bridge.sync_to_ticktick({"chats": ["课程群"]}, [], next_state)
+            self.assertEqual(result, {
+                "created": 0, "updated": 0, "duplicates": 0, "total": 0
+            })
+            self.assertEqual(json.loads(state_path.read_text(encoding="utf-8")), next_state)
 
     def test_checkpoint_only_after_success(self):
         with TemporaryDirectory() as temp:
