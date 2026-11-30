@@ -274,7 +274,7 @@ def due_date(text: str, sent_ts: int) -> dict:
         return _month_end(year, month)
 
     add(re.compile(r"下(?:个月|月)(?:底|末)"), next_month_end)
-    add(re.compile(r"(?:本月|这月|(?<!下个)(?<!下)月底|本月末|这月末)"),
+    add(re.compile(r"(?:本月底|本月末|这月底|这月末|(?<!下个)(?<!下)月底)"),
         lambda match: _month_end(sent.year, sent.month))
 
     def add_calendar_days(match):
