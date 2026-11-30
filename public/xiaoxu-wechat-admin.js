@@ -25,13 +25,13 @@ function deviceCard(d){
 }
 function panel(){
  return '<div class="xu-wechat-admin"><section class="card"><div class="card-header"><h2>微信自动化管理</h2><span class="pill">本机执行</span></div>'+
- '<p class="small muted">本机上游 wechat-todo Skill 负责微信读取、AI 任务整理、去重和滴答同步。校序只管理电脑、群聊范围和运行时段；不接收消息正文、不保存任务副本。</p>'+
+ '<p class="small muted">Windows 使用校序原有微信读取器和规则筛选，直接通过本机滴答 MCP 创建任务；电脑不运行 GPT 或 AI Agent。校序网站只管理设备、群聊范围和运行时段，不接收消息正文、不保存任务副本。</p>'+
  '<div class="button-row"><button type="button" class="secondary" data-wm-refresh '+(busy?'disabled':'')+'>刷新设备</button></div>'+
  (note?'<p class="small" role="status">'+esc(note)+'</p>':'')+
  (token?'<div class="notice neutral"><strong>一次性设备凭据</strong><p class="small muted">在 Windows 执行 <code>run.ps1 setup</code>，输入以下设备 ID 和凭据。不要将凭据发送到聊天或提交 Git。</p><p>设备 ID：<code>'+esc(tokenDevice)+'</code></p><code>'+esc(token)+'</code><div class="button-row"><button type="button" data-wm-copy class="secondary">复制凭据</button><button type="button" data-wm-hide class="secondary">清除显示</button></div></div>':'')+
  '<div class="form-field"><label for="xuWmName">电脑名称</label><input id="xuWmName" maxlength="48" placeholder="REDMI Book 14"></div><div class="button-row"><button type="button" class="primary" data-wm-pair>绑定新电脑</button></div></section>'+
  (loaded?(devices.filter(d=>!d.revokedAt).map(deviceCard).join('')||'<section class="card">尚未绑定电脑。</section>'):'')+
- '<section class="card"><h3>边界说明</h3><ul><li>网站不能直接启动本机 AI Agent；本机计划任务/Agent 负责运行原版 Skill。</li><li>本页面的时间策略只作为本机运行器配置，不会扫描微信群。</li><li>撤销设备会使该电脑的校序管理凭据失效。</li></ul></section></div>';
+ '<section class="card"><h3>边界说明</h3><ul><li>电脑不需要接入 AI；本机计划任务负责运行校序读取器和规则同步程序。</li><li>本页面的时间策略由 Windows 运行器主动读取；网站本身不会扫描微信群或启动电脑。</li><li>撤销设备会使该电脑的校序管理凭据失效。</li></ul></section></div>';
 }
 function update(){const el=document.getElementById('xuWechatAdmin');if(el)el.innerHTML=panel();}
 async function work(fn){if(busy)return;busy=true;update();try{await fn();}catch(e){note=String(e.message||'操作失败');}finally{busy=false;update();}}
