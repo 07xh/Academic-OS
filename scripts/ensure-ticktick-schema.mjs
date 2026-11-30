@@ -75,7 +75,7 @@ export async function ensureTickTickSchema() {
   integrity(db);
   if (before.state === 'missing') {
     localWrangler(['d1','execute',db,'--remote','--yes','--json',
-      '--file=./migrations/0020_academic_ticktick.sql']);
+      '--file=./migrations/0021_academic_ticktick.sql']);
   }
   const after = audit(db);
   if (after.state !== 'ready') throw Error('ticktick_schema_not_ready');
