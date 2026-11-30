@@ -217,7 +217,3 @@
 .xu-wm-groups { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr)); gap:4px 12px; }
 .xu-wm-groups label { display:flex; align-items:start; gap:8px; padding:6px; overflow-wrap:anywhere; }
 .xu-wm-groups small { display:block; color:var(--xu-muted); }
-.xu-wm-table { overflow:auto; margin:14px 0; }
-.xu-wm-table table { width:100%; min-width:510px; border-collapse:collapse; }
-.xu-wm-table th,.xu-wm-table td { padding:10px; border-bottom:1px solid var(--xu-line); text-align:start; overflow-wrap:anywhere; }
-.xu-wm-table thead { background:var(--xu-soft); }
