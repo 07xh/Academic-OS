@@ -39,12 +39,18 @@ def _exact_local_file(db_storage_dir: str, sent_ts: int, filename: str) -> Path 
     if filename in (".", "..") or "/" in filename or "\\" in filename:
         return None
     try:
-        month = datetime.fromtimestamp(int(sent_ts)).strftime("%Y-%m")
-        base = (Path(db_storage_dir).parent / "msg" / "file" / month).resolve()
-        candidate = (base / filename).resolve(strict=True)
-        if candidate.parent != base or not candidate.is_file():
-            return None
-        return candidate
+        sent_date = datetime.fromtimestamp(int(sent_ts))
+        year, month = sent_date.year, sent_date.month
+        next_month = f"{year + 1:04d}-01" if month == 12 else f"{year:04d}-{month + 1:02d}"
+        for month_name in (sent_date.strftime("%Y-%m"), next_month):
+            base = (Path(db_storage_dir).parent / "msg" / "file" / month_name).resolve()
+            try:
+                candidate = (base / filename).resolve(strict=True)
+            except FileNotFoundError:
+                continue
+            if candidate.parent == base and candidate.is_file():
+                return candidate
+        return None
     except (OSError, ValueError, TypeError):
         return None
 
