@@ -36,7 +36,7 @@
    const next=[],ids=new Set();
    try{
     for(let page=0;page<50;page++){
-     const data=await api('/api/v1/assignments?limit=100&offset='+page*100);
+     const data=await api('/api/v1/assignments?limit=100&offset='+page*100+'&excludeLegacyWechat=1');
      if(!Array.isArray(data.items))throw Error('云端任务格式无效');
      for(const row of data.items){
       if(!row||typeof row.id!=='string'||typeof row.title!=='string'||
