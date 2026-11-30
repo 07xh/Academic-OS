@@ -403,11 +403,11 @@ private fun ProfileHeroCard(state: CloudUiState) {
         !state.connectionsFresh -> "待核验"
         else -> "$connectedPlatforms/3"
     }
-    val reviewCaption = when {
+    val tickTickCaption = when {
         !state.authenticated -> "—"
-        state.pendingWechatCount == null -> "未读取"
-        state.wechatError != null -> state.pendingWechatCount.toString() + "（快照）"
-        else -> state.pendingWechatCount.toString()
+        !state.tickTickFresh -> "待核验"
+        state.tickTick?.connected == true -> "已连接"
+        else -> "未连接"
     }
     val taskCaption = when {
         !state.authenticated -> "—"
@@ -450,7 +450,7 @@ private fun ProfileHeroCard(state: CloudUiState) {
         ) {
             ProfileMetric(label = "学校平台", value = platformCaption,
                 modifier = Modifier.weight(1f))
-            ProfileMetric(label = "微信待审核", value = reviewCaption,
+            ProfileMetric(label = "滴答清单", value = tickTickCaption,
                 modifier = Modifier.weight(1f))
             ProfileMetric(label = "云端任务", value = taskCaption,
                 modifier = Modifier.weight(1f))
