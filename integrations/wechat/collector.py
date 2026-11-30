@@ -38,8 +38,7 @@ CONFIG = Path.home() / ".wechat-cli" / "xiaoxu-bridge.json"
 STATE = Path.home() / ".wechat-cli" / "xiaoxu-sync-state.json"
 MAX_CHAT = 36
 MAX_ROWS_PER_CHAT = 1500
-AI_MAX_MESSAGES = 5000  # Local-only bounded agent handoff; fail closed if exceeded.
-PAGE = 250
+remove AI-only limitPAGE = 250
 OVERLAP_SECONDS = 24 * 3600
 BOOTSTRAP_SECONDS = 72 * 3600
 MAX_LINKS = 3
@@ -289,8 +288,7 @@ def classify(text: str, sent_ts: int) -> dict | None:
     return {"kind": kind, "title": contract_text(cleaned, 120), "deadline": due_date(text, sent_ts), "links": links}
 
 
-def extract_groups(config: dict, secret: bytes, cursors: dict, *,
-                   reader=None, now_ts=None, ai_messages=None) -> tuple[list[dict], dict, list[str]]:
+remove AI-only extraction argument
     now_ts = int(time.time()) if now_ts is None else int(now_ts)
     if reader is None:
         # Reuse wechat-cli-plus ONLY. It has already been installed and tested
@@ -343,17 +341,7 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
             max_ts = max(max_ts, ts)
             group_key = fingerprint(secret, "chat", chat)
             msg_key = fingerprint(secret, "msg", chat, table_name, local_id, ts)
-            if ai_messages is not None:
-                if len(ai_messages) >= AI_MAX_MESSAGES:
-                    raise BridgeError("本次 AI 候选消息超过本地安全上限；未上传或推进游标")
-                ai_messages.append({
-                    "messageKey": msg_key, "chatKey": group_key,
-                    "chatLabel": contract_text(chat, 80),
-                    "sentAt": datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-                    "text": redact_message(text),
-                    "links": extract_https_links(text),
-                })
-            task = classify(text, ts)
+remove AI snapshot extraction            task = classify(text, ts)
             if task is None:
                 continue
             candidate_key = fingerprint(secret, "candidate", msg_key, 0)
@@ -494,7 +482,7 @@ def setup() -> None:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="校序 · 微信消息候选同步（复用 Wechat-Todo，不上传原文）")
-    parser.add_argument("command", choices=("setup", "preview", "sync", "status", "verify", "ai-prepare", "ai-check", "ai-submit",
+    parser.add_argument("command", choices=("setup", "preview", "sync", "status", "verify",
                                             "manage-enable", "manage-disable", "manage-groups", "scheduled"))
     args = parser.parse_args(argv)
     if args.command == "setup":
@@ -532,24 +520,13 @@ def main(argv=None) -> int:
         managed_sync.configure(args.command == "manage-enable")
         return 0
     if managed_sync.local_settings() is not None:
-        if args.command.startswith("ai-"):
-            raise BridgeError("启用网页管理后，请使用受群聊范围和暂停设置约束的同步模式。")
         return managed_sync.run(config, secret, args.command)
     if args.command == "scheduled":
         now = datetime.now(CHINA)
         if not 420 <= now.hour * 60 + now.minute <= 1380:
             return 0
     cursors = read_state()
-    if args.command in ("ai-prepare", "ai-check", "ai-submit"):
-        from ai_handoff import prepare_ai, check_ai, submit_ai
-        if args.command == "ai-prepare":
-            prepare_ai(config, secret, cursors)
-        elif args.command == "ai-check":
-            check_ai(config, secret, cursors)
-        else:
-            submit_ai(config, secret, cursors)
-        return 0
-    records, next_state, notes = extract_groups(config, secret, cursors)
+remove local AI handoff dispatch    records, next_state, notes = extract_groups(config, secret, cursors)
     for note in notes:
         print(note)
     print(f"检测到 {len(records)} 条待审核候选。规则筛选可能有误，均需在校序人工确认。")
