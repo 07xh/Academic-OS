@@ -101,6 +101,8 @@ class TickTickMcpTests(unittest.TestCase):
         names = [name for name, _ in self.clients[0].calls]
         self.assertIn("list_projects", names)
         self.assertIn("filter_tasks", names)
+        filter_args = next(args for name, args in self.clients[0].calls if name == "filter_tasks")
+        self.assertEqual(filter_args["filter"]["status"], [0, -1])
         self.assertIn("list_completed_tasks_by_date", names)
         self.assertIn("create_task", names)
         self.assertNotIn("search", names)
@@ -119,15 +121,16 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(client_holder[0].created_projects, [ticktick_mcp.REVIEW_PROJECT])
         self.assertEqual(client_holder[0].created[0]["projectId"], "project-created")
 
-    def test_duplicate_in_active_or_completed_task_is_not_created(self):
+    def test_duplicate_in_active_completed_or_abandoned_task_is_not_created(self):
         marker = ticktick_mcp._marker(self.record["messageKey"])
-        for bucket in ("open_tasks", "completed_tasks"):
-            with self.subTest(bucket=bucket):
+        cases = (("open_tasks", 0), ("completed_tasks", 2), ("open_tasks", -1))
+        for bucket, status in cases:
+            with self.subTest(bucket=bucket, status=status):
                 client_holder = []
 
                 def factory(token):
                     client = FakeClient(token)
-                    setattr(client, bucket, [{"id": "existing", "content": "原消息 " + marker}])
+                    setattr(client, bucket, [{"id": "existing", "status": status, "content": "原消息 " + marker}])
                     client_holder.append(client)
                     return client
 
