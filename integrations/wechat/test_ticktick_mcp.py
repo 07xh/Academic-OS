@@ -233,6 +233,32 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertNotIn("title", update_call["task"])
         self.assertNotIn("dueDate", update_call["task"])
 
+
+    def test_completed_task_is_not_updated_when_late_resource_arrives(self):
+        record = {
+            **self.record,
+            "attachments": [{
+                "kind": "file", "name": "归档模板.docx", "extension": "docx",
+                "sizeBytes": 128, "localAvailable": True
+            }],
+        }
+        marker = ticktick_mcp._marker(record["messageKey"])
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            # Completed-task providers may omit status in individual rows.
+            client.completed_tasks = [{
+                "id": "completed-task", "title": record["title"], "content": marker
+            }]
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(result["updated"], 0)
+        self.assertFalse(any(name == "update_task" for name, _ in clients[0].calls))
+
     def test_missing_create_id_fails_closed(self):
         class BadClient(FakeClient):
             def call(self, name, args):
