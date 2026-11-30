@@ -36,7 +36,7 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
  await expect(page.getByRole('heading',{name:'REDMI Book'})).toBeVisible();
  await page.getByLabel('开始时间').fill('08:00');
  await page.getByLabel('检查间隔').selectOption('30');
- await page.getByText(/群聊范围/).click();
+ await page.locator('summary').filter({hasText:'群聊范围'}).click();
  await page.getByLabel('制图群').uncheck();
  await page.getByRole('button',{name:'保存运行策略'}).click();
  await expect(page.locator('#xuWechatAdmin')).toContainText('运行策略已保存，等待本机运行器读取。');
