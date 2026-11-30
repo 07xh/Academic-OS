@@ -8,13 +8,21 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
   waitingForRun:false};
  const privatePaths=[];
  const patchRevisions=[];
+ const pairedId='wxd_'+'d'.repeat(24),pairedToken='wxu_'+'e'.repeat(43);
+ let devices=[{id,name:'REDMI Book'}];
  await page.addInitScript(()=>localStorage.setItem('xiaoxu_owner_login_seen','1'));
  await page.route('**/api/v1/auth/me',route=>route.fulfill({json:{authenticated:true,expiresAt:'2099-11-30T04:00:00Z'}}));
  await page.route('**/api/v1/wechat/**',async route=>{
   const req=route.request(),url=new URL(req.url());
   privatePaths.push(url.pathname);
   const endpoint=url.pathname.split('/').at(-1);
-  if(endpoint==='devices')return route.fulfill({json:{devices:[{id,name:'REDMI Book'}]}});
+  if(endpoint==='devices'&&req.method()==='GET')return route.fulfill({json:{devices}});
+  if(endpoint==='devices'&&req.method()==='POST'){
+   const input=req.postDataJSON();
+   expect(input.name).toBe('备用电脑');
+   devices=[...devices,{id:pairedId,name:input.name}];
+   return route.fulfill({status:201,json:{device:{id:pairedId,name:input.name},token:pairedToken}});
+  }
   if(endpoint==='control'&&req.method()==='GET')return route.fulfill({json:{devices:[device]}});
   if(endpoint==='control'&&req.method()==='PATCH'){
    const input=req.postDataJSON();
@@ -36,6 +44,12 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
  await page.locator('.xu-audit-entry').getByRole('link',{name:'微信采集管理'}).click();
  await expect(page).toHaveURL(/#wechat-admin$/);
  await expect(page.getByRole('heading',{name:'REDMI Book'})).toBeVisible();
+ await page.getByLabel('电脑名称').fill('备用电脑');
+ await page.getByRole('button',{name:'绑定新电脑'}).click();
+ await expect(page.locator('#xuWechatAdmin')).toContainText(pairedToken);
+ await expect(page.locator('#xuWechatAdmin')).toContainText('备用电脑');
+ await page.evaluate(()=>window.XiaoxuWechatAdmin.clear());
+ await expect(page.locator('#xuWechatAdmin')).not.toContainText(pairedToken);
  await page.getByLabel('开始时间').fill('08:00');
  await page.getByLabel('检查间隔').selectOption('30');
  await page.locator('summary').filter({hasText:'群聊范围'}).click();
