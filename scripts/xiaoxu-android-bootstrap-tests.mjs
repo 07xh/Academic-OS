@@ -2096,8 +2096,8 @@ assert.match(workspace, /LocalTaskEditSheet\(task = editingLocal, dao = dao/);
 assert.match(db, /UPDATE local_tasks SET title = :title, source = :source, due = :due WHERE id = :id/);
 assert.match(messageCenter, /modifier = Modifier\.fillMaxWidth\(\)\.heightIn\(min = 56\.dp\)/,
   '消息页使用 56dp 紧凑标题，不再包一层大卡');
-assert.ok(messageCenter.includes('SourceBadge(\n            text = badge'),
-  '官方公告使用共享来源徽标');
+assert.match(messageCenter, /SourceBadge\(text = noticeCategoryLabel\(notice\.category\)/,
+  '官方公告分类使用共享来源徽标');
 assert.match(messageCenter, /NoticeDetailSheet\(/,
   '保留公告真实详情及官方链接');
 assert.ok(panels.includes('XiaoxuCard {'),
