@@ -65,7 +65,8 @@
    '<article class="task-item xu-ticktick-row">'+
     '<div class="task-main"><div class="entry-title">'+esc(row.title)+'</div>'+
     '<div class="entry-sub">'+esc(completed?
-     (row.completedAt?'完成于 '+when(row.completedAt):'已完成'):
+     (row.completedAt?'完成于 '+when(row.completedAt):
+      row.completedDate?'完成于 '+row.completedDate+'（时间未知）':'已完成'):
      dueLabel(row))+'</div></div>'+
     '<span class="pill">'+(completed?'已完成':'未完成')+'</span>'+
    '</article>'
