@@ -303,13 +303,15 @@ private fun TickTickPanel(client: CloudClient, state: CloudUiState) {
                     }
                 }
             }
-            state.tickTick?.lastSyncAt?.let { at ->
-                Text(
-                    "最近同步：" + at + " · 新建 " + state.tickTick.lastSyncCreated +
-                        " · 已关联 " + state.tickTick.lastSyncLinked +
-                        " · 跳过 " + state.tickTick.lastSyncSkipped,
-                    style = MaterialTheme.typography.labelSmall, color = XiaoxuPalette.Ink3
-                )
+            state.tickTick?.let { connection ->
+                connection.lastSyncAt?.let { at ->
+                    Text(
+                        "最近同步：" + at + " · 新建 " + connection.lastSyncCreated +
+                            " · 已关联 " + connection.lastSyncLinked +
+                            " · 跳过 " + connection.lastSyncSkipped,
+                        style = MaterialTheme.typography.labelSmall, color = XiaoxuPalette.Ink3
+                    )
+                }
             }
         }
         state.tickTickMessage?.let { message ->
