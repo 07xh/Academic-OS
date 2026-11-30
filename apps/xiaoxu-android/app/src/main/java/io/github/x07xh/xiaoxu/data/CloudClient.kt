@@ -786,6 +786,8 @@ class CloudClient(context: Context) {
     private fun clearAccountSnapshots(): CloudUiState = state.copy(
         ownerId = null,
         tasksFresh = false, connectionsFresh = false,
+        tickTick = null, tickTickFresh = false, tickTickProjects = emptyList(),
+        tickTickBusy = false, tickTickMessage = null,
         secondClassFresh = false, wechatCandidates = emptyList(), wechatError = null, wechatReviewingId = null,
         schoolSyncBusyProvider = null, schoolSyncResultProvider = null, schoolSyncMessage = null
     )
@@ -1035,6 +1037,7 @@ class CloudClient(context: Context) {
                 tickTickProjects = emptyList(),
                 tickTickMessage = "滴答清单连接已验证；正在读取清单"
             )
+            state = state.copy(tickTickBusy = false)
             loadTickTickProjects()
             true
         } catch (_: Exception) {
@@ -1122,6 +1125,7 @@ class CloudClient(context: Context) {
                 tickTickMessage = "同步完成：新建 " + created + "、已关联 " + linked +
                     "、已完成 " + completed + "、跳过 " + skipped + suffix
             )
+            state = state.copy(tickTickBusy = false)
             refreshTickTick()
             true
         } catch (_: Exception) {
