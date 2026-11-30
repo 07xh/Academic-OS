@@ -57,10 +57,10 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
                 )
                 rows = [
                     (1, 1, sent, 1, "wxid_teacher:\n请于11月6日前提交电气实验报告", 0),
-                    (2, 49, sent + 30, "wxid_teacher:\n<msg><appmsg><title>实验报告模板.docx</title>"
+                    (2, 49, sent + 30, 1, "wxid_teacher:\n<msg><appmsg><title>实验报告模板.docx</title>"
                      "<type>6</type><appattach><fileext>docx</fileext><totallen>0</totallen>"
                      "</appattach></appmsg></msg>", 0),
-                    (3, 49, sent + 40, "wxid_teacher:\n<msg><appmsg><title>实验报告提交入口</title>"
+                    (3, 49, sent + 40, 1, "wxid_teacher:\n<msg><appmsg><title>实验报告提交入口</title>"
                      "<des>在线提交实验报告</des><type>5</type>"
                      "<url>https://course.example/submit</url></appmsg></msg>", 0),
                 ]
