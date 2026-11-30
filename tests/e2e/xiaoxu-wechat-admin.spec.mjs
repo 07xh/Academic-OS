@@ -48,8 +48,6 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
  await page.getByRole('button',{name:'绑定新电脑'}).click();
  await expect(page.locator('#xuWechatAdmin')).toContainText(pairedToken);
  await expect(page.locator('#xuWechatAdmin')).toContainText('备用电脑');
- await page.evaluate(()=>window.dispatchEvent(new CustomEvent('xiaoxu-owner-auth-changed',{detail:{authenticated:false}})));
- await expect(page.locator('#xuWechatAdmin')).not.toContainText(pairedToken);
  await page.getByLabel('开始时间').fill('08:00');
  await page.getByLabel('检查间隔').selectOption('30');
  await page.locator('summary').filter({hasText:'群聊范围'}).click();
@@ -71,4 +69,7 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
  await expect(page.getByRole('heading',{name:'候选审核'})).toHaveCount(0);
  expect(privatePaths.length).toBeGreaterThan(0);
  expect(privatePaths.every(path=>/\/(devices|control)$/.test(path))).toBe(true);
+ // Owner logout must clear the one-time device token from the management page.
+ await page.evaluate(()=>window.dispatchEvent(new CustomEvent('xiaoxu-owner-auth-changed',{detail:{authenticated:false}})));
+ await expect(page.locator('#xuWechatAdmin')).not.toContainText(pairedToken);
 });
