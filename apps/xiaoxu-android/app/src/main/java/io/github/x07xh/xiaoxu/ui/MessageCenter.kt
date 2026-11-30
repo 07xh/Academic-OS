@@ -515,51 +515,6 @@ private fun MessageHeader(onRefresh: () -> Unit, onBack: (() -> Unit)?) {
     }
 }
 
-/**
- * 官方公告的来源分区标题。
- */
-@Composable
-private fun SourceSectionHeader(
-    icon: ImageVector,
-    title: String,
-    badge: String,
-    detail: String
-) {
-    // 只用一行呈现来源、数量和身份：不在分段控件下重复堆标题+徽标两层。
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 44.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f).semantics { heading() },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        SourceBadge(
-            text = badge,
-            tone = XiaoxuTone.Brand
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = detail,
-            style = MaterialTheme.typography.labelSmall,
-            color = XiaoxuPalette.Ink3,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
 // ---------------------------------------------------------------------------
 // 搜索 / 筛选
 // ---------------------------------------------------------------------------
