@@ -471,12 +471,20 @@ test('actual TickTick MCP $ref/$defs and anyOf schemas build valid query and wri
       required: ['tasks']
     }
   };
-  assert.deepEqual(buildTickTickBatchArgs(batchTool, 'project-1', [{
-    title: '提交高数作业',
-    content: '来源：校序微信任务',
-    dueDate: '2026-12-03'
-  }]), {tasks: [expectedTask], client_timezone: 'Asia/Shanghai'});
-  assert.deepEqual(planTickTickCreateBatches(2), [{kind: 'batch', count: 2}]);
+  const secondTask = {...expectedTask, title: '提交英语作业'};
+  const thirdTask = {...expectedTask, title: '提交电路作业'};
+  assert.deepEqual(buildTickTickBatchArgs(batchTool, 'project-1', [
+    {title: '提交高数作业', content: '来源：校序微信任务', dueDate: '2026-12-03'},
+    {title: '提交英语作业', content: '来源：校序微信任务', dueDate: '2026-12-03'},
+    {title: '提交电路作业', content: '来源：校序微信任务', dueDate: '2026-12-03'}
+  ]), {
+    tasks: [expectedTask, secondTask, thirdTask],
+    client_timezone: 'Asia/Shanghai'
+  });
+  assert.deepEqual(planTickTickCreateBatches(2), [
+    {kind: 'single', count: 1}, {kind: 'single', count: 1}
+  ]);
+  assert.deepEqual(planTickTickCreateBatches(3), [{kind: 'batch', count: 3}]);
 });
 
 
