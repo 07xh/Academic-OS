@@ -32,15 +32,15 @@ def _xml_root(content: str):
         return None
 
 
-def _exact_local_file(db_path: str, sent_ts: int, filename: str) -> Path | None:
+def _exact_local_file(db_storage_dir: str, sent_ts: int, filename: str) -> Path | None:
     """只按 YYYY-MM/精确文件名定位，不模糊匹配其他文件。"""
-    if not db_path or not filename or len(filename) > MAX_FILE_NAME_CHARS:
+    if not db_storage_dir or not filename or len(filename) > MAX_FILE_NAME_CHARS:
         return None
     if filename in (".", "..") or "/" in filename or "\\" in filename:
         return None
     try:
         month = datetime.fromtimestamp(int(sent_ts)).strftime("%Y-%m")
-        base = (Path(db_path).parent / "msg" / "file" / month).resolve()
+        base = (Path(db_storage_dir).parent / "msg" / "file" / month).resolve()
         candidate = (base / filename).resolve(strict=True)
         if candidate.parent != base or not candidate.is_file():
             return None
@@ -53,7 +53,7 @@ def parse_app_message(
     content: str,
     local_type: int,
     sent_ts: int,
-    db_path: str = "",
+    db_storage_dir: str = "",
     link_extractor=None,
 ) -> dict | None:
     """解析微信网页卡片(type 5)、文件(type 6)和小程序卡片(type 33/36/44)。"""
@@ -91,7 +91,7 @@ def parse_app_message(
     if app_type == 6:
         if not title:
             return None
-        local_file = _exact_local_file(db_path, sent_ts, title)
+        local_file = _exact_local_file(db_storage_dir, sent_ts, title)
         if not file_ext:
             file_ext = Path(title).suffix.lstrip(".").lower()
         if not re.fullmatch(r"[A-Za-z0-9]{1,12}", file_ext or ""):
