@@ -37,6 +37,24 @@ class CollectorTests(TestCase):
         self.assertEqual(bridge.due_date("明天提交，2026年11月8日截止", ts), {"precision": "date", "date": "2026-11-08"})
         self.assertEqual(bridge.due_date("2026-02-30 提交", ts), {"precision": "unknown"})
         self.assertEqual(bridge.due_date("2026年11月8日提交", ts)["date"], "2026-11-08")
+        self.assertEqual(bridge.due_date("大后天截止", ts), {"precision": "date", "date": "2026-11-07"})
+        self.assertEqual(bridge.due_date("下个月底提交", ts), {"precision": "date", "date": "2026-12-31"})
+        self.assertEqual(bridge.due_date("下月末提交", ts), {"precision": "date", "date": "2026-12-31"})
+        self.assertEqual(bridge.due_date("下周", ts), {"precision": "ambiguous", "expression": "下周"})
+        self.assertEqual(bridge.due_date("本月内提交", ts), {"precision": "ambiguous", "expression": "本月"})
+        self.assertEqual(bridge.due_date("明天提交，改到下周一", ts), {"precision": "date", "date": "2026-11-09"})
+        self.assertEqual(bridge.due_date("2027年12月5日截止", ts), {"precision": "date", "date": "2027-12-05"})
+        self.assertEqual(
+            bridge._task_subject("周五前提交高数作业"),
+            bridge._task_subject("明天提交高数作业"),
+        )
+        self.assertEqual(
+            bridge._task_subject("2026-11-06前提交电气实验报告"),
+            bridge._task_subject("2026-11-07前提交电气实验报告"),
+        )
+        self.assertEqual(bridge.classify("考试已取消", ts)["action"], "cancel")
+        self.assertEqual(bridge.classify("电工实验报告延期到下周一", ts)["action"], "reschedule")
+        self.assertEqual(bridge.classify("更正：电工实验报告截止日期改为下周二", ts)["action"], "correct")
 
     def test_privacy_redaction(self):
         ts = 1793764800
@@ -217,6 +235,8 @@ class CollectorTests(TestCase):
         self.assertEqual(len(merged["sourceMessages"]), 2)
         self.assertEqual(len(distinct["sourceMessages"]), 1)
         self.assertNotEqual(merged["noticeKey"], distinct["noticeKey"])
+        self.assertEqual(merged["taskKey"], distinct["taskKey"])
+        self.assertEqual(merged["taskSubject"], "电气实验报告")
 
     def test_sender_and_file_link_events_are_associated_with_candidate(self):
         ts = 1793764800
