@@ -132,7 +132,7 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             sent = int(datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc).timestamp())
 
             reference_xml = (
-                "wxid_teacher:\\n<msg><appmsg><title>延期到2026年12月4日</title>"
+                "wxid_teacher:\n<msg><appmsg><title>延期到2026年12月4日</title>"
                 "<type>57</type><refermsg><type>1</type><displayname>张老师</displayname>"
                 "<content>原定2026年12月7日前提交电气实验报告</content>"
                 "</refermsg></appmsg></msg>"
