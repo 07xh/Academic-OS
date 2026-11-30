@@ -802,12 +802,16 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
         action = _event_action(event["text"])
         quoted_text = str(event.get("quotedText") or "").strip()
         classification_text = event["text"]
-        if quoted_text and action != "create":
+        if quoted_text:
             classification_text = quoted_text + "\n" + event["text"]
         task = classify(classification_text, event["sentTs"], rules)
-        if task is not None and quoted_text and action != "create":
+        if task is not None and quoted_text:
             task["action"] = action
-            task["deadline"] = due_date(event["text"], event["sentTs"])
+            reply_deadline = due_date(event["text"], event["sentTs"])
+            task["deadline"] = (
+                reply_deadline if reply_deadline["precision"] in ("date", "ambiguous")
+                else due_date(quoted_text, event["sentTs"])
+            )
             task["title"] = contract_text(redact_message(classification_text), 120)
         if task is None:
             event["changeAction"] = action if action != "create" else ""
