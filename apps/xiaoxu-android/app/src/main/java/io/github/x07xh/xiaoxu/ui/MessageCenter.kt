@@ -257,14 +257,12 @@ fun MessageCenterPanel(
     }
 
     var query by rememberSaveable { mutableStateOf("") }
-    var sourceTab by rememberSaveable { mutableStateOf(MSG_FILTER_NOTICE) }
     var filterKey by rememberSaveable { mutableStateOf(MSG_FILTER_ALL) }
     var openedId by rememberSaveable { mutableStateOf<String?>(null) }
     var localSummaryExpanded by rememberSaveable { mutableStateOf(false) }
     // Each source retains its own scroll position; switching from a long official list
     // must never land mid-way through the much shorter WeChat review page.
     val officialListState = rememberLazyListState()
-    val wechatListState = rememberLazyListState()
 
     val refresh: () -> Unit = { scope.launch { client.refresh() } }
     val filtered = remember(state.notices, query, filterKey) {
@@ -286,7 +284,8 @@ fun MessageCenterPanel(
             candidate
         }
     }
-    val showWechat = sourceTab == MSG_FILTER_WECHAT
+    // WeChat task intake is handled by the Windows → TickTick pipeline.
+    val showWechat = false
     val opened = state.notices.firstOrNull { (it.id.ifBlank { it.url }) == openedId }
 
     // The two sources never masquerade as one another in the visible list.
@@ -309,7 +308,7 @@ fun MessageCenterPanel(
             contentAlignment = Alignment.TopCenter
         ) {
             LazyColumn(
-                state = if (showWechat) wechatListState else officialListState,
+                state = officialListState,
                 modifier = Modifier.fillMaxHeight().xiaoxuPageWidth(XiaoxuPageLayout.ContentMaxWidth),
                 contentPadding = PaddingValues(
                     start = sidePadding,
@@ -330,24 +329,6 @@ fun MessageCenterPanel(
                         onOpenTask = onOpenLocalTasks,
                         onOpenCourse = onOpenLocalSchedule,
                         onSettings = onOpenReminderSettings
-                    )
-                }
-                item {
-                    // One shared glass selector for real message sources, not a
-                    // Material TabRow with another visual system inside the page.
-                    val noticeTitle = "官方通知" +
-                        if (state.notices.isNotEmpty()) " (${state.notices.size})" else ""
-                    val wechatTitle = "微信审核" +
-                        if (state.authenticated && state.wechatError == null &&
-                            state.pendingWechatCount != null)
-                            " (${state.pendingWechatCount})" else ""
-                    XiaoxuSegmentedControl(
-                        options = listOf(
-                            XiaoxuSegmentOption(MSG_FILTER_NOTICE, noticeTitle),
-                            XiaoxuSegmentOption(MSG_FILTER_WECHAT, wechatTitle)
-                        ),
-                        selectedKey = sourceTab,
-                        onSelected = { sourceTab = it }
                     )
                 }
                 if (!showWechat) {
@@ -422,31 +403,11 @@ fun MessageCenterPanel(
                     }
                 }
 
-                if (showWechat) {
-                    item {
-                        SourceSectionHeader(
-                            icon = Icons.Outlined.PersonOutline,
-                            title = "微信候选",
-                            badge = "本人云端",
-                            detail = pendingWechatShortLabel(
-                                state.pendingWechatCount,
-                                state.authenticated,
-                                state.wechatError
-                            )
-                        )
-                    }
-                    item {
-                        WechatReviewPanel(
-                            client = client,
-                            pendingCount = state.pendingWechatCount,
-                            openWebsite = openWebsite
-                        )
-                    }
-                }
+
 
             }
         }
-        if (wide && !showWechat) {
+        if (wide) {
             Column(Modifier.weight(1f).fillMaxHeight()
                 .padding(top = 10.dp, end = 22.dp)) {
                 NoticeTabletDetailPane(
