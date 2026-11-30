@@ -291,7 +291,7 @@ class CollectorTests(TestCase):
             {"chats": ["电气专业学习群"]}, b"notice-merge-test", {},
             reader=reader, now_ts=ts + 90000
         )
-        self.assertEqual(len(records), 1)
+        self.assertEqual(len(records), 1, [(r["title"], r.get("taskKey"), r.get("noticeKey"), r["deadline"]) for r in records])
         self.assertEqual(len(records[0]["sourceMessages"]), 2)
         self.assertEqual(len(records[0]["sourceMessageKeys"]), 3)
         self.assertTrue(records[0]["noticeKey"])
