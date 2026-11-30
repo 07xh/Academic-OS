@@ -1040,12 +1040,7 @@ class CloudClient(context: Context) {
                 return false
             }
             state = state.copy(
-                tickTick = TickTickConnection(
-                    connected = true,
-                    status = "connected",
-                    lastVerifiedAt = r.json.optString("lastVerifiedAt")
-                        .takeIf { it.isNotBlank() && it != "null" }
-                ),
+                tickTick = parseTickTickConnection(r.json),
                 tickTickFresh = true,
                 tickTickProjects = emptyList(),
                 tickTickMessage = "滴答清单连接已验证；正在读取清单"
