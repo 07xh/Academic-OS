@@ -170,23 +170,24 @@ class CollectorTests(TestCase):
                    "ticktickTokenDpapi": "ignored"}
             row = {"candidateKey": "a"*43, "sentAt": "2026-11-04T04:00:00Z"}
             try:
-                common = (
-                    patch.object(bridge, "load_config", return_value=cfg),
-                    patch.object(bridge, "opened", return_value=b"private-hmac"),
-                    patch.object(bridge, "ticktick_token", return_value="x" * 32),
-                    patch.object(bridge, "extract_groups",
-                        return_value=([row], {"课程群": 1000}, ["synthetic"]))
-                )
-                with common[0], common[1], common[2], common[3], \
+                with patch.object(bridge, "load_config", return_value=cfg), \
+                     patch.object(bridge, "opened", return_value=b"private-hmac"), \
+                     patch.object(bridge, "ticktick_token", return_value="x" * 32), \
+                     patch.object(bridge, "extract_groups",
+                         return_value=([row], {"课程群": 1000}, ["synthetic"])), \
                      patch.object(ticktick_mcp, "sync_records",
-                                  side_effect=ticktick_mcp.TickTickError("offline")):
+                         side_effect=ticktick_mcp.TickTickError("offline")):
                     with self.assertRaises(bridge.BridgeError):
                         bridge.main(["sync"])
                 self.assertFalse(bridge.STATE.exists(),
                                  "network failure must not advance the local checkpoint")
-                with common[0], common[1], common[2], common[3], \
+                with patch.object(bridge, "load_config", return_value=cfg), \
+                     patch.object(bridge, "opened", return_value=b"private-hmac"), \
+                     patch.object(bridge, "ticktick_token", return_value="x" * 32), \
+                     patch.object(bridge, "extract_groups",
+                         return_value=([row], {"课程群": 1000}, ["synthetic"])), \
                      patch.object(ticktick_mcp, "sync_records",
-                                  return_value={"created": 1, "duplicates": 0, "total": 1}):
+                         return_value={"created": 1, "duplicates": 0, "total": 1}):
                     bridge.main(["sync"])
                 self.assertEqual(json.loads(bridge.STATE.read_text()), {"课程群": 1000})
             finally:
