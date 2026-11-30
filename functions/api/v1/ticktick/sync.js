@@ -6,7 +6,7 @@ export async function onRequestPost(context) {
   if (auth.response) return auth.response;
   const request = context.request;
   const origin = request.headers.get('origin');
-  if ((origin && origin !== new URL(request.url).origin) ||
+  if (origin !== new URL(request.url).origin ||
       request.headers.get('sec-fetch-site') === 'cross-site') {
     return json({error: 'forbidden_origin'}, 403);
   }
