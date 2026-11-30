@@ -54,7 +54,7 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
  await page.getByLabel('开始时间').fill('08:00');
  await page.getByLabel('检查间隔').selectOption('30');
  await page.locator('summary').filter({hasText:'群聊范围'}).click();
- await page.getByLabel('制图群').uncheck();
+ await page.getByRole('checkbox',{name:'制图群',exact:true}).uncheck();
  await page.locator('summary').filter({hasText:'个人适用范围与职务'}).click();
  await page.getByLabel('校区').fill('江淮校区');
  await page.getByLabel('本人职务（逗号分隔）').fill('学习委员');
@@ -70,8 +70,8 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
  await expect(page.getByLabel('开始时间')).toHaveValue('08:00');
  await expect(page.getByLabel('检查间隔')).toHaveValue('30');
  await expect(page.locator('summary').filter({hasText:'群聊范围（1/2 启用）'})).toBeVisible();
- await expect(page.getByLabel('高数群')).toBeChecked();
- await expect(page.getByLabel('制图群')).not.toBeChecked();
+ await expect(page.getByRole('checkbox',{name:'高数群',exact:true})).toBeChecked();
+ await expect(page.getByRole('checkbox',{name:'制图群',exact:true})).not.toBeChecked();
  await page.locator('summary').filter({hasText:'个人适用范围与职务'}).click();
  await expect(page.getByLabel('校区')).toHaveValue('江淮校区');
  await expect(page.getByLabel('本人职务（逗号分隔）')).toHaveValue('学习委员');
