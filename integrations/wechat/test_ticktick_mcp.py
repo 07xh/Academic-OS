@@ -261,12 +261,13 @@ class TickTickMcpTests(unittest.TestCase):
     def test_completed_task_is_not_updated_when_late_resource_arrives(self):
         record = {
             **self.record,
+            "noticeKey": "z" * 43,
             "attachments": [{
                 "kind": "file", "name": "归档模板.docx", "extension": "docx",
                 "sizeBytes": 128, "localAvailable": True
             }],
         }
-        marker = ticktick_mcp._marker(record["messageKey"])
+        marker = ticktick_mcp._notice_marker(record["noticeKey"])
         clients = []
 
         def factory(token):
@@ -282,6 +283,37 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(result["duplicates"], 1)
         self.assertEqual(result["updated"], 0)
         self.assertFalse(any(name == "update_task" for name, _ in clients[0].calls))
+
+
+    def test_reposted_notice_updates_existing_task_instead_of_creating_duplicate(self):
+        notice_key = "n" * 43
+        record = {
+            **self.record,
+            "noticeKey": notice_key,
+            "sourceMessage": "老师再次提醒：本周五前提交高数作业",
+            "sourceMessages": ["老师再次提醒：本周五前提交高数作业"],
+        }
+        notice_marker = ticktick_mcp._notice_marker(notice_key)
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.open_tasks = [{
+                "id": "notice-task", "projectId": "project-review", "status": 0,
+                "title": record["title"], "content": "来源：高数课程群\n内容：周五前提交高数作业\n" + notice_marker
+            }]
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(result["updated"], 1)
+        update_call = next(args for name, args in clients[0].calls if name == "update_task")
+        self.assertIn("再次通知：", update_call["task"]["content"])
+        self.assertIn(ticktick_mcp._marker(record["messageKey"]), update_call["task"]["content"])
+        self.assertIn(notice_marker, update_call["task"]["content"])
+        self.assertNotIn("title", update_call["task"])
 
     def test_missing_create_id_fails_closed(self):
         class BadClient(FakeClient):
