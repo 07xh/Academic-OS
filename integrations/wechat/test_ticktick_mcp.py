@@ -58,6 +58,15 @@ class FakeClient:
 
 
 class TickTickMcpTests(unittest.TestCase):
+    def test_empty_batch_returns_without_creating_or_connecting_client(self):
+        def forbidden_factory(token):
+            raise AssertionError("empty batch must not create or connect a TickTick client")
+
+        result = ticktick_mcp.sync_records("x" * 32, [], client_factory=forbidden_factory)
+        self.assertEqual(result, {
+            "created": 0, "updated": 0, "duplicates": 0, "total": 0
+        })
+
     def test_task_detail_uses_advertised_task_id_argument(self):
         class SchemaClient:
             tools = {"get_task_by_id": {"inputSchema": {
