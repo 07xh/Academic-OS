@@ -46,7 +46,14 @@ MAX_LINKS = 3
 MAX_LINK_LEN = 512
 RESOURCE_ASSOCIATION_SECONDS = 180
 FOLLOWUP_WORDS = re.compile(r"补充|更正|模板|附件|如下|具体要求|格式|入口|链接|文件|请看|说明|注意|参考|上传|下载|群文件|提交入口")
-TASK_WORDS = re.compile(r"作业|实验报告|课程报告|提交|上交|截止|ddl|考试|测验|互评|报名|签到|考核|作图|结课|打卡", re.I)
+TASK_RULES = (
+    ("exam", re.compile(r"考试|测验|考核|期中|期末|补考", re.I)),
+    ("signup", re.compile(r"报名|登记|申请|预约|填报", re.I)),
+    ("activity", re.compile(r"签到|打卡|活动|讲座|会议|竞赛|比赛", re.I)),
+    ("homework", re.compile(r"作业|实验报告|课程报告|提交|上交|截止|ddl|互评|作图|结课", re.I)),
+)
+TASK_WORDS = re.compile(r"作业|实验报告|课程报告|提交|上交|截止|ddl|考试|测验|互评|报名|签到|考核|作图|结课|打卡|登记|申请|预约|填报|活动|讲座|会议|竞赛|比赛|期中|期末|补考", re.I)
+IGNORE_TASK_WORDS = re.compile(r"无需提交|不需要提交|不用提交|不必提交|无需报名|不需要报名|不用报名|取消报名|报名已取消|考试已取消|已收齐|不再收取", re.I)
 # Link extraction keeps the URL body away from adjacent Chinese text: real
 # chat links percent-encode non-ASCII, so raw CJK/full-width characters mark
 # the boundary between the URL and the surrounding sentence.
@@ -279,22 +286,24 @@ def redact_message(text: str, max_units: int = 2000) -> str:
 
 
 def classify(text: str, sent_ts: int) -> dict | None:
-    # Existing conservative classifier remains the default, without an AI dependency.
+    # Deterministic local rules only; broad reading happens before this filter.
+    if not isinstance(text, str) or not text.strip() or IGNORE_TASK_WORDS.search(text):
+        return None
     if not TASK_WORDS.search(text):
+        return None
+    kind = next((name for name, pattern in TASK_RULES if pattern.search(text)), None)
+    if kind is None:
         return None
     links = extract_https_links(text)
     cleaned = redact_message(text)
     if len(cleaned) < 4:
         return None
-    if re.search(r"考试|测验|考核", text):
-        kind = "exam"
-    elif re.search(r"报名", text):
-        kind = "signup"
-    elif re.search(r"签到|打卡", text):
-        kind = "activity"
-    else:
-        kind = "homework"
-    return {"kind": kind, "title": contract_text(cleaned, 120), "deadline": due_date(text, sent_ts), "links": links}
+    return {
+        "kind": kind,
+        "title": contract_text(cleaned, 120),
+        "deadline": due_date(text, sent_ts),
+        "links": links,
+    }
 
 
 def _normalise_reader_event(row) -> dict:
