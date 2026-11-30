@@ -29,6 +29,21 @@ class MessageEnrichmentTests(unittest.TestCase):
             "url": "https://school.example/submit",
         })
 
+    def test_parse_reference_reply_preserves_current_and_quoted_text_separately(self):
+        xml = (
+            "<msg><appmsg><title>延期到2026年12月4日</title><type>57</type>"
+            "<refermsg><type>1</type><displayname>张老师</displayname>"
+            "<content>原定2026年12月7日前提交电气实验报告</content>"
+            "</refermsg></appmsg></msg>"
+        )
+        result = parse_app_message(xml, (57 << 32) | 49, self.ts)
+        self.assertEqual(result, {
+            "kind": "reference",
+            "title": "延期到2026年12月4日",
+            "quotedText": "原定2026年12月7日前提交电气实验报告",
+            "quotedSenderName": "张老师",
+        })
+
     def test_parse_file_metadata_and_exact_local_path(self):
         with TemporaryDirectory() as temp:
             db_storage_dir = Path(temp) / "db_storage"
