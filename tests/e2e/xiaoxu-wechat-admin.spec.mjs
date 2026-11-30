@@ -48,7 +48,7 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
  await page.getByRole('button',{name:'绑定新电脑'}).click();
  await expect(page.locator('#xuWechatAdmin')).toContainText(pairedToken);
  await expect(page.locator('#xuWechatAdmin')).toContainText('备用电脑');
- await page.evaluate(()=>window.XiaoxuWechatAdmin.clear());
+ await page.evaluate(()=>window.dispatchEvent(new CustomEvent('xiaoxu-owner-auth-changed',{detail:{authenticated:false}})));
  await expect(page.locator('#xuWechatAdmin')).not.toContainText(pairedToken);
  await page.getByLabel('开始时间').fill('08:00');
  await page.getByLabel('检查间隔').selectOption('30');
