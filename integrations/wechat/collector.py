@@ -75,6 +75,12 @@ class BridgeError(Exception):
     pass
 
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    # Device credentials are never forwarded to a redirect target.
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 # Windows DPAPI: encrypt the pairing token and local HMAC key for the
 # current Windows user. No plaintext token or full chat database in config.
 class Blob(ctypes.Structure):
@@ -260,7 +266,7 @@ def extract_https_links(text: str) -> list[str]:
 
 
 def redact_message(text: str, max_units: int = 2000) -> str:
-    """Redact contact details, direct URLs and long IDs before local AI handoff."""
+    """Redact contact details, direct URLs and long IDs from task titles."""
     cleaned = CLEAN_URL.sub("[链接]", text)
     cleaned = CLEAN_EMAIL.sub("[邮箱]", cleaned)
     cleaned = CLEAN_PHONE.sub("[电话]", cleaned)
