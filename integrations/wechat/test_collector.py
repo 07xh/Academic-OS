@@ -6,6 +6,7 @@ from unittest import TestCase, main
 from unittest.mock import patch
 import importlib.util
 import json
+import ticktick_mcp
 
 path = Path(__file__).parent / "collector.py"
 spec = importlib.util.spec_from_file_location("xiaoxu_bridge_test_target", path)
@@ -14,6 +15,71 @@ spec.loader.exec_module(bridge)
 
 
 class CollectorTests(TestCase):
+    def test_personal_requests_and_completion_reports_are_not_new_tasks(self):
+        ts = 1793764800
+        for text in (
+            "老师电脑登不上学习通了能晚点交作业吗",
+            "老师，我昨天已经完成，但忘记交了，希望您能看一下我的作业",
+            "老师，我已经提交实验报告了",
+            "高数作业什么时候交？",
+            "老师，可以延期交作业吗？",
+            "老师能不能晚交作业，请允许我明天提交",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNone(bridge.classify(text, ts))
+
+    def test_announcements_are_kept_when_they_contain_questions_or_personal_context(self):
+        ts = 1793764800
+        for text in (
+            "我已经发布作业，请大家明天提交实验报告",
+            "作业怎么交？请同学们明天上传到学习通",
+            "请大家周五前提交高数作业，都知道了吗？",
+            "我已经通知老师，明天考试取消",
+            "作业如何提交见附件，周五前交齐",
+            "我已经完成批改，大家明天提交实验报告",
+            "作业怎么交？请你们周五前提交到学习通",
+        ):
+            with self.subTest(text=text):
+                self.assertIsNotNone(bridge.classify(text, ts))
+
+    def test_opening_time_is_not_a_deadline(self):
+        ts = 1793764800
+        for text in (
+            "我们将于周一开启线上考试板块，现发布本课程后续任务及考试指南",
+            "考试开始时间为周一，请阅读指南",
+            "线上考试周一至周五开放",
+            "周一开始提交实验报告，具体截止时间另行通知",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(bridge.due_date(text, ts), {"precision": "unknown"})
+
+    def test_explicit_deadline_wins_over_a_later_opening_date(self):
+        ts = 1793764800
+        self.assertEqual(bridge.due_date("周五前提交实验报告，系统周一开启", ts),
+                         {"precision": "date", "date": "2026-11-06"})
+        self.assertEqual(bridge.due_date("考试周一开始，周五截止", ts),
+                         {"precision": "date", "date": "2026-11-06"})
+        self.assertEqual(bridge.due_date("开始时间周一，截止时间周五", ts),
+                         {"precision": "date", "date": "2026-11-06"})
+        self.assertEqual(bridge.due_date("在周五开始考试之前提交实验报告", ts),
+                         {"precision": "date", "date": "2026-11-06"})
+
+    def test_full_extraction_filters_chatter_and_keeps_opening_notice_without_due(self):
+        ts = 1793764800
+        rows = [
+            ("synthetic-shard", 1, ts, "老师能晚点交作业吗"),
+            ("synthetic-shard", 2, ts + 400, "我已经完成实验报告了"),
+            ("synthetic-shard", 3, ts + 800, "周一开启线上考试板块，请阅读指南"),
+        ]
+        records, next_state, _ = bridge.extract_groups(
+            {"chats": ["合成课程群"]}, b"synthetic-key", {},
+            reader=lambda chat, cutoff: iter(rows), now_ts=ts + 900,
+        )
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["deadline"], {"precision": "unknown"})
+        self.assertIn("开启", records[0]["sourceMessage"])
+        self.assertEqual(next_state["合成课程群"], ts + 800)
+
     def test_classify_and_date(self):
         ts = int(datetime(2026, 11, 4, 4, tzinfo=timezone.utc).timestamp())
         task = bridge.classify("本周提交电工实验报告，11月6日截止", ts)
@@ -22,9 +88,52 @@ class CollectorTests(TestCase):
         self.assertEqual(bridge.classify("今天在教室正常上课", ts), None)
         self.assertEqual(bridge.classify("考试安排另行通知", ts)["kind"], "exam")
         self.assertEqual(bridge.classify("报名信息请查看群公告", ts)["kind"], "signup")
-        self.assertEqual(bridge.due_date("月底前提交", ts), {"precision": "unknown"})
+        self.assertEqual(bridge.classify("请预约实验室时段", ts)["kind"], "signup")
+        self.assertEqual(bridge.classify("周三参加学院讲座并签到", ts)["kind"], "activity")
+        self.assertEqual(bridge.classify("无需提交实验报告", ts)["action"], "cancel")
+        self.assertEqual(bridge.due_date("月底前提交", ts), {"precision": "date", "date": "2026-11-30"})
+        self.assertEqual(bridge.due_date("明天提交实验报告", ts), {"precision": "date", "date": "2026-11-05"})
+        self.assertEqual(bridge.due_date("后天截止", ts), {"precision": "date", "date": "2026-11-06"})
+        self.assertEqual(bridge.due_date("3天后提交", ts), {"precision": "date", "date": "2026-11-07"})
+        self.assertEqual(bridge.due_date("周五前提交", ts), {"precision": "date", "date": "2026-11-06"})
+        self.assertEqual(bridge.due_date("本周一补交", ts), {"precision": "date", "date": "2026-11-02"})
+        self.assertEqual(bridge.due_date("下周一截止", ts), {"precision": "date", "date": "2026-11-09"})
+        self.assertEqual(bridge.due_date("下周末前完成", ts), {"precision": "date", "date": "2026-11-15"})
+        self.assertEqual(bridge.due_date("明天提交，2026年11月8日截止", ts), {"precision": "date", "date": "2026-11-08"})
         self.assertEqual(bridge.due_date("2026-02-30 提交", ts), {"precision": "unknown"})
         self.assertEqual(bridge.due_date("2026年11月8日提交", ts)["date"], "2026-11-08")
+        self.assertEqual(bridge.due_date("大后天截止", ts), {"precision": "date", "date": "2026-11-07"})
+        self.assertEqual(bridge.due_date("下个月底提交", ts), {"precision": "date", "date": "2026-12-31"})
+        self.assertEqual(bridge.due_date("下月末提交", ts), {"precision": "date", "date": "2026-12-31"})
+        self.assertEqual(bridge.due_date("下周", ts), {"precision": "ambiguous", "expression": "下周"})
+        self.assertEqual(bridge.due_date("本月内提交", ts), {"precision": "ambiguous", "expression": "本月"})
+        self.assertEqual(bridge.due_date("明天提交，改到下周一", ts), {"precision": "date", "date": "2026-11-09"})
+        self.assertEqual(bridge.due_date("原定11月6日，延期到下周一", ts), {"precision": "date", "date": "2026-11-09"})
+        self.assertEqual(bridge.due_date("改到下周一（原定11月6日）", ts), {"precision": "date", "date": "2026-11-09"})
+        self.assertEqual(bridge.due_date("更正为2026年12月7日（原截止日期2026年12月4日）", ts),
+                         {"precision": "date", "date": "2026-12-07"})
+        self.assertEqual(bridge.due_date("延期通知，原定11月6日，新日期尚未公布", ts),
+                         {"precision": "unknown"})
+        self.assertEqual(bridge.due_date("2027年12月5日截止", ts), {"precision": "date", "date": "2027-12-05"})
+        self.assertEqual(
+            bridge._task_subject("周五前提交高数作业"),
+            bridge._task_subject("明天提交高数作业"),
+        )
+        self.assertEqual(
+            bridge._task_subject("2026-11-06前提交电气实验报告"),
+            bridge._task_subject("2026-11-07前提交电气实验报告"),
+        )
+        self.assertNotEqual(
+            bridge._task_subject("本周提交高数第2章作业"),
+            bridge._task_subject("本周提交高数第3章作业"),
+        )
+        self.assertEqual(bridge.classify("考试已取消", ts)["action"], "cancel")
+        self.assertEqual(bridge.classify("电工实验报告延期到下周一", ts)["action"], "reschedule")
+        self.assertEqual(bridge.classify("更正：电工实验报告截止日期改为下周二", ts)["action"], "correct")
+        self.assertEqual(bridge.classify("不要取消高数作业", ts)["action"], "create")
+        self.assertEqual(bridge.classify("未延期电工实验报告", ts)["action"], "create")
+        self.assertEqual(bridge.due_date("不要延期，原定11月6日", ts),
+                         {"precision": "date", "date": "2026-11-06"})
 
     def test_privacy_redaction(self):
         ts = 1793764800
@@ -96,6 +205,28 @@ class CollectorTests(TestCase):
         self.assertEqual(records[0]["candidateKey"], plain[0]["candidateKey"],
                          "links must not change the stable candidate identity")
 
+    def test_ticktick_source_message_is_redacted_but_safe_links_remain(self):
+        ts = 1793764800
+        secret = b"redaction-test-secret"
+        message = (
+            "11月6日提交实验报告，电话13800138000，邮箱 x@example.com，"
+            "私密链接 https://lab.example/form?access_token=secret，"
+            "公开资料 https://lab.example/report"
+        )
+
+        def reader(name, cutoff):
+            yield ("shard/Msg", 8, ts, message)
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["课程群"]}, secret, {}, reader=reader, now_ts=ts + 10
+        )
+        self.assertEqual(records[0]["links"], ["https://lab.example/report"])
+        source = records[0]["sourceMessage"]
+        self.assertNotIn("13800138000", source)
+        self.assertNotIn("x@example.com", source)
+        self.assertNotIn("access_token=secret", source)
+        self.assertNotIn("lab.example", source)
+
     def test_cloud_schema_utf16_limits_and_control_characters(self):
         # Python length differs from JS UTF-16 length for emoji/non-BMP glyphs.
         text = "提交报告" + "📘"*85 + chr(1) + "请按时提交"
@@ -141,6 +272,131 @@ class CollectorTests(TestCase):
         self.assertTrue(all(len(c["candidateKey"]) == 43 for c in a))
         self.assertTrue(all("sender" not in c and "rawMessage" not in c for c in a))
 
+    def test_sent_time_is_beijing_and_sorted_by_original_unix_timestamp(self):
+        ts = int(datetime(2026, 11, 4, 4, 0, 0, tzinfo=timezone.utc).timestamp())
+
+        def reader(name, cutoff):
+            # Deliberately return rows out of order; output must use the source
+            # Unix timestamp rather than the formatted display string.
+            yield ("shard", 12, ts + 1, "11月6日提交模拟电路实验报告")
+            yield ("shard", 11, ts, "11月6日提交电路实验报告")
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["课程群"]}, b"beijing-time-test-key", {},
+            reader=reader, now_ts=ts + 10
+        )
+        self.assertEqual([row["sentAt"] for row in records], [
+            "2026-11-04 12:00:00",
+            "2026-11-04 12:00:01",
+        ])
+        self.assertEqual([row["sentAtTs"] for row in records], [ts, ts + 1])
+        self.assertEqual(len({row["messageKey"] for row in records}), 2)
+
+
+    def test_repeated_notices_merge_but_different_deadlines_stay_separate(self):
+        ts = int(datetime(2026, 11, 4, 4, 0, 0, tzinfo=timezone.utc).timestamp())
+        rows = [
+            ("shard", 21, ts, "请于11月6日前提交电路实验报告"),
+            ("shard", 22, ts + 300, "提醒：11月6日前提交电路实验报告"),
+            ("shard", 23, ts + 600, "请于11月7日前提交电路实验报告"),
+        ]
+
+        def reader(name, cutoff):
+            yield from rows
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["课程群"]}, b"notice-dedup-test-key", {},
+            reader=reader, now_ts=ts + 900
+        )
+        self.assertEqual(len(records), 2)
+        merged = next(row for row in records if row["deadline"].get("date") == "2026-11-06")
+        distinct = next(row for row in records if row["deadline"].get("date") == "2026-11-07")
+        self.assertEqual(len(merged["sourceMessages"]), 2)
+        self.assertEqual(len(distinct["sourceMessages"]), 1)
+        self.assertNotEqual(merged["noticeKey"], distinct["noticeKey"])
+        self.assertEqual(merged["taskKey"], distinct["taskKey"])
+        self.assertEqual(merged["taskSubject"], "电路实验报告")
+
+    def test_sender_and_file_link_events_are_associated_with_candidate(self):
+        ts = 1793764800
+        sender = "wxid_teacher_01"
+        rows = [
+            {"shard": "db/Msg_a", "localId": 1, "sentTs": ts, "kind": "text",
+             "text": "周五前提交电气实验报告", "senderName": "张老师", "senderIdentity": sender},
+            {"shard": "db/Msg_a", "localId": 2, "sentTs": ts + 35, "kind": "file",
+             "senderName": "张老师", "senderIdentity": sender,
+             "attachment": {"kind": "file", "name": "实验报告模板.docx", "extension": "docx",
+                            "sizeBytes": 2048, "localAvailable": True}},
+            {"shard": "db/Msg_a", "localId": 3, "sentTs": ts + 50, "kind": "link",
+             "senderName": "张老师", "senderIdentity": sender,
+             "linkCard": {"kind": "link", "title": "报告提交入口",
+                          "description": "在线提交", "url": "https://school.example/submit"}},
+            {"shard": "db/Msg_a", "localId": 4, "sentTs": ts + 55, "kind": "file",
+             "senderName": "李同学", "senderIdentity": "wxid_student_02",
+             "attachment": {"kind": "file", "name": "无关文件.pdf", "extension": "pdf",
+                            "sizeBytes": 512, "localAvailable": True}},
+        ]
+
+        def reader(name, cutoff):
+            yield from rows
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["电气专业学习群"]}, b"sender-attachment-test", {},
+            reader=reader, now_ts=ts + 90
+        )
+        self.assertEqual(len(records), 1)
+        record = records[0]
+        self.assertEqual(record["senderName"], "张老师")
+        self.assertEqual(record["attachments"][0]["name"], "实验报告模板.docx")
+        self.assertEqual(record["linkCards"][0]["title"], "报告提交入口")
+        self.assertIn("https://school.example/submit", record["links"])
+        self.assertNotIn("无关文件.pdf", str(record["attachments"]))
+
+    def test_followup_text_is_merged_but_different_sender_is_not(self):
+        ts = 1793764800
+        rows = [
+            {"shard": "db/Msg_a", "localId": 1, "sentTs": ts, "kind": "text",
+             "text": "周五前提交电气实验报告", "senderName": "张老师", "senderIdentity": "teacher"},
+            {"shard": "db/Msg_a", "localId": 2, "sentTs": ts + 40, "kind": "text",
+             "text": "补充：实验报告使用指定模板提交", "senderName": "张老师", "senderIdentity": "teacher"},
+            {"shard": "db/Msg_a", "localId": 3, "sentTs": ts + 50, "kind": "text",
+             "text": "周五前提交英语作业", "senderName": "李同学", "senderIdentity": "student"},
+        ]
+
+        def reader(name, cutoff):
+            yield from rows
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["课程群"]}, b"followup-test", {}, reader=reader, now_ts=ts + 90
+        )
+        self.assertEqual(len(records), 2)
+        teacher = next(item for item in records if item["senderName"] == "张老师")
+        self.assertEqual(len(teacher["sourceMessages"]), 2)
+        self.assertIn("补充", teacher["sourceMessage"])
+
+
+    def test_repeated_notices_merge_by_normalized_topic_and_deadline(self):
+        ts = 1793764800
+        rows = [
+            ("db/Msg_a", 101, ts, "2026-11-06前提交电气实验报告"),
+            ("db/Msg_a", 205, ts + 86400, "2026-11-06前提交电气实验报告"),
+            ("db/Msg_a", 306, ts + 172800, "取消：2026-11-06前提交电气实验报告"),
+        ]
+
+        def reader(name, cutoff):
+            yield from rows
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["电气专业学习群"]}, b"notice-merge-test", {},
+            reader=reader, now_ts=ts + 90000
+        )
+        self.assertEqual(len(records), 1, [(r["title"], r.get("taskKey"), r.get("noticeKey"), r["deadline"]) for r in records])
+        self.assertEqual(len(records[0]["sourceMessages"]), 2)
+        self.assertEqual(len(records[0]["sourceMessageKeys"]), 3)
+        self.assertTrue(records[0]["noticeKey"])
+        self.assertEqual(records[0]["action"], "cancel")
+        self.assertIn("电气实验报告", records[0]["sourceMessage"])
+
     def test_watermark_overlap(self):
         ts = 1793764800
         def reader(name, cutoff):
@@ -165,149 +421,33 @@ class CollectorTests(TestCase):
             bridge.STATE = Path(temp) / "checkpoints.json"
             cfg = {"chats": ["课程群"], "site": "https://dorm-os-dk9.pages.dev",
                    "deviceId": "wxd_" + "a"*24,
-                   "tokenDpapi": "ignored", "hmacDpapi": "ignored"}
+                   "tokenDpapi": "ignored", "hmacDpapi": "ignored",
+                   "ticktickTokenDpapi": "ignored"}
             row = {"candidateKey": "a"*43, "sentAt": "2026-11-04T04:00:00Z"}
             try:
                 with patch.object(bridge, "load_config", return_value=cfg), \
-                     patch.object(bridge, "opened", side_effect=[b"private-hmac", ("wxu_" + "b"*43).encode()]), \
+                     patch.object(bridge, "opened", return_value=b"private-hmac"), \
+                     patch.object(bridge, "ticktick_token", return_value="x" * 32), \
                      patch.object(bridge, "extract_groups",
-                         return_value=([row], {"课程群": 1000}, ["synthetic"])) ,\
-                     patch.object(bridge, "submit", side_effect=bridge.BridgeError("offline")):
+                         return_value=([row], {"课程群": 1000}, ["synthetic"])), \
+                     patch.object(ticktick_mcp, "sync_records",
+                         side_effect=ticktick_mcp.TickTickError("offline")):
                     with self.assertRaises(bridge.BridgeError):
                         bridge.main(["sync"])
                 self.assertFalse(bridge.STATE.exists(),
                                  "network failure must not advance the local checkpoint")
                 with patch.object(bridge, "load_config", return_value=cfg), \
-                     patch.object(bridge, "opened", side_effect=[b"private-hmac", ("wxu_" + "b"*43).encode()]), \
+                     patch.object(bridge, "opened", return_value=b"private-hmac"), \
+                     patch.object(bridge, "ticktick_token", return_value="x" * 32), \
                      patch.object(bridge, "extract_groups",
-                         return_value=([row], {"课程群": 1000}, ["synthetic"])) ,\
-                     patch.object(bridge, "submit", return_value={"reviewStatus":"needs_review"}):
+                         return_value=([row], {"课程群": 1000}, ["synthetic"])), \
+                     patch.object(ticktick_mcp, "sync_records",
+                         return_value={"created": 1, "duplicates": 0, "total": 1}):
                     bridge.main(["sync"])
                 self.assertEqual(json.loads(bridge.STATE.read_text()), {"课程群": 1000})
             finally:
                 bridge.STATE = old_state
 
-
-    def test_empty_result_still_verifies_server_before_checkpoint(self):
-        with TemporaryDirectory() as temp:
-            original = bridge.STATE
-            bridge.STATE = Path(temp) / "sync-state.json"
-            config = {
-                "site": "https://dorm-os-dk9.pages.dev",
-                "deviceId": "wxd_" + "a"*24,
-                "chats": ["已允许的课程群"],
-                "tokenDpapi": "encrypted",
-                "hmacDpapi": "encrypted",
-            }
-            try:
-                with patch.object(bridge, "load_config", return_value=config), \
-                     patch.object(bridge, "opened", side_effect=[
-                         b"local-hmac", ("wxu_" + "b"*43).encode()
-                     ]), \
-                     patch.object(bridge, "extract_groups", return_value=(
-                         [], {"已允许的课程群": 12345}, ["合成数据"]
-                     )), \
-                     patch.object(bridge, "submit", side_effect=bridge.BridgeError("offline")) as send:
-                    with self.assertRaises(bridge.BridgeError):
-                        bridge.main(["sync"])
-                    self.assertEqual(send.call_count, 1)
-                    self.assertEqual(send.call_args.args[2]["records"], [])
-                    self.assertFalse(bridge.STATE.exists(),
-                                     "failed heartbeat must not advance watermark")
-                with patch.object(bridge, "load_config", return_value=config), \
-                     patch.object(bridge, "opened", side_effect=[
-                         b"local-hmac", ("wxu_" + "b"*43).encode()
-                     ]), \
-                     patch.object(bridge, "extract_groups", return_value=(
-                         [], {"已允许的课程群": 12345}, ["合成数据"]
-                     )), \
-                     patch.object(bridge, "submit", return_value={
-                         "reviewStatus": "needs_review", "received": 0
-                     }) as send:
-                    bridge.main(["sync"])
-                    self.assertEqual(send.call_count, 1)
-                    payload = send.call_args.args[2]
-                    self.assertEqual(payload["records"], [])
-                    self.assertTrue(payload["batchId"])
-                    self.assertEqual(json.loads(bridge.STATE.read_text()),
-                                     {"已允许的课程群": 12345})
-            finally:
-                bridge.STATE = original
-
-    def test_server_must_ack_exact_received_count(self):
-        payload = {"records": [{"messageKey": "synthetic-record"}]}
-        with patch.object(bridge.urllib.request, "build_opener") as build:
-            response = build.return_value.open.return_value.__enter__.return_value
-            response.status = 202
-            for returned in (0, 2, None, True):
-                response.read.return_value = json.dumps({
-                    "reviewStatus": "needs_review", "received": returned
-                }).encode("utf-8")
-                with self.assertRaises(bridge.BridgeError):
-                    bridge.submit("https://dorm-os-dk9.pages.dev", "wxu_"+"x"*43, payload)
-            response.read.return_value = b'{"reviewStatus":"needs_review","received":1}'
-            self.assertEqual(bridge.submit(
-                "https://dorm-os-dk9.pages.dev", "wxu_"+"x"*43, payload
-            )["received"], 1)
-
-    def test_verify_checks_device_without_reading_messages_or_moving_cursor(self):
-        with TemporaryDirectory() as temp:
-            old_state = bridge.STATE
-            bridge.STATE = Path(temp) / "checkpoints.json"
-            cfg = {
-                "site": "https://dorm-os-dk9.pages.dev",
-                "deviceId": "wxd_" + "a"*24,
-                "chats": ["合成群聊"],
-                "tokenDpapi": "protected-token",
-                "hmacDpapi": "protected-hmac",
-            }
-            try:
-                with patch.object(bridge, "load_config", return_value=cfg), \
-                     patch.object(bridge, "opened", side_effect=[
-                         ("wxu_"+"b"*43).encode(), b"local-hmac"
-                     ]), \
-                     patch.object(bridge, "extract_groups") as scan, \
-                     patch.object(bridge, "submit", return_value={"received": 0}) as send:
-                    bridge.main(["verify"])
-                    scan.assert_not_called()
-                    payload = send.call_args.args[2]
-                    self.assertEqual(payload["records"], [])
-                    self.assertEqual(payload["deviceId"], cfg["deviceId"])
-                    self.assertFalse(bridge.STATE.exists())
-            finally:
-                bridge.STATE = old_state
-    def test_post_has_explicit_client_identity_and_scoped_credentials(self):
-        payload = {"records": []}
-        with patch.object(bridge.urllib.request, "build_opener") as opener:
-            response = opener.return_value.open.return_value.__enter__.return_value
-            response.status = 202
-            response.read.return_value = b'{"reviewStatus":"needs_review","received":0}'
-            bridge.submit("https://dorm-os-dk9.pages.dev", "wxu_" + "x"*43, payload)
-            req = opener.return_value.open.call_args.args[0]
-            self.assertEqual(req.get_header("User-agent"), "Xiaoxu-Desktop-Connector/1.0")
-            self.assertEqual(req.get_header("Authorization"), "Bearer " + "wxu_" + "x"*43)
-            self.assertEqual(req.full_url, "https://dorm-os-dk9.pages.dev/api/v1/wechat/ingest")
-    def test_network_error_category_does_not_leak_details(self):
-        from urllib.error import URLError
-        import socket
-        import ssl
-        cases = [
-            (socket.gaierror(11001, "private.dns.internal"), "DNS 域名解析失败"),
-            (ssl.SSLCertVerificationError(1, "private certificate"), "HTTPS 证书验证失败"),
-            (TimeoutError("private internal endpoint"), "HTTPS 连接超时"),
-            (ConnectionRefusedError("private local port"), "HTTPS 连接被拒绝"),
-            (OSError("Tunnel connection failed: private proxy"), "代理隧道连接失败"),
-            (OSError("secret proxy username:password"), "网络连接失败"),
-        ]
-        for reason, expected in cases:
-            with self.subTest(expected=expected), patch.object(bridge.urllib.request, "build_opener") as opener:
-                opener.return_value.open.side_effect = URLError(reason)
-                with self.assertRaises(bridge.BridgeError) as caught:
-                    bridge.submit("https://dorm-os-dk9.pages.dev", "wxu_" + "x"*43, {"records": []})
-                self.assertIn(expected, str(caught.exception))
-                self.assertNotIn("private", str(caught.exception))
-                self.assertNotIn("secret", str(caught.exception))
-                self.assertNotIn("wxu_", str(caught.exception))
 
     def test_sensitive_link_params_rejected(self):
         # Credential-style query/fragment parameters never reach the cloud.
@@ -361,50 +501,52 @@ class CollectorTests(TestCase):
             bridge.extract_https_links("看 https://school.example:8443/x 提交"),
             ["https://school.example:8443/x"])
 
-    def test_http_422_reports_safe_contract_code(self):
-        import io
-        from urllib.error import HTTPError
-        for body, expected in [
-            (b'{"error":"title_invalid"}', "title_invalid"),
-            (b'{"error":"chat_label_invalid"}', "chat_label_invalid"),
-            (b'{"error":"links_invalid"}', "links_invalid"),
-            (b'{"error":"secret_or_untrusted_response"}', "unknown_schema_error"),
-        ]:
-            with self.subTest(expected=expected), patch.object(bridge.urllib.request, "build_opener") as opener:
-                opener.return_value.open.side_effect = HTTPError(
-                    "https://dorm-os-dk9.pages.dev/api/v1/wechat/ingest",
-                    422, "Unprocessable", {"Content-Type":"application/json"}, io.BytesIO(body)
-                )
-                with self.assertRaises(bridge.BridgeError) as caught:
-                    bridge.submit("https://dorm-os-dk9.pages.dev",
-                                  "wxu_" + "x"*43, {"records":[]})
-                self.assertIn(expected, str(caught.exception))
-                self.assertNotIn("secret_or_untrusted_response", str(caught.exception))
-                self.assertNotIn("wxu_", str(caught.exception))
 
-    def test_http_403_reports_api_code_without_exposing_sensitive_response(self):
-        import io
-        from urllib.error import HTTPError
-        payload = {"records": []}
-        cases = [
-            ({"Content-Type": "application/json"}, b'{"error":"device_mismatch"}', "device_mismatch"),
-            ({"Content-Type": "application/json"}, b'{"error":"forbidden_origin_or_format"}', "forbidden_origin_or_format"),
-            ({"Content-Type": "text/html"}, b"<html>hidden challenge details</html>", "非校序已知错误"),
-            ({"Content-Type": "application/json"}, b'{"error":"unknown_private_value"}', "非校序已知错误"),
-        ]
-        for headers, response_body, expected in cases:
-            with self.subTest(expected=expected), patch.object(bridge.urllib.request, "build_opener") as opener:
-                opener.return_value.open.side_effect = HTTPError(
-                    "https://dorm-os-dk9.pages.dev/api/v1/wechat/ingest",
-                    403, "Forbidden", headers, io.BytesIO(response_body)
-                )
-                with self.assertRaises(bridge.BridgeError) as caught:
-                    bridge.submit("https://dorm-os-dk9.pages.dev", "wxu_" + "x"*43, payload)
-                error = str(caught.exception)
-                self.assertIn(expected, error)
-                self.assertNotIn("hidden challenge", error)
-                self.assertNotIn("unknown_private_value", error)
-                self.assertNotIn("wxu_", error)
+
+    def test_scope_filter_only_excludes_explicit_target_conflicts(self):
+        scope = {"school": "", "campus": "江淮校区", "grade": "2026级，大一", "major": "电气工程及其自动化", "class": "", "ownRoles": [], "excludePhrases": []}
+        self.assertEqual(bridge.evaluate_scope("仅限龙子湖校区学生提交实验报告", scope)[0], "out_of_scope")
+        self.assertEqual(bridge.evaluate_scope("面向江淮校区同学提交实验报告", scope)[0], "matched")
+        self.assertEqual(bridge.evaluate_scope("龙子湖校区图书馆的实验报告说明", scope)[0], "unscoped")
+        self.assertEqual(bridge.evaluate_scope("仅限2025级同学报名", scope)[0], "out_of_scope")
+        self.assertEqual(bridge.evaluate_scope("2025级和2026级同学均可报名", scope)[0], "matched")
+        self.assertEqual(bridge.evaluate_scope("非本专业学生无需报名", {**scope, "excludePhrases": ["非本专业"]})[0], "out_of_scope")
+
+    def test_role_priority_prefers_own_duty_then_teacher_then_class_roles(self):
+        scope = {"ownRoles": ["学习委员"]}
+        self.assertEqual(bridge._candidate_priority("teacher", "学习委员负责收集实验报告", scope)[0], 5)
+        self.assertEqual(bridge._candidate_priority("teacher", "提交高数作业", {})[0], 3)
+        self.assertEqual(bridge._candidate_priority("class_rep", "提交高数作业", {})[0], 1)
+        self.assertEqual(bridge._candidate_priority("student", "提交高数作业", {})[0], 0)
+
+    def test_extract_groups_filters_explicitly_out_of_scope_and_keeps_unknown(self):
+        ts = 1793764800
+        rows = [("db/Msg_a", 1, ts, "仅限龙子湖校区学生提交实验报告"), ("db/Msg_a", 2, ts + 10, "龙子湖校区图书馆的实验报告说明")]
+        def reader(name, cutoff):
+            yield from rows
+        records, _, summary = bridge.extract_groups(
+            {"chats": ["课程群"], "scope": {"school": "", "campus": "江淮校区", "grade": "", "major": "", "class": "", "ownRoles": [], "excludePhrases": []}},
+            b"scope-filter-test", {}, reader=reader, now_ts=ts + 100)
+        self.assertEqual(len(records), 1)
+        self.assertIn("范围排除 1", summary[0])
+        self.assertEqual(records[0]["scopeStatus"], "unscoped")
+
+    def test_candidate_priority_is_attached_to_records(self):
+        ts = 1793764800
+        secret = b"record-priority-test"
+        chat = "课程群"
+        group_key = bridge.fingerprint(secret, "chat", chat)
+        rows = [{"shard": "db/Msg_a", "localId": 1, "sentTs": ts, "kind": "text", "text": "学习委员负责收集电气实验报告，请于11月6日前提交", "senderName": "张老师", "senderIdentity": "teacher"}]
+        def reader(name, cutoff):
+            yield from rows
+        records, _, _ = bridge.extract_groups(
+            {"chats": [chat], "scope": {"school": "", "campus": "", "grade": "", "major": "", "class": "", "ownRoles": ["学习委员"], "excludePhrases": []},
+             "senderRoles": [{"groupKey": group_key, "senderName": "张老师", "role": "teacher"}]},
+            secret, {}, reader=reader, now_ts=ts + 100)
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["senderRole"], "teacher")
+        self.assertEqual(records[0]["priority"], 5)
+        self.assertIn("本人职务匹配", records[0]["priorityReason"])
 
 
 if __name__ == "__main__":

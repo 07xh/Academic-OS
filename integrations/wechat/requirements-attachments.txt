@@ -1,0 +1,2 @@
+# Optional local PDF text extraction. Office Open XML and TXT use Python stdlib.
+pypdf>=5.9,<7

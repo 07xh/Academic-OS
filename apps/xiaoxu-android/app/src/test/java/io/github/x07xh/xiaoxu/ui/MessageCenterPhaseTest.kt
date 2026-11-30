@@ -7,8 +7,8 @@ import org.junit.Test
 
 /** Never infer a public notice fetch from unrelated owner or WeChat state. */
 class MessageCenterPhaseTest {
-    @Test fun noOfficialFetchStaysUnknownEvenWithOwnerSessionAndWechatCandidates() {
-        val state = CloudUiState(authenticated = true, pendingWechatCount = 2)
+    @Test fun noOfficialFetchStaysUnknownEvenWithOwnerSession() {
+        val state = CloudUiState(authenticated = true)
         assertEquals(MessagePhase.NotConnected, deriveMessagePhase(state))
     }
 

@@ -3,17 +3,16 @@ import {readFileSync} from 'node:fs';
 import {webcrypto} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {
- createWechatDevice,authenticateWechatDevice,ingestWechatCandidates,
- listWechatCandidates,listWechatDevices,revokeWechatDevice,reviewWechatCandidate,WechatDeviceError
+ createWechatDevice,authenticateWechatDevice,listWechatDevices,revokeWechatDevice,WechatDeviceError
 } from '../lib/academic-wechat-device-sync.mjs';
-import {WECHAT_CANDIDATE_SCHEMA} from '../lib/academic-wechat-candidate-contract.mjs';
-import {listAssignments} from '../lib/academic-assignments.mjs';
-import {patchPersonalTask,WorkspaceError} from '../lib/academic-workspace.mjs';
-import {onRequestPost as ingestRoute} from '../functions/api/v1/wechat/ingest.js';
 
 import {listWechatControls,pollWechatControl,reportWechatControl,saveWechatControl}
  from '../lib/academic-wechat-control.mjs';
 import {onRequestPost as controlRoute} from '../functions/api/v1/wechat/control.js';
+import {onRequestGet as retiredCandidatesGet} from '../functions/api/v1/wechat/candidates.js';
+import {onRequestPost as retiredCandidatePost} from '../functions/api/v1/wechat/candidates/[id].js';
+import {onRequestPost as retiredIngestPost} from '../functions/api/v1/wechat/ingest.js';
+import {onRequestGet as retiredMonitorGet} from '../functions/api/v1/wechat/monitor.js';
 
 globalThis.crypto??=webcrypto;
 const sqlite=new DatabaseSync(':memory:');
@@ -91,121 +90,22 @@ const rejectedOrigin=await controlRoute({env:{ACADEMIC_DB:db},request:new Reques
 )});
 assert.equal(rejectedOrigin.status,403);
 assert.equal((await post({op:'powershell',body:'ambiguous'})).status,422);
-console.log('微信管理：设备归属、群范围、版本回执、请求去重及空结果记录通过');
-const batch={
- schema:WECHAT_CANDIDATE_SCHEMA,deviceId:paired.device.id,batchId:str('q'),
- capturedAt:'2026-11-04T12:00:00+08:00',
- records:[{
-  messageKey:str('m'),candidateKey:str('c'),chatKey:str('g'),
-  kind:'homework',title:'完成电路实验记录',
-  sentAt:'2026-11-04T11:59:00+08:00',
-  deadline:{precision:'date',date:'2026-11-06'}
- }]
-};
-const first=await ingestWechatCandidates(db,device,batch);
-assert.deepEqual([first.received,first.inserted,first.duplicateBatch],[1,1,false]);
-assert.equal((await listWechatCandidates(db,owner)).length,1);
-assert.equal((await listWechatCandidates(db,'owner-b')).length,0,
- 'candidate listings are owner isolated');
-assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM academic_assignments').get().n,0,
- 'unreviewed WeChat messages are never silently promoted into coursework');
-assert.equal((await ingestWechatCandidates(db,device,batch)).duplicateBatch,true,
- 'identical batch can safely retry');
-await refused(ingestWechatCandidates(db,device,{...batch,records:[
- {...batch.records[0],title:'changed'}
-]}),'batch_id_conflict');
-const repeat=await ingestWechatCandidates(db,device,{...batch,batchId:str('r')});
-assert.equal(repeat.inserted,0,'same candidate ID in a different batch is still deduplicated');
-assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM academic_wechat_candidates').get().n,1);
-await refused(ingestWechatCandidates(db,device,{...batch,deviceId:str('x')}),'device_mismatch');
-await refused(ingestWechatCandidates(db,device,{...batch,batchId:str('z'),records:[
- {...batch.records[0],cookie:'do not persist'}
-]}),'record_invalid');
-// A scan with no task candidates is still an authenticated network heartbeat.
-const heartbeat={...batch,batchId:str('h'),capturedAt:'2026-11-04T13:00:00+08:00',records:[]};
-const hb=await ingestWechatCandidates(db,device,heartbeat);
-assert.equal(hb.received,0);
-assert.equal(hb.inserted,0);
-assert.equal(hb.duplicateBatch,false);
-assert.equal((await ingestWechatCandidates(db,device,heartbeat)).duplicateBatch,true);
-assert.equal(sqlite.prepare(
- 'SELECT COUNT(*) AS n FROM academic_wechat_candidates'
-).get().n,1,'heartbeat must not invent tasks');
-assert.ok(sqlite.prepare(
- 'SELECT last_seen_at FROM academic_wechat_devices WHERE id=?'
-).get(device.id)?.last_seen_at,'heartbeat updates verified last sync time');
-const http=await ingestRoute({env:{ACADEMIC_DB:db},request:new Request(
- 'https://academic.example/api/v1/wechat/ingest',{
-  method:'POST',headers:{'authorization':'Bearer '+paired.token,
-  'content-type':'application/json'},
-  body:JSON.stringify({...batch,batchId:str('s')})
- })});
-assert.equal(http.status,202);
-assert.equal((await http.json()).inserted,0);
-const forbidden=await ingestRoute({env:{ACADEMIC_DB:db},request:new Request(
- 'https://academic.example/api/v1/wechat/ingest',{
-  method:'POST',headers:{'origin':'https://evil.example',
-  'authorization':'Bearer '+paired.token,'content-type':'application/json'},
-  body:JSON.stringify(batch)
- })});
-assert.equal(forbidden.status,403);
-const pending=(await listWechatCandidates(db,owner))[0];
-await refused(reviewWechatCandidate(db,'owner-b',pending.id,'accept'),'candidate_not_found');
-const accepted=await reviewWechatCandidate(db,owner,pending.id,'accept');
-assert.equal(accepted.status,'accepted');
-assert.ok(accepted.assignmentId);
-assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM academic_assignments').get().n,1,
- 'one explicitly approved candidate becomes one existing manual task');
-assert.equal(sqlite.prepare('SELECT kind FROM academic_assignments').get().kind,'manual');
-const acceptedTasks=await listAssignments(db,owner);
-assert.equal(acceptedTasks.length,1);
-assert.equal(acceptedTasks[0].id,accepted.assignmentId);
-assert.equal(acceptedTasks[0].source_provider,'wechat',
- 'reviewed WeChat tasks must carry authenticated source provenance in the normal task API');
-assert.equal(acceptedTasks[0].local_status,'todo');
-assert.equal(acceptedTasks[0].revision,0);
-const done=await patchPersonalTask(db,owner,accepted.assignmentId,
- {revision:0,localStatus:'done'},{now:()=> '2026-11-06T11:00:00.000Z'});
-assert.equal(done.revision,1);
-assert.deepEqual(
- (await listAssignments(db,owner)).map(t=>[t.source_provider,t.local_status,t.revision]),
- [['wechat','done',1]],
- 'reviewed WeChat task personal completion persists without changing its source');
-await assert.rejects(
- patchPersonalTask(db,owner,accepted.assignmentId,{revision:0,localStatus:'todo'}),
- e=>e instanceof WorkspaceError && e.code==='revision_conflict');
-await assert.rejects(
- patchPersonalTask(db,'owner-b',accepted.assignmentId,{revision:1,localStatus:'todo'}),
- e=>e instanceof WorkspaceError && e.code==='not_found');
-const undone=await patchPersonalTask(db,owner,accepted.assignmentId,
- {revision:1,localStatus:'todo'},{now:()=> '2026-11-06T11:01:00.000Z'});
-assert.equal(undone.revision,2);
-assert.equal((await listAssignments(db,owner))[0].local_status,'todo');
-assert.equal(sqlite.prepare(
- 'SELECT COUNT(*) AS n FROM academic_assignment_events WHERE assignment_id=?'
-).get(accepted.assignmentId).n,2,
- 'personal completion and undo must remain auditable');
-
-assert.equal((await listAssignments(db,'owner-b')).length,0,
- 'another owner must not see the approved WeChat assignment');
-assert.equal((await listWechatCandidates(db,owner)).length,0,
- 'approved candidates are removed from pending inbox');
-await refused(reviewWechatCandidate(db,owner,pending.id,'accept'),'candidate_already_reviewed');
-await refused(reviewWechatCandidate(db,owner,pending.id,'dismiss'),'candidate_already_reviewed');
-await ingestWechatCandidates(db,device,{...batch,batchId:str('u'),records:[
- {...batch.records[0],candidateKey:str('n')}
-]});
-const otherPending=(await listWechatCandidates(db,owner))[0];
-assert.equal((await reviewWechatCandidate(db,owner,otherPending.id,'dismiss')).status,'dismissed');
-assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM academic_assignments').get().n,1,
- 'dismissing a candidate never creates a task');
-assert.deepEqual((await listAssignments(db,owner)).map(t=>t.source_provider),['wechat'],
- 'dismissing another candidate does not promote or reclassify any task');
-
+console.log('微信管理：设备归属、群范围、版本回执、请求去重及空结果回执通过');
 await refused(revokeWechatDevice(db,'owner-b',device.id),'device_not_found');
 assert.equal((await revokeWechatDevice(db,owner,device.id)).revoked,true);
 await refused(authenticateWechatDevice(db,'Bearer '+paired.token),'device_unauthorized');
 assert.ok((await listWechatDevices(db,owner))[0].revokedAt);
+for (const [name,response] of [
+ ['candidate list',await retiredCandidatesGet()],
+ ['candidate review write',await retiredCandidatePost()],
+ ['D1 ingest write',await retiredIngestPost()],
+ ['legacy candidate monitor',await retiredMonitorGet()]
+]) {
+ assert.equal(response.status,410,name+' must stay retired');
+ assert.equal((await response.json()).canonical,'ticktick',name+' must direct callers to TickTick');
+}
+assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM academic_wechat_candidates').get().n,0,
+ 'retired task endpoints must not create D1 candidate rows');
 assert.equal(sqlite.prepare('PRAGMA quick_check').get().quick_check,'ok');
 sqlite.close();
-console.log('校序 WeChat: 设备授权/撤销、跨账户隔离、事务入库、批次重放、去重、隐私字段拒绝、未审核不入正式任务通过');
+console.log('校序 WeChat: 设备授权/撤销、跨账户隔离、策略轮询、同步回执与隐私边界通过');

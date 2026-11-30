@@ -13,12 +13,11 @@ test('overview and task list share counts, include date-specific courses and kee
  await page.locator('#sidebarNav [data-page="tasks"]').click();
  await expect(page.locator('[data-workspace-count]')).toHaveText('1 项任务');
  await page.locator('[data-filter="review"]').click();
- await expect(page.locator('#xuWechatTasksHost')).toBeVisible();
+ await expect(page.locator('#xuWechatDevicesHost')).toHaveCount(0);
  await expect(page.locator('.v4-task-list')).toBeHidden();
  await page.locator('[data-filter="all"]').click();
  await page.locator('[data-task-toggle="ui-one"]').check();
  await expect(page.locator('[data-task-toggle="ui-one"]')).toBeChecked();
- await expect(page.locator('#xuWechatTasksHost')).toBeHidden();
 });
 test('current shell replaces obsolete UI layers and keeps touch targets at phone widths',async({page})=>{
  await page.goto('/');
@@ -55,7 +54,7 @@ test('mobile tasks filter includes school sources while review stays a separate 
  await expect(page.locator('.v4-export')).toBeHidden();
  await expect(page.locator('[data-task-list-view]')).toBeHidden();
  await expect(page.locator('[data-task-review-view]')).toBeVisible();
- await expect(page.locator('#xuWechatTasksHost')).toBeVisible();
+ await expect(page.locator('#xuWechatDevicesHost')).toHaveCount(0);
  await expect(page.locator('#xuChaoxingInboxHost')).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(2);
 });

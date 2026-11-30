@@ -1,9 +1,12 @@
 """Opt-in control of the existing collector. The remote protocol cannot add groups or run commands."""
 from contextlib import contextmanager
 from datetime import datetime
+from http.client import HTTPSConnection
 import json
 import re
+import ssl
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -13,6 +16,23 @@ CONTROL = bridge.CONFIG.with_name("xiaoxu-management.json")
 LOCK = bridge.CONFIG.with_name("xiaoxu-management.lock")
 KEY = re.compile(r"^[A-Za-z0-9_-]{43}$")
 INTERVALS = {15, 30, 45, 60, 90, 120}
+
+
+class ControlConnectError(OSError):
+    """A transient error before any control request bytes could be sent."""
+
+
+class ControlConnection(HTTPSConnection):
+    def connect(self):
+        try:
+            super().connect()
+        except (TimeoutError, ConnectionError, ssl.SSLEOFError) as exc:
+            raise ControlConnectError(type(exc).__name__) from exc
+
+
+class ControlHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(ControlConnection, req, context=self._context)
 
 
 def local_settings():
@@ -60,13 +80,33 @@ def request(config, token, payload):
         url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"), method="POST",
         headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
                  "Accept": "application/json", "User-Agent": "Xiaoxu-Desktop-Connector/1.0"})
-    try:
-        with urllib.request.build_opener(bridge.NoRedirect()).open(req, timeout=12) as response:
-            if response.status != 200 or "application/json" not in response.headers.get("Content-Type", ""):
-                raise bridge.BridgeError("云端管理接口尚不可用；本轮未继续。")
-            value = json.loads(response.read(24000))
-    except (ValueError, OSError, urllib.error.URLError):
-        raise bridge.BridgeError("无法核验云端采集设置；本轮未继续。") from None
+    opener = urllib.request.build_opener(bridge.NoRedirect(), ControlHTTPSHandler())
+    # Running without a command refreshes status without claiming work or appending history.
+    repeatable = payload.get("op") == "poll" or (
+        payload.get("op") == "report" and payload.get("state") == "running" and payload.get("request") == 0
+    )
+    for attempt in range(3):
+        try:
+            with opener.open(req, timeout=12) as response:
+                if response.status != 200 or "application/json" not in response.headers.get("Content-Type", ""):
+                    raise bridge.BridgeError("云端管理接口尚不可用。")
+                value = json.loads(response.read(24000))
+            break
+        except urllib.error.HTTPError as exc:
+            code = exc.code
+            exc.close()
+            if not repeatable or code not in (502, 503, 504) or attempt == 2:
+                raise bridge.BridgeError(f"校序控制接口返回 HTTP {code}。") from None
+        except OSError as exc:
+            reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
+            safe_retry = isinstance(reason, ControlConnectError) or (
+                repeatable and isinstance(reason, (TimeoutError, ConnectionError, ssl.SSLEOFError))
+            )
+            if not safe_retry or attempt == 2:
+                raise bridge.BridgeError(f"校序控制接口连接失败（{type(reason).__name__}）。") from None
+        except ValueError:
+            raise bridge.BridgeError("云端管理回执不是有效 JSON。") from None
+        time.sleep(attempt + 1)
     if not isinstance(value, dict):
         raise bridge.BridgeError("云端管理回执格式无效；本轮未继续。")
     return value
@@ -77,14 +117,79 @@ def verify_policy(value):
     rev, pending = value.get("revision"), value.get("request")
     if not isinstance(policy, dict) or type(rev) is not int or rev < 1 or type(pending) is not int or pending < 0:
         raise bridge.BridgeError("云端采集策略无效。")
+
+    # Backward compatibility with the already-deployed main-branch control API.
+    # Its original policy contract contains only the six scheduling/group fields.
+    # Fill the newer optional rule/scope fields with the same safe defaults used
+    # by the current server; reject partial or unknown schema combinations.
+    base_keys = {"enabled", "days", "start", "end", "interval", "disabledGroups"}
+    role_rule_keys = base_keys | {"senderRoles", "rules"}
+    current_keys = role_rule_keys | {"scope"}
+    policy_keys = set(policy)
+    if policy_keys == base_keys:
+        policy = {
+            **policy,
+            "senderRoles": [],
+            "scope": {
+                "school": "", "campus": "", "grade": "", "major": "", "class": "",
+                "ownRoles": [], "excludePhrases": [],
+            },
+            "rules": {
+                "extraHomework": [], "extraExam": [], "extraSignup": [],
+                "extraActivity": [], "ignorePhrases": [],
+                "associationSeconds": 180, "duplicateWindowDays": 7,
+            },
+        }
+    elif policy_keys == role_rule_keys:
+        policy = {
+            **policy,
+            "scope": {
+                "school": "", "campus": "", "grade": "", "major": "", "class": "",
+                "ownRoles": [], "excludePhrases": [],
+            },
+        }
+    elif policy_keys != current_keys:
+        raise bridge.BridgeError("云端采集策略版本不兼容；本轮未读取群聊。")
+
     days, disabled = policy.get("days"), policy.get("disabledGroups")
     start, end, interval = policy.get("start"), policy.get("end"), policy.get("interval")
+    sender_roles, rules, scope = policy.get("senderRoles"), policy.get("rules"), policy.get("scope")
+    role_values = {"teacher", "class_rep", "monitor", "student", "other"}
+    scope_keys = {"school", "campus", "grade", "major", "class", "ownRoles", "excludePhrases"}
+    rule_keys = {"extraHomework", "extraExam", "extraSignup", "extraActivity",
+                 "ignorePhrases", "associationSeconds", "duplicateWindowDays"}
+    def valid_list(value, limit, length):
+        return (isinstance(value, list) and len(value) <= limit and
+                all(isinstance(item, str) and item and item == item.strip() and len(item) <= length
+                    and not any(ord(ch) < 32 or ord(ch) == 127 for ch in item) for item in value) and
+                len({item.casefold() for item in value}) == len(value))
+    def valid_scope(value):
+        if not isinstance(value, dict) or set(value) != scope_keys:
+            return False
+        text_keys = ("school", "campus", "grade", "major", "class")
+        return (all(isinstance(value.get(key), str) and value[key] == value[key].strip()
+                    and len(value[key]) <= 80 and not any(ord(ch) < 32 or ord(ch) == 127 for ch in value[key])
+                    for key in text_keys)
+                and valid_list(value.get("ownRoles"), 20, 40)
+                and valid_list(value.get("excludePhrases"), 40, 80))
     if (type(policy.get("enabled")) is not bool or not isinstance(days, list) or not 1 <= len(days) <= 7
             or not all(type(day) is int and 0 <= day <= 6 for day in days)
             or type(start) is not int or type(end) is not int or not 0 <= start <= end <= 1425
             or start % 15 or end % 15 or type(interval) is not int or interval not in INTERVALS
             or not isinstance(disabled, list) or len(disabled) > 36
-            or not all(isinstance(key, str) and KEY.fullmatch(key) for key in disabled)):
+            or not all(isinstance(key, str) and KEY.fullmatch(key) for key in disabled)
+            or not isinstance(sender_roles, list) or len(sender_roles) > 100
+            or not valid_scope(scope)
+            or not all(isinstance(item, dict) and set(item) == {"groupKey", "senderName", "role"}
+                       and isinstance(item.get("groupKey"), str) and KEY.fullmatch(item["groupKey"])
+                       and isinstance(item.get("senderName"), str) and item["senderName"]
+                       and len(item["senderName"]) <= 80 and item["senderName"] == item["senderName"].strip()
+                       and item["role"] in role_values for item in sender_roles)
+            or not isinstance(rules, dict) or set(rules) != rule_keys
+            or any(not valid_list(rules.get(key), 40, 80 if key == "ignorePhrases" else 48)
+                   for key in rule_keys if key in {"extraHomework", "extraExam", "extraSignup", "extraActivity", "ignorePhrases"})
+            or type(rules.get("associationSeconds")) is not int or rules["associationSeconds"] not in (60, 120, 180, 300)
+            or type(rules.get("duplicateWindowDays")) is not int or rules["duplicateWindowDays"] not in (3, 7, 14)):
         raise bridge.BridgeError("云端采集策略无效。")
     return policy
 
@@ -129,26 +234,29 @@ def run(config, secret, mode):
         if mode == "scheduled" and (not slot or not pending and (not slot[2] or local.get("slot") == slot_key)):
             report("waiting")
             return 0
-        scan_config = {**config, "chats": list(selected.values())}
+        scan_config = {**config, "chats": list(selected.values()), "senderRoles": policy["senderRoles"], "rules": policy["rules"], "scope": policy["scope"]}
         if mode == "preview":
             records, _, _ = bridge.extract_groups(scan_config, secret, bridge.read_state())
             print(f"本机预览：{len(records)} 条候选；未上传候选或推进游标。")
             return 0
         report("running", pending)
-        if slot_key:
-            bridge.save_json(CONTROL, {**local, "slot": slot_key})
         try:
             records, next_state, _ = bridge.extract_groups(scan_config, secret, bridge.read_state())
         except Exception:
             report("read_error")
             raise bridge.BridgeError("本地采集失败；请在电脑核查微信登录和授权群。") from None
         try:
-            bridge.upload_candidates(scan_config, secret, records, next_state)
+            bridge.sync_to_ticktick(scan_config, records, next_state)
         except Exception:
             report("upload_error")
-            raise bridge.BridgeError("候选上传没有完成；请在电脑核查网络及设备绑定。") from None
+            raise bridge.BridgeError("滴答清单同步没有完成；本轮读取游标未推进，可安全重试。") from None
         counts = dict.fromkeys(selected, 0)
         for item in records:
             counts[item["chatKey"]] += 1
-        report("complete", counts=counts)
+        if slot_key:
+            bridge.save_json(CONTROL, {**local, "slot": slot_key})
+        try:
+            report("complete", counts=counts)
+        except bridge.BridgeError as exc:
+            print(f"滴答同步和游标保存已成功，校序状态回执失败：{exc}", file=sys.stderr)
         return 0

@@ -36,8 +36,6 @@ data class TaskBreakdownAiSuggestion(
 data class CloudTask(
     val id: String, val title: String, val status: String,
     val kind: String, val provider: String?, val due: String?,
-    val revision: Int = -1,
-    val links: List<String> = emptyList(),
     /** Stable source tuple from the trusted school assignment ledger. */
     val sourceExternalId: String? = null,
     /** Last trusted platform state, independent of the user's local done flag. */
@@ -45,22 +43,6 @@ data class CloudTask(
     /** Course label from the imported/verified source; NOT identity proof. */
     val sourceCourse: String? = null
 )
-
-/** Prevent an in-flight older GET snapshot from undoing an already confirmed owner POST.
- * Only a strictly newer locally confirmed WeChat revision wins; newer server
- * revisions still take precedence. No synthetic records are ever added.
- */
-internal fun preferConfirmedWechatRevisions(
-    fetched: List<CloudTask>, shown: List<CloudTask>
-): List<CloudTask> {
-    val confirmed = shown.filter { it.provider == "wechat" && it.revision >= 0 }
-        .associateBy { it.id }
-    return fetched.map { row ->
-        val local = confirmed[row.id]
-        if (row.provider == "wechat" && local != null && local.revision > row.revision)
-            local else row
-    }
-}
 
 private val ChaoxingWorkSourceId = Regex("""work:\d{1,24}:\d{1,24}:\d{1,24}""")
 private val ChaoxingPlatformStatuses =
@@ -75,13 +57,6 @@ internal fun trustedChaoxingPlatformStatus(
         it in ChaoxingPlatformStatuses
 }
 
-/** Parse the optional V1 link contract without making unrelated tasks fail. */
-private fun readCloudLinks(row: JSONObject): List<String> {
-    val values = row.optJSONArray("links") ?: return emptyList()
-    val raw = (0 until minOf(values.length(), 3)).mapNotNull { values.opt(it) as? String }
-    return safeCloudLinks(raw)
-}
-
 data class VerifiedLesson(
     val id: String, val term: String, val title: String, val teacher: String,
     val location: String, val weekday: Int, val startSection: Int,
@@ -90,13 +65,6 @@ data class VerifiedLesson(
 data class AcademicNotice(
     val id: String, val title: String, val category: String,
     val dateLabel: String, val url: String
-)
-/** Owner-only extracted candidates; NOT verified school coursework or full WeChat chat history. */
-data class WechatCandidate(
-    val id: String, val kind: String, val title: String,
-    val excerpt: String?, val chatLabel: String?, val sentAt: String,
-    val duePrecision: String, val dueLocalDate: String?,
-    val links: List<String> = emptyList()
 )
 data class PlatformConnection(
     val id: String, val name: String, val status: String,
@@ -123,14 +91,12 @@ data class CloudUiState(
     val noticeFetchedAt: String? = null, val noticesPartial: Boolean = false,
     val tasks: List<CloudTask> = emptyList(),
     // True only after the current owner-scoped assignments response was
-    // successfully parsed, independently of WeChat or school notices.
+    // successfully parsed, independently of school notices.
     val tasksFresh: Boolean = false,
     // Per-source freshness of the current authenticated API read, not school login proof.
     val connectionsFresh: Boolean = false,
     val platforms: List<PlatformConnection> = emptyList(),
-    val pendingWechatCount: Int? = null, val lastSyncAt: String? = null,
-    val wechatCandidates: List<WechatCandidate> = emptyList(),
-    val wechatError: String? = null, val wechatReviewingId: String? = null,
+    val lastSyncAt: String? = null,
     val secondClass: SecondClassSnapshot? = null,
     val secondClassFresh: Boolean = false,
     val secondClassBusy: Boolean = false,
@@ -344,7 +310,7 @@ class CloudClient(context: Context) {
         // Android Keystore decryption may block; keep it off main.
         if (withContext(Dispatchers.IO) { session.load() } == null) {
             state = clearAccountSnapshots().copy(authenticated = false, authMessage = "云端未连接",
-                tasks = emptyList(), platforms = emptyList(), pendingWechatCount = null,
+                tasks = emptyList(), platforms = emptyList(),
                 privateError = null, lastSyncAt = null,
                 secondClass = null, secondClassError = null, secondClassBusy = false)
             return
@@ -358,7 +324,7 @@ class CloudClient(context: Context) {
                 sessionEpoch++
                 session.clear()
                 state = clearAccountSnapshots().copy(authenticated = false, authMessage = "会话过期，请重新连接",
-                    tasks = emptyList(), platforms = emptyList(), pendingWechatCount = null,
+                    tasks = emptyList(), platforms = emptyList(),
                     secondClass = null, secondClassError = null, secondClassBusy = false)
                 return
             }
@@ -368,7 +334,7 @@ class CloudClient(context: Context) {
                 sessionEpoch++
                 state = clearAccountSnapshots().copy(
                     authenticated = false, privateError = "云端认证不可用",
-                    tasks = emptyList(), platforms = emptyList(), pendingWechatCount = null,
+                    tasks = emptyList(), platforms = emptyList(),
                     secondClass = null,
                     secondClassBusy = false, secondClassError = null
                 )
@@ -385,8 +351,6 @@ class CloudClient(context: Context) {
         val failed = mutableListOf<String>()
         var tasks: List<CloudTask>? = null
         var platforms: List<PlatformConnection>? = null
-        var candidates: List<WechatCandidate>? = null
-        var candidateLoadFailed = false
         // The owner task ledger can contain more than 100 records after a
         // Chaoxing multi-course sync. Read every bounded API page before
         // certifying tasksFresh; a partial response never replaces the old list.
@@ -397,7 +361,7 @@ class CloudClient(context: Context) {
                 if (epoch != sessionEpoch || snapshotRead != privateSnapshotReadId) return
                 val offset = pages.nextOffset
                 val r = withContext(Dispatchers.IO) {
-                    request("/api/v1/assignments?limit=100&offset=$offset",
+                    request("/api/v1/assignments?limit=100&offset=$offset&excludeLegacyWechat=1",
                         authenticated = true)
                 }
                 if (epoch != sessionEpoch || snapshotRead != privateSnapshotReadId) return
@@ -409,12 +373,13 @@ class CloudClient(context: Context) {
                         val o = array.getJSONObject(i)
                         val provider = o.optString("source_provider")
                             .takeIf { it.isNotBlank() && it != "null" }
+                        // Legacy WeChat task rows remain in D1 for history only.
+                        // TickTick is canonical; never hydrate or mutate those copies in Android.
+                        if (provider == "wechat") continue
                         val due = o.optString("due_at_utc")
                             .takeIf { it.isNotBlank() && it != "null" }
                             ?: o.optString("due_local_date")
                                 .takeIf { it.isNotBlank() && it != "null" }
-                        val revision = o.optLong("revision", -1L)
-                            .takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt() ?: -1
                         val sourceId = o.optString("source_external_id")
                             .takeIf { provider == "chaoxing" &&
                                 (ChaoxingWorkSourceId.matches(it) ||
@@ -427,7 +392,6 @@ class CloudClient(context: Context) {
                             ?.take(80)
                         add(CloudTask(o.getString("id"), o.optString("title").take(120),
                             o.optString("local_status"), o.optString("kind"), provider, due,
-                            revision, if (provider == "wechat") readCloudLinks(o) else emptyList(),
                             sourceId, official, sourceCourse))
                     }
                 }
@@ -477,59 +441,14 @@ class CloudClient(context: Context) {
         // Local-first timetable: do not poll or hydrate a server timetable
         // during cloud refresh. Grades/tasks/connections keep their own remote flow.
         // Explicit local import is the only source of displayed lessons.
-        try {
-            val r = withContext(Dispatchers.IO) {
-                request("/api/v1/wechat/candidates?limit=30&status=needs_review", authenticated = true)
-            }
-            if (r.code != 200 || r.json.optString("status") != "personal_candidates")
-                throw IllegalStateException("invalid_candidates_response")
-            val rows = r.json.getJSONArray("items")
-            if (rows.length() > 30) throw IllegalStateException("too_many_candidates")
-            val validId = Regex("^[A-Za-z0-9_-]{12,128}$")
-            val seen = mutableSetOf<String>()
-            candidates = buildList {
-                for (i in 0 until rows.length()) {
-                    val row = rows.getJSONObject(i)
-                    val id = row.getString("id")
-                    val title = row.getString("title")
-                    val kind = row.getString("kind")
-                    val at = row.getString("sentAt")
-                    val precision = row.getString("duePrecision")
-                    val due = row.optString("dueLocalDate").takeIf { it.isNotBlank() && it != "null" }
-                    if (!validId.matches(id) || !seen.add(id) ||
-                        title.isBlank() || title.length > 120 ||
-                        kind !in setOf("homework", "exam", "activity", "signup", "other") ||
-                        row.optString("reviewStatus") != "needs_review" ||
-                        precision !in setOf("unknown", "date", "exact") ||
-                        (precision != "unknown" && due.isNullOrBlank()) ||
-                        (due != null && !Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(due)))
-                        throw IllegalStateException("invalid_candidate")
-                    Instant.parse(at)
-                    val excerpt = row.optString("excerpt")
-                        .takeIf { it.isNotBlank() && it != "null" }?.take(240)
-                    val chat = row.optString("chatLabel")
-                        .takeIf { it.isNotBlank() && it != "null" }?.take(80)
-                    add(WechatCandidate(id, kind, title, excerpt, chat, at, precision, due,
-                        readCloudLinks(row)))
-                }
-            }
-        } catch (_: Exception) {
-            candidateLoadFailed = true
-            failed.add("微信候选")
-        }
-
         // Logout AND newer overlapping refreshes invalidate this result.
         // Only the newest request can certify school-connection freshness.
         if (epoch != sessionEpoch || snapshotRead != privateSnapshotReadId) return
         state = state.copy(
-            tasks = tasks?.let { preferConfirmedWechatRevisions(it, state.tasks) }
-                ?: state.tasks,
+            tasks = tasks ?: state.tasks,
             tasksFresh = tasks != null,
             platforms = platforms ?: state.platforms,
             connectionsFresh = platforms != null,
-            wechatCandidates = candidates ?: state.wechatCandidates,
-            pendingWechatCount = candidates?.size ?: state.pendingWechatCount,
-            wechatError = if (candidateLoadFailed) "微信候选读取失败，列表可能过期，请重试" else null,
             privateError = if (failed.isEmpty()) null else failed.joinToString("、") + "刷新失败，部分结果可能过期",
             lastSyncAt = if (failed.isEmpty()) Instant.now().toString() else state.lastSyncAt
         )
@@ -589,7 +508,7 @@ class CloudClient(context: Context) {
             state = state.copy(schoolSyncMessage = "$label 已返回只读刷新成功；正在核对可信快照")
             refreshPrivate()
             if (epoch != sessionEpoch) return false
-            // Do not let an unrelated WeChat/task API outage reject a fresh
+            // Do not let an unrelated task-ledger API outage reject a fresh
             // trusted school read, or let old cached school rows prove success.
             val verified = state.connectionsFresh &&
                 state.platforms.firstOrNull { it.id == provider }?.verified == true &&
@@ -652,49 +571,6 @@ class CloudClient(context: Context) {
 
     }
 
-    suspend fun reviewWechatCandidate(candidateId: String, decision: String): Boolean {
-        if (!state.authenticated || state.wechatReviewingId != null ||
-            decision !in setOf("accept", "dismiss") ||
-            !Regex("^[A-Za-z0-9_-]{12,128}$").matches(candidateId) ||
-            state.wechatCandidates.none { it.id == candidateId }) return false
-        val epoch = sessionEpoch
-        state = state.copy(wechatReviewingId = candidateId, wechatError = null)
-        try {
-            val result = withContext(Dispatchers.IO) {
-                request("/api/v1/wechat/candidates/$candidateId", "POST",
-                    JSONObject().put("decision", decision), authenticated = true)
-            }
-            if (epoch != sessionEpoch) return false
-            if (result.code != 200 ||
-                result.json.optString("id") != candidateId ||
-                result.json.optString("status") != if (decision == "accept") "accepted" else "dismissed") {
-                state = state.copy(wechatError = when (result.code) {
-                    401 -> "校序登录状态已过期，请在「我的」重新连接"
-                    409 -> "该候选已在别处审核，请刷新列表"
-                    404 -> "候选已不存在，请刷新列表"
-                    403 -> "没有审核权限，请核查校序登录状态"
-                    else -> "审核未成功（HTTP ${result.code}），请重试"
-                })
-                if (result.code == 401) refreshPrivate()
-                return false
-            }
-            // A confirmed server mutation may disappear from the current list. Refetch
-            // both the queue and task ledger; if that fails the UI labels snapshots stale.
-            state = state.copy(
-                wechatCandidates = state.wechatCandidates.filterNot { it.id == candidateId },
-                pendingWechatCount = state.pendingWechatCount?.let { (it - 1).coerceAtLeast(0) }
-            )
-            refreshPrivate()
-            return true
-        } catch (_: Exception) {
-            if (epoch == sessionEpoch)
-                state = state.copy(wechatError = "审核请求失败，状态未确认；请先刷新以免重复操作")
-            return false
-        } finally {
-            if (epoch == sessionEpoch) state = state.copy(wechatReviewingId = null)
-        }
-    }
-
     /**
      * Reads the existing owner-protected D1 snapshot only.
      * No campus login, school API probe, background polling or status mutation.
@@ -720,7 +596,7 @@ class CloudClient(context: Context) {
                 state = clearAccountSnapshots().copy(
                     authenticated = false,
                     authMessage = "校序会话已过期，请重新连接",
-                    tasks = emptyList(), platforms = emptyList(), pendingWechatCount = null,
+                    tasks = emptyList(), platforms = emptyList(),
                     secondClass = null, secondClassError = null, secondClassBusy = false
                 )
                 return
@@ -747,7 +623,7 @@ class CloudClient(context: Context) {
     private fun clearAccountSnapshots(): CloudUiState = state.copy(
         ownerId = null,
         tasksFresh = false, connectionsFresh = false,
-        secondClassFresh = false, wechatCandidates = emptyList(), wechatError = null, wechatReviewingId = null,
+        secondClassFresh = false,
         schoolSyncBusyProvider = null, schoolSyncResultProvider = null, schoolSyncMessage = null
     )
 
@@ -786,88 +662,6 @@ class CloudClient(context: Context) {
             state = state.copy(authMessage = "连接失败，请检查网络、登录配置或登录响应")
             false
         } finally { state = state.copy(signingIn = false) }
-    }
-
-    /** Only a personally approved WeChat task may change its own completion status.
-     * Owner-scoped status-only POST accepts a revision and never touches school submissions.
-     */
-    suspend fun setWechatTaskCompleted(id: String, revision: Int, completed: Boolean,
-        expectedOwnerId: String): Boolean {
-        if (expectedOwnerId.isBlank() || state.ownerId != expectedOwnerId) return false
-        if (!state.authenticated || !state.tasksFresh || revision < 0 ||
-            !Regex("^[A-Za-z0-9_-]{1,100}$").matches(id)) return false
-        val current = state.tasks.firstOrNull {
-            it.id == id && it.provider == "wechat" && it.revision == revision
-        } ?: return false
-        if (current.status == "done" && completed ||
-            current.status != "done" && !completed) return true
-        val epoch = sessionEpoch
-        // Pin the existing encrypted session for this owner before asynchronous I/O.
-        // A later account switch may abort this operation, but can never substitute the new account's cookie.
-        val boundToken = withContext(Dispatchers.IO) { session.load() } ?: return false
-        if (epoch != sessionEpoch || state.ownerId != expectedOwnerId) return false
-        return try {
-            val body = JSONObject().put("revision", revision)
-                .put("localStatus", if (completed) "done" else "todo")
-            val response = withContext(Dispatchers.IO) {
-                if (epoch != sessionEpoch || state.ownerId != expectedOwnerId) null
-                else request("/api/v1/assignments/$id", "POST", body, authenticated = true,
-                    boundSessionToken = boundToken)
-            } ?: return false
-            if (epoch != sessionEpoch) return false
-            if (response.code != 200 ||
-                response.json.optJSONObject("item")?.optString("id") != id) {
-                if (response.code in setOf(401, 409)) refreshPrivate()
-                if (epoch == sessionEpoch) state = state.copy(privateError = when (response.code) {
-                    401 -> "登录状态已过期，请重新连接"
-                    409 -> "任务已被其他设备更新，请刷新后重试"
-                    else -> "微信任务状态更新失败，请重试"
-                })
-                return false
-            }
-            // The owner-scoped POST only mutates localStatus and returns the
-            // committed revision. Updating this one row avoids a second full
-            // refresh (auth + paged ledger + connections + candidates + school).
-            val item = response.json.getJSONObject("item")
-            val committedRevision = item.optLong("revision", -1L)
-            if (item.optBoolean("unchanged", true) ||
-                committedRevision != revision.toLong() + 1L ||
-                committedRevision > Int.MAX_VALUE) {
-                state = state.copy(privateError =
-                    "云端可能已更新，但版本未能确认，请手动刷新")
-                return false
-            }
-            val currentRow = state.tasks.firstOrNull {
-                it.id == id && it.provider == "wechat" && it.revision == revision
-            }
-            if (currentRow == null || !state.authenticated) {
-                state = state.copy(privateError = "任务状态发生变化，请刷新后重试")
-                return false
-            }
-            // Present the owner-confirmed mutation immediately. An older GET
-            // is reconciled by revision in refreshPrivate, without cancelling
-            // unrelated school connection and candidate refreshes.
-            state = state.copy(
-                tasks = state.tasks.map {
-                    if (it.id == id && it.provider == "wechat" && it.revision == revision)
-                        it.copy(status = if (completed) "done" else "todo",
-                            revision = committedRevision.toInt())
-                    else it
-                },
-                privateError = state.privateError?.takeUnless {
-                    it.startsWith("微信任务状态更新失败") ||
-                        it.startsWith("任务状态发生变化") ||
-                        it.startsWith("云端可能已更新")
-                }
-            )
-            true
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            if (epoch == sessionEpoch)
-                state = state.copy(privateError = "微信任务状态更新失败，请刷新后重试")
-            false
-        }
     }
 
     /**
@@ -949,8 +743,7 @@ class CloudClient(context: Context) {
         } catch (_: Exception) { /* Always clear local token even if offline. */ }
         session.clear()
         state = state.copy(authenticated = false, authMessage = "已退出校序云端",
-            tasks = emptyList(), platforms = emptyList(), pendingWechatCount = null,
-            wechatCandidates = emptyList(), wechatError = null, wechatReviewingId = null,
+            tasks = emptyList(), platforms = emptyList(),
             privateError = null, lastSyncAt = null,
             secondClass = null, secondClassError = null, secondClassBusy = false)
     }

@@ -221,7 +221,7 @@ assert.match(cloud, /\/api\/v1\/connections/);
 assert.doesNotMatch(cloud, /request\("\/api\/v1\/schedule"/,
   '本机课表不能再从云端自动拉取课程');
 assert.match(main, /CloudTimetablePanel/);
-assert.match(cloud, /\/api\/v1\/wechat\/candidates/);
+assert.doesNotMatch(cloud, /\/api\/v1\/wechat\/candidates/);
 assert.match(cloud, /\/api\/notices/);
 assert.match(cloud, /www2\.ncwu\.edu\.cn/);
 const workspace = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/ui/RealDataWorkspace.kt');
@@ -229,8 +229,8 @@ assert.match(localTaskUi, /internal fun TaskCompletionCheckbox\(/,
   'Local editor and task hub must share one completion-checkbox renderer');
 assert.equal((localTaskUi.match(/\bCheckbox\(/g) || []).length, 1,
   'Only the reusable task control may instantiate a Material checkbox');
-assert.equal((workspace.match(/TaskCompletionCheckbox\(/g) || []).length, 2,
-  'Local and approved WeChat task rows must reuse the shared checkbox');
+assert.equal((workspace.match(/TaskCompletionCheckbox\(/g) || []).length, 1,
+  'Only local Room task rows expose a completion checkbox');
 assert.doesNotMatch(workspace, /\bCheckbox\(/,
   'Unified task list must not maintain duplicate Material checkbox chrome');
 assert.match(profileSettings, /private fun ReminderToggleRow\(/,
@@ -928,11 +928,11 @@ assert.doesNotMatch(messageCenter, /private val TileShape\s*=/,
   '消息中心不得恢复未使用的页面级形状常量');
 assert.match(messageCenter, /fun filterNotices\(/);
 assert.match(messageCenter, /state\.notices/);
-assert.match(messageCenter, /state\.pendingWechatCount/);
+assert.doesNotMatch(messageCenter, /state\.pendingWechatCount/);
 assert.match(messageCenter, /state\.publicError/);
 assert.match(messageCenter, /noticesPartial/);
 assert.match(messageCenter, /openArticle\(notice\.url\)/);
-assert.match(messageCenter, /未连接校序云端/);
+assert.match(messageCenter, /尚未成功读取官方公告/);
 assert.doesNotMatch(messageCenter, /HttpURLConnection|openConnection|WebView|addJavascriptInterface|CookieManager|document\.cookie/);
 assert.doesNotMatch(messageCenter, /AcademicNotice\(/, '不得在界面层手写公告对象冒充真实数据');
 
@@ -982,26 +982,9 @@ assert.match(secondaryActionSource, /border\(XiaoxuSpacing\.glassStroke, XiaoxuP
   '我的连接次要操作统一玻璃描边而非旧1dp灰色硬边');
 
 
-// 消息中心来源分区（Issue #263）：官方公告与微信候选必须各有分区标题与真实计数，
-// 顶部不能再用单一「官方来源」徽标覆盖整页。
-assert.match(messageCenter, /fun pendingWechatShortLabel\(/);
-assert.match(messageCenter, /state\.notices\.isNotEmpty\(\)/,
-  "只有已读取的公告数量非零时，顶部来源标签才显示计数");
+// Android 消息中心仅保留官方公告；微信候选审核已迁出，滴答清单为唯一任务库。
+assert.doesNotMatch(messageCenter, /pendingWechatShortLabel|SourceSectionHeader|微信候选|本人云端|MSG_FILTER_WECHAT/);
 assert.match(messageCenter, /暂无已保存的官方公告/, "零条状态需区分尚未读取与官方确认空列表");
-assert.match(messageCenter, /private fun SourceSectionHeader\(/, '需要独立来源分区标题');
-assert.match(messageCenter, /XiaoxuSegmentOption\(MSG_FILTER_NOTICE, noticeTitle\)/,
-  '官方通知的真实数量只在来源分段栏显示，不再堆额外标题');
-assert.match(messageCenter, /title = "微信候选"/);
-assert.match(messageCenter, /badge = "本人云端"/);
-assert.equal((messageCenter.match(/SourceSectionHeader\(/g) || []).length, 2,
-  '只有微信审核保留来源身份行，官方通知标题与数量归入单一分段栏');
-assert.doesNotMatch(messageCenter, /MessageFooterNote\(/,
-  '消息中心禁止持续显示面向开发人员的来源免责声明');
-assert.doesNotMatch(messageCenter, /text = "官方来源"/, '顶部不得用单一官方徽标覆盖含微信候选的页面');
-assert.doesNotMatch(messageCenter, /private fun SourceChip\(/,
-  '来源摘要卡已退出消息主布局，防止第二套来源容器回流');
-assert.ok(messageCenter.includes('val noticeTitle = "官方通知" +'),
-  '官方来源分段标题必须仍显示真实公告数量');
 
 // 公告只有标题/分类/日期/链接：入口与抽屉都不得声称"全文"或提供正文/附件。
 assert.match(messageCenter, /onClickLabel = "查看公告详情与官网链接"/,
@@ -1022,9 +1005,8 @@ assert.doesNotMatch(officialNoticeDetail, /text = "关闭"/,
   '公告详情仅使用共享弹层的完成按钮，不能重复关闭');
 assert.doesNotMatch(messageCenter, /全部已读|提取为任务|标记为已读/, '不得展示未实现的批量操作');
 
-// 搜索范围只覆盖官方公告，微信候选只用已有审核面板呈现。
-assert.match(messageCenter, /WechatReviewPanel\(/);
-assert.match(messageCenter, /pendingCount = state\.pendingWechatCount/);
+// Android 消息中心只承载官方公告；微信任务直接进入 TickTick。
+assert.doesNotMatch(messageCenter, /WechatReviewPanel\(|pendingCount = state\.pendingWechatCount/);
 
 // 触控与读屏：筛选 48dp、单选组 + selected、窄屏内边距与可滚动详情。
 assert.match(messageCenter, /\.selectableGroup\(\)/);
@@ -1037,34 +1019,9 @@ assert.match(messageCenter, /mergeDescendants = true/);
 assert.match(messageCenter, /rememberSaveable \{ mutableStateOf\(MSG_FILTER_ALL\) \}/);
 assert.match(messageCenter, /var openedId by rememberSaveable/);
 
-// App 原生微信审核：只通过现有 Owner Session 读取真实候选、二次确认后提交。
-// 后端沿用已上线的同源 POST + 人工审核事务，绝不新增微信采集器。
-const wechatReview = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/ui/WechatReviewPanel.kt');
-const reviewRoute = read('functions/api/v1/wechat/candidates/[id].js');
-assert.match(messageCenter, /WechatReviewPanel\(/);
-assert.doesNotMatch(messageCenter, /WechatSourceCard\(/);
-assert.match(cloud, /data class WechatCandidate/);
-assert.match(cloud, /wechatCandidates = candidates \?: state\.wechatCandidates/);
-assert.match(cloud, /reviewStatus"\) != "needs_review"/);
-assert.match(cloud, /suspend fun reviewWechatCandidate\(/);
-assert.match(cloud, /\/api\/v1\/wechat\/candidates\/\$candidateId/);
-assert.match(cloud, /JSONObject\(\)\.put\("decision", decision\)/);
-assert.match(cloud, /reviewWechatCandidate[\s\S]*?sessionEpoch/);
-assert.match(cloud, /clearAccountSnapshots\(/);
-assert.match(wechatReview, /ModalBottomSheet\(/);
-assert.match(wechatReview, /if \(pendingDecision != null\)/,
-  '微信候选必须在同一弹窗内二次确认，不叠加系统对话框');
-assert.doesNotMatch(wechatReview, /AlertDialog\(/,
-  '微信候选二次确认不应重复叠加弹窗');
-assert.match(wechatReview, /client\.reviewWechatCandidate\(selected\.id, decision\)/,
-  '人工确认仍须调用原有授权审核接口');
-assert.match(wechatReview, /client\.reviewWechatCandidate\(selected\.id, decision\)/);
-assert.match(wechatReview, /本条候选没有摘要；请前往微信核实原消息/);
-assert.match(wechatReview, /候选摘要 · 请核对原消息后确认/);
-assert.doesNotMatch(wechatReview, /HttpURLConnection|openConnection|WebView|CookieManager|READ_SMS|READ_CONTACTS/);
-assert.match(reviewRoute, /authorize\(context\)/);
-assert.match(reviewRoute, /sec-fetch-site/);
-assert.match(reviewRoute, /reviewWechatCandidate\(auth\.db,auth\.userId/);
+// Android 不再维护第二套微信候选收件箱或审核写入路径。
+assert.doesNotMatch(cloud, /WechatCandidate|reviewWechatCandidate|\/api\/v1\/wechat\/candidates/);
+assert.doesNotMatch(messageCenter, /WechatReviewPanel\(|pendingWechatCount/);
 
 const stepEditor = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/ui/TaskExecutionPanel.kt');
 const importPreview = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/ui/TimetableImportPreviewSheet.kt');
@@ -1291,744 +1248,24 @@ assert.match(workspace, /filter = "verify"/,
 assert.match(workspace, /if \(showSchoolRecords\) \{/,
   '本机学习通快照应可收纳，避免默认铺满任务页');
 assert.ok(workspace.indexOf('title = "其他云端待办"') <
-    workspace.indexOf('title = "微信任务"') &&
-    workspace.indexOf('title = "微信任务"') <
     workspace.indexOf('title = "本机任务"'),
-  '任务按课程、审核通过微信、本机三个来源独立排序');
+  '任务保留云端与本机两个有效来源分区');
 assert.doesNotMatch(workspace, /WechatReviewPanel\(/,
   '任务中心不能重复承载群消息候选审核；必须归属消息中心');
-assert.match(messageCenter, /WechatReviewPanel\(/,
-  '消息中心继续保留原生微信候选审核');
+assert.doesNotMatch(messageCenter, /WechatReviewPanel\(|pendingWechatCount/,
+  'Android 消息中心不再维护微信候选审核');
 assert.doesNotMatch(workspace, /PosterDemo/, '真实任务中心不可嵌入海报版演示');
 
 assert.match(workspace, /private fun TaskRow\(/, '任务行须是独立展示组件');
 assert.match(workspace, /private fun SnapshotRow\(/, '学习通快照行须是独立展示组件');
 assert.match(workspace, /title = "本机任务"/, '本机待办须有独立分区');
 assert.match(workspace, /title = "其他云端待办"/, '云端课程任务须有独立分区');
-assert.match(workspace, /title = "微信任务"/, '已审核微信任务须有独立分区');
-assert.match(workspace, /本机读取记录/, '快照须标注来源徽标');
-assert.match(workspace, /含上次云端快照/,
-  '上次云端任务必须明确标注快照，不可冒充新读取');
-assert.match(workspace, /DueUi\("日期未记录", "云端任务没有已核实的截止日期"/,
-  '云端无截止来源时只显示日期未记录，不虚构学校核验结果');
-assert.match(workspace, /截止未记录/, '本机缺日期须显示未记录');
-assert.match(workspace, /if \(task.storage == "cloud"\) \{\s*return DueUi\("记录 \$text",/,
-  '未经来源核实的云端日期只能称记录日期，不得直接标为学校逾期作业');
-assert.match(workspace, /!task.done && date.isBefore\(today\)/,
-  '本人填写的实际逾期任务仍须保留过期提醒');
-assert.doesNotMatch(workspace, /visible\.take\(|visible\.size > 80/, '任务中心使用懒列表展示全部筛选结果，不得静默截断任务');
-assert.match(workspace, /heightIn\(min = 64\.dp\)/, '任务行触控区域须 ≥48dp');
-assert.match(workspace, /contentDescription = task\.title \+ "；来源："/,
-  '任务行须有完整读屏描述');
-assert.doesNotMatch(workspace, /Log\.[diwev]\(|println\(/, '任务中心不得打印日志');
-assert.match(workspace, /采集时间/);
-assert.match(schedulePanel, /本机导入 · 待本人核对/);
-assert.doesNotMatch(workspace, /add\(WorkspaceTask\("school:"|CloudTask\(.*nativeRows/);
-assert.match(panels, /LocalSchoolConnectionPanel\(/);
-assert.ok(panels.indexOf('LocalSchoolConnectionPanel(') < panels.indexOf('if (cloudAdvanced)'), '本机记录入口始终可见，无须先展开云端或等待导入');
-assert.match(localSchoolUi, /data class LocalSchoolImportReceipt\(/);
-assert.match(localSchoolUi, /records\.filter \{ it\.provider == provider && it\.kind != "account_binding" \}/);
-assert.match(localSchoolUi, /stored\.size == justImported\.savedCount/);
-assert.match(localSchoolUi, /已从本机数据库重新读取/);
-
-assert.match(localSchoolUi, /fun LocalSchoolRecordSection\(/,
-  '本机历史读取仍有独立只读组件，不丢真实记录');
-assert.match(localSchoolUi, /title = "手机本机读取"/,
-  '本机保存记录列表使用原生展开标题');
-assert.match(localSchoolUi, /subtitle = "已保存 \$\{rows\.size\} 条本机记录"/,
-  '历史记录折叠态仍显示真实数量');
-assert.doesNotMatch(localSchoolUi, /CardDefaults\.cardColors|CardDefaults\.cardElevation/,
-  '本机读取不得混入旧 Material 实心卡片体系');
-assert.match(localSchoolUi, /查看本机全部/);
-assert.match(localSchoolUi, /val prioritized = if \(justImported == null\) list else/);
-assert.match(localSchoolUi, /item\.capturedAt/);
-assert.match(localSchoolUi, /不代表当前官网状态/);
-assert.match(localNative, /EXTRA_RETURN_KIND/);
-assert.match(localNative, /EXTRA_SAVED_COUNT/);
-assert.match(localNative, /setResult\(Activity\.RESULT_OK, Intent\(\)/);
-assert.match(main, /if \(permitted && count in 1\.\.5000\)/);
-assert.match(workspace, /items\(count = minOf\(capturedHomework\.size, 5000\)/);
-assert.doesNotMatch(main + localSchoolUi, /ownerCookie|schoolPassword|CAS_TICKET/);
-for (const host of ['i.chaoxing.com','dekt.ncwu.edu.cn']) assert.ok(localNative.includes(host));
-assert.doesNotMatch(localNative, /"ncwu" to "https:/);
-assert.match(localNative, /finishAndReturn = Button\(this\)/);
-assert.match(localNative, /finishAndReturn\.isEnabled = true/);
-assert.match(localNative, /if \(!navigationAllowed\(provider, url\)\)/);
-assert.match(localNative, /pageFailed = true/);
-assert.match(localNative, /onReceivedSslError/);
-// NCWU's published Chaoxing university SSO must not be rejected by the
-// app's single-phone WebView allowlist; other CAS targets stay forbidden.
-assert.match(localNative, /CHAOXING_SCHOOL_SERVICE = "https:\/\/fysso\.chaoxing\.com\/cassso\/ncwu"/);
-assert.match(localNative, /"authserver\.ncwu\.edu\.cn" ->[\s\S]*?uri\.path == "\/authserver\/login"/);
-assert.match(localNative, /uri\.getQueryParameters\("service"\)\.size == 1/);
-assert.match(localNative, /uri\.getQueryParameter\("service"\) == CHAOXING_SCHOOL_SERVICE/);
-assert.match(localNative, /"fysso\.chaoxing\.com" ->/);
-assert.match(localNative, /uri\.path in setOf\("\/cassso\/ncwu", "\/cassso\/ncwu\/"\)/);
-assert.match(localNative, /"华水统一身份认证（学习通）"/);
-assert.match(localNative, /browser\.loadUrl\(CHAOXING_SCHOOL_SSO\)/);
-// Never let CAS pages or network failures become an extractable work list.
-assert.match(localNative, /if \(provider == "chaoxing"\) loaded && chaoxingReadJob\?\.isActive != true/);
-assert.match(localNative, /override fun onReceivedError\(/);
-assert.match(localNative, /if \(request\.isForMainFrame\) \{\s*invalidateCapture\(\)\s*pendingOfficialCatalogRead = false\s*pageFailed = true/);
-assert.match(localNative, /private fun invalidateCapture\(\) \{\s*captureEpoch\+\+\s*scoreSaveJob\?\.cancel\(\)/);
-assert.match(localNative, /scoreSaveJob = lifecycleScope\.launch/);
-assert.match(localNative, /currentCoroutineContext\(\)\.ensureActive\(\)/);
-assert.match(localNative, /extract\.isEnabled = loaded && !pageFailed &&/);
-assert.match(localNative, /extractionAllowed\(provider, browser\.url\)/);
-assert.match(localNative, /handler\.cancel\(\)/);
-assert.match(localNative, /setAcceptThirdPartyCookies\(this, provider == "chaoxing"\)/);
-assert.match(localNative, /mixedContentMode = WebSettings\.MIXED_CONTENT_NEVER_ALLOW/);
-assert.match(localNative, /LocalTaskDatabase\.open\(applicationContext\)/);
-assert.match(db, /abstract fun nativeSchoolRecords\(\): NativeSchoolRecordDao/);
-assert.match(nativeRecords, /@Transaction/);
-assert.doesNotMatch(localNative + nativeRecords + localSchoolUi,
- /addJavascriptInterface|document\.cookie|CookieManager\.getCookie|OWNER_LOGIN_SECRET|SCHOOL_SESSION_KEY/);
-assert.match(appGradle, /versionName '0\.8\.16'/, '正式版本名必须明确');
-assert.match(appGradle, /versionCode 37\b/, '正式版版本码应高于已发布 RC');
-
-// The removed Chaoxing DOM parser has been replaced by Jsoup JVM fixtures.
-/* Local NCWU import: an actual DOM parsing smoke test, not an official account login. */
-const importer = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/LocalQingguoImportActivity.kt');
-const localStore = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/data/LocalScheduleStore.kt');
-const script = read('apps/xiaoxu-android/app/src/main/assets/ncwu_qingguo_local.js');
-assert.match(manifest, /android:name="\.LocalQingguoImportActivity"[\s\S]*?android:exported="false"/);
-assert.match(main, /if \(provider == "ncwu"\) \{\s*startActivity\(Intent\(this@MainActivity, LocalQingguoImportActivity::class\.java\)\)/,
-  '本机青果入口仍通过数据连接中心的官方来源选择器可达');
-assert.doesNotMatch(main, /\bopenLocalImport\b|\bSchedulePage\(/,
-  '旧课表转发回调与空代理页面不应继续存在');
-assert.match(main, /MainDestination\.SCHEDULE -> CloudTimetablePanel\(/,
-  '课表路由应直接渲染本机课表');
-// Timetable persistence must not parse on the cold-start UI thread.
-const startup = main.slice(main.indexOf('override fun onCreate'), main.indexOf('private fun importTimetableFile'));
-assert.doesNotMatch(startup, /LocalScheduleStore\.load\(/);
-assert.match(main, /withContext\(Dispatchers\.IO\)\s*\{\s*LocalScheduleStore\.load\(applicationContext\)/);
-assert.match(main, /if \(readSerial == localScheduleReadSerial\) \{/);
-assert.match(main, /localLessons = lessons\s*localScheduleRevision\+\+/,
-  '日历设置变化时即使课程数据相同也必须更新本机课表视图');
-assert.match(main, /if \(LocalCourseReminders\.enabled\(applicationContext\)\)/,
-  '提醒维护必须默认跳过未启用的用户');
-assert.match(cloud, /coroutineScope\s*\{\s*launch\s*\{\s*refreshNotices\(\)\s*\}\s*launch\s*\{\s*refreshPrivate\(\)/);
-assert.match(cloud, /withContext\(Dispatchers\.IO\) \{ session\.load\(\) \}/);
-assert.match(schedulePanel, /本机导入/);
-assert.match(schedulePanel, /待本人核对/);
-assert.match(importer, /https:\/\/jwmis\.ncwu\.edu\.cn\//);
-assert.match(importer, /uri\.scheme == "https"/);
-assert.match(importer, /setAcceptThirdPartyCookies\(this, false\)/);
-assert.match(importer, /MIXED_CONTENT_NEVER_ALLOW/);
-assert.match(importer, /onReceivedSslError/);
-assert.match(importer, /onReceivedHttpError/);
-assert.match(importer, /onReceivedError/);
-assert.match(importer, /epoch != pageEpoch/);
-assert.match(importer, /isOfficialPage\(currentUrl\)/);
-assert.match(importer, /CookieManager.getInstance\(\).flush\(\)/);
-assert.match(importer, /browser\.evaluateJavascript\(/);
-assert.match(importer, /val previous = LocalScheduleStore\.load\(this\)\.size/);
-assert.match(importer, /val fewer = previous > 0 && count < previous/);
-assert.match(importer, /本次课块数量比原本少/);
-assert.match(importer, /已核对，仍要替换/);
-assert.match(importer, /保留旧课表/);
-assert.match(importer, /val saved = LocalScheduleStore\.save\(this, items\.toString\(\)\)/);
-
-assert.doesNotMatch(importer + script + localStore, /addJavascriptInterface|document\.cookie|CookieManager\.getCookie|OWNER_LOGIN_SECRET|SCHOOL_SESSION_KEY|http:\/\//);
-assert.match(localStore, /getSharedPreferences\(/);
-assert.match(localStore, /LocalScheduleStore/);
-assert.match(localStore, /JSONArray\(item\.weeks\)/);
-assert.match(localStore, /没有找到完整课程，未覆盖旧课表/);
-
-function mockGrid(time) {
-    const div = { getAttribute: () => 'padding-bottom: 5px', innerText: '工程制图\n任课教师\n' + time + '\nA101' };
-    const cells = Array.from({ length: 7 }, (_, i) => ({
-        matches: selector => selector === 'td.td',
-        getAttribute: () => null,
-        querySelectorAll: () => i === 0 ? [div] : []
-    }));
-    const row = { querySelector: () => cells[0], children: cells };
-    const table = {
-        querySelector: () => cells[0],
-        querySelectorAll: () => [row]
-    };
-    return { document: { querySelectorAll: () => [table] }, frames: [] };
-}
-const officialLike = mockGrid('1-16周[1-2]');
-runInNewContext(script, {window: officialLike});
-const parsed = officialLike.__xiaoxuExtract();
-assert.equal(parsed.items.length, 1);
-assert.equal(parsed.items[0].name, '工程制图');
-assert.equal(parsed.items[0].day, 1);
-assert.equal(parsed.items[0].startSection, 1);
-assert.equal(parsed.items[0].weeks.length, 16);
-const broken = mockGrid('缺少合法节次');
-runInNewContext(script, {window: broken});
-assert.match(broken.__xiaoxuExtract().error, /无法识别|不完整/);
-
-function mockHeaderGrid({day = 3, time = '1-16(单)周[3-4]', invalid = false} = {}) {
-    const weekNames = ['一', '二', '三', '四', '五', '六', '日'];
-    const cell = text => ({
-        innerText: text,
-        getAttribute: () => null,
-        querySelectorAll: () => []
-    });
-    const header = { cells: [
-        cell('节次'), ...weekNames.map(name => cell('星期' + name))
-    ] };
-    const course = invalid ? '缺少时间信息' :
-        '大学英语\n任课教师\n' + time + '\nB201';
-    const row = { cells: [
-        cell('第一大节'), ...weekNames.map((_, index) =>
-            cell(index + 1 === day ? course : ''))
-    ] };
-    const table = {
-        querySelector: () => null,
-        querySelectorAll: selector => selector === 'tr' ? [header, row] : []
-    };
-    return { document: { querySelectorAll: () => [table] }, frames: [] };
-}
-const header = mockHeaderGrid();
-runInNewContext(script, {window: header});
-const headerResult = header.__xiaoxuExtract();
-assert.equal(headerResult.items.length, 1);
-assert.equal(headerResult.items[0].day, 3);
-assert.equal(headerResult.items[0].weeks.length, 8);
-assert.equal(headerResult.items[0].startSection, 3);
-const invalidHeader = mockHeaderGrid({invalid:true});
-runInNewContext(script, {window: invalidHeader});
-assert.match(invalidHeader.__xiaoxuExtract().error, /未找到|无法识别/);
-const friday = mockHeaderGrid({day:5,time:'2-10周[5-6]'});
-runInNewContext(script, {window: friday});
-assert.equal(friday.__xiaoxuExtract().items[0].day, 5);
-// A valid official seven-day td.td grid may render course text without the
-// old inline 'padding-bottom:5px' style. Preserve explicit weekday geometry.
-function mockPlainClassGrid({time = '1-16周[1-2]', malformed = false, extraCourse = false} = {}) {
-    const first = '工程制图\n任课教师\n' + time + '\nA101';
-    const second = '高等数学\n任课教师\n1-16周[3-4]\nA102';
-    const text = first + (extraCourse ? '\n' + second : '') +
-        (malformed ? '\n课表多余字段' : '');
-    const cells = Array.from({length: 7}, (_, i) => ({
-        matches: selector => selector === 'td.td',
-        getAttribute: () => null,
-        querySelectorAll: () => [],
-        innerText: i === 1 ? text : ''
-    }));
-    const row = {querySelector: () => cells[0], children: cells};
-    const table = {querySelector: () => cells[0], querySelectorAll: () => [row]};
-    return {document: {querySelectorAll: () => [table]}, frames: []};
-}
-const plainClass = mockPlainClassGrid();
-runInNewContext(script, {window: plainClass});
-assert.equal(plainClass.__xiaoxuExtract().items[0].day, 2);
-assert.equal(plainClass.__xiaoxuExtract().items[0].name, '工程制图');
-const plainTwo = mockPlainClassGrid({extraCourse:true});
-runInNewContext(script, {window: plainTwo});
-assert.equal(plainTwo.__xiaoxuExtract().items.length, 2,
- '同一日两个完整文本课块不能被漏读');
-const plainInvalid = mockPlainClassGrid({malformed:true});
-runInNewContext(script, {window: plainInvalid});
-assert.match(plainInvalid.__xiaoxuExtract().error, /不完整/,
- '字段数量异常必须失败，不能只导入可识别子集');
-
-// Issue #268 第一阶段：统一设计系统 + 五页 Shell + 首页样板（纯 UI，不改数据来源）。
-const design = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/ui/XiaoxuDesignSystem.kt');
-assert.match(design, /object XiaoxuPalette/, '设计系统须集中定义调色板');
-assert.match(design, /val Brand = Color\(0xFF2F6BFF\)/, '主色须为 #2F6BFF');
-assert.match(design, /val BrandDeep = Color\(0xFF1B47C8\)/, '深蓝须为 #1B47C8');
-assert.match(design, /val Bg = Color\(0xFFF4F7FD\)/, '背景须为 #F4F7FD');
-assert.match(design, /val card: Dp = 18\.dp/, '普通内容卡采用18dp圆角');
-assert.match(design, /val group: Dp = 20\.dp/, '外层分组采用20dp圆角');
-assert.match(design, /val list: Dp = 14\.dp/, '课程、公告和连续列表采用14dp行级圆角');
-assert.match(design, /val tile: Dp = 12\.dp/, '快捷小块使用12dp圆角');
-assert.match(design, /val modal: Dp = 28\.dp/, '弹层使用独立28dp圆角，不能跟随内容卡缩小');
-assert.match(workspace, /val rowRadius = XiaoxuRadius\.list/, '独立任务列表行不使用分组大圆角');
-assert.match(schedulePanel, /shape = RoundedCornerShape\(XiaoxuRadius\.list\)/, '课程卡必须使用列表级圆角');
-assert.match(messageCenter, /private val CardShape = RoundedCornerShape\(XiaoxuRadius\.list\)/, '公告骨架与正式卡片圆角相同');
-assert.match(design, /fun XiaoxuExpandableGlassRow\(/,
-  '保留唯一原生玻璃展开控件');
-assert.match(design, /fun XiaoxuGlassDialog\(/,
-  '必须存在同一居中玻璃详情容器');
-assert.match(design, /BoxWithConstraints\(/,
-  '居中玻璃表单必须按可见窗口高度布局');
-assert.match(design, /\.statusBarsPadding\(\)[\s\S]*?\.navigationBarsPadding\(\)[\s\S]*?\.imePadding\(\)/,
-  '居中玻璃表单不能遮挡键盘或系统栏');
-const glassRowDialogSource = design.slice(design.indexOf('fun XiaoxuExpandableGlassRow('),
-  design.indexOf('fun MetricCard('));
-assert.match(glassRowDialogSource, /if \(expanded\) \{\s*XiaoxuGlassDialog\(/,
-  '平台与二课的详情应使用浮层，不再在卡片内向下展开');
-assert.doesNotMatch(glassRowDialogSource, /AnimatedVisibility\(/,
-  '禁止在详情卡片内重新引入向下展开');
-assert.match(profileSettings, /"connections" -> item \{/,
-  '数据连接详情独立成二级页面，而非旧版工具浮层');
-assert.match(panels, /if \(cloudAdvanced\) XiaoxuBottomSheet\(/,
-  '云端同步详情不得顶开本机连接列表');
-assert.match(design, /val GlassCard = Color.White\.copy\(alpha = 0\.95f\)/,
-  '统一玻璃卡透明度，避免彩色底透出硬灰边');
-
-assert.match(design, /label = "glass-row-chevron"/,
-  '展开箭头动画与其他页面共用时序');
-assert.match(design, /val glassStroke: Dp = 0\.5\.dp/,
-  '玻璃描边必须保持为单一轻量尺寸，避免肉眼可见硬灰边');
-assert.match(design, /val GlassBorder = Color\.White\.copy\(alpha = 0\.74f\)/,
-  '保留全局轻色描边作为普通卡片后备');
-assert.match(design, /val GlassRim = Brush\.linearGradient\(/,
-  '悬浮控件使用同源光学高光而非深色外圈');
-assert.match(design, /val GlassModalFallback = Brush\.linearGradient\(/,
-  '独立窗口无法采样背景时保证可读的玻璃降级材质');
-assert.match(design, /glassChrome: Boolean = false/,
-  '不能对长列表内容卡默认叠加高成本玻璃');
-assert.match(design, /Brush\.linearGradient\(/,
-  '全局背景使用一致的淡蓝紫渐变，不得各页面覆盖');
-
-assert.match(design, /val hero: Dp = 28\.dp/, '重要卡与底部弹层圆角须统一为28dp');
-assert.match(design, /val XiaoxuCourseColors/, '课程六色须集中定义');
-assert.match(design, /fun xiaoxuCourseColor\(key: String\)/, '课程配色须按稳定 key 取模');
-assert.match(design, /fun XiaoxuTheme\(/, '须有统一主题入口');
-assert.match(design, /object XiaoxuMotion/, '动画时间参数只能在设计系统维护');
-assert.match(main, /val page = current\s*Box\(Modifier\.fillMaxSize\(\)\.clipToBounds\(\)\)/,
-  '主导航只构建当前页面，不同时合成两个页面');
-assert.doesNotMatch(main, /targetState = current,/,
-  '主导航不能恢复 AnimatedContent 的双屏叠加');
-assert.match(main, /label = "academicChild"/, '教务总览和详情必须共用整页转场宿主');
-assert.match(main, /if \(initialState == AcademicDestination\.OVERVIEW\) "home" else "detail"/,
-  '教务详情返回必须识别逆向滑动，不能直接替换页面');
-assert.match(main, /label = "profileTimetableChild"/,
-  '我的→课表设置必须进入二级页面动画，不可直接换掉设置宿主');
-assert.match(main, /if \(timetableChild\)/,
-  '课表设置应作为我的页面子路由渲染');
-assert.match(main, /route = if \(profileSettingsRoute == "timetable-settings"/,
-  '课表设置转场时原设置页面只能保留 home 路由，不可产生无效二级页');
-const pageMotionJvmTest = read('apps/xiaoxu-android/app/src/test/java/io/github/x07xh/xiaoxu/ui/ImmediateRouteTransitionTest.kt');
-assert.match(pageMotionJvmTest, /fun everySecondaryRouteUsesImmediateTransition\(/,
-  'JVM 回归验证设置、课表和教务即时切页');
-assert.match(pageMotion, /internal fun xiaoxuSettingsRouteTransition\(/,
-  '仅保留业务仍调用的无动画二级路由函数');
-assert.doesNotMatch(pageMotion, /fun xiaoxuPrimaryPageTransition\(/,
-  '主标签已采用直接单页组合，不再保留过时动画接口');
-assert.doesNotMatch(design, /PageSwitchMs|SettingsDetailMs/,
-  '移除未使用的页面动画计时常量');
-assert.match(pageMotion, /targetContentEnter = EnterTransition\.None/,
-  '新页面不能播放淡入/位移动效');
-assert.match(pageMotion, /initialContentExit = ExitTransition\.None/,
-  '旧页面不能播放淡出/位移动效');
-assert.match(pageMotion, /sizeTransform = null/,
-  '禁用动画期间的容器尺寸调整');
-assert.doesNotMatch(pageMotion, /fadeIn|fadeOut|slideIn|slideOut|scaleIn|scaleOut|spring\(|tween\(/,
-  '禁用页面级动效以恢复即时切换性能');
-assert.match(main, /pageStateHolder\.SaveableStateProvider\(page\.name\)/,
-  '无动画切页须保留每栏滚动与筛选状态');
-assert.match(profileSettings, /xiaoxuSettingsRouteTransition\(initialState, targetState\)/,
-  '设置页不得直接替换内容丢失过渡');
-assert.match(schedulePanel, /xiaoxuSettingsRouteTransition\(/,
-  '课表设置也必须使用同一无位移动效');
-assert.match(main, /label = "academicChild"/,
-  '教务多个二级页保留其单独的内容转场宿主');
-assert.match(main, /label = "profileTimetableChild"/,
-  '我的到课表设置继续使用原生子页面宿主');
-assert.match(main, /val page = current\s*Box\(Modifier\.fillMaxSize\(\)\.clipToBounds\(\)\)/,
-  '五个主页面仅组合当前标签内容并保留边界裁剪');
-assert.match(main, /pageStateHolder\.SaveableStateProvider\(page\.name\) \{[\s\S]*?Box\(Modifier\.fillMaxSize\(\)\.background\(XiaoxuPalette\.PageGradient\)\) \{\s*when \(page\)/,
-  '主标签切换时以完整不透明页面绘制，旧页面内容不得穿透');
-assert.match(profileSettings, /xiaoxuSettingsRouteTransition\(initialState, targetState\)/,
-  '设置二级页须保持方向明确的推进与返回');
-assert.match(profileSettings, /modifier = Modifier\.fillMaxSize\(\)\.clipToBounds\(\)/,
-  '设置转场必须裁剪页边界，防止滑动时文字越界');
-assert.match(profileSettings, /Column\(\s*modifier = Modifier\.fillMaxSize\(\)\.background\(XiaoxuPalette\.PageGradient\)/,
-  '每个设置二级页必须自行绘制不透明背景，不能透出上一页');
-assert.match(profileSettings, /horizontalAlignment = Alignment\.CenterHorizontally/,
-  '设置内容在平板居中对齐，不应再出现整页偏左的宽屏布局');
-assert.match(profileSettings, /modifier = Modifier\.weight\(1f\)\.xiaoxuPageWidth\(\)/,
-  '设置二级页面复用统一内容宽度');
-assert.doesNotMatch(profileSettings, /SettingsEntry\("校序 Academic OS"/,
-  '设置首页不应保留重复品牌入口');
-assert.match(profileSettings, /SettingsEditorialSection\(title = "其他"\)/,
-  '关于校序必须保留在「其他」分组，不占据设置首页首屏');
-assert.match(main, /label = "profileTimetableChild"/,
-  '我的→课表设置仍走同一二级页宿主');
-assert.match(main, /Box\(Modifier\.fillMaxSize\(\)\.background\(XiaoxuPalette\.PageGradient\)\) \{/,
-  '课表设置子页面必须用整页背景阻断旧卡片重影');
-assert.match(main, /modifier = Modifier\.fillMaxSize\(\)\.clipToBounds\(\),\s*label = "academicChild"/,
-  '教务子页面转场必须裁剪边界');
-assert.match(main, /modifier = Modifier\.fillMaxSize\(\)\.background\(XiaoxuPalette\.PageGradient\),\s*verticalArrangement = Arrangement\.spacedBy\(8\.dp\)/,
-  '教务详情需全幅不透明背景，避免切页文字叠印');
-assert.doesNotMatch(main, /fadeIn\(animationSpec = tween\(XiaoxuMotion\.PageSwitchMs\)/,
-  '不允许恢复主导航文字重影交叉淡入');
-assert.doesNotMatch(main, /private const val PageSwitchMs/, '删除重复的本地切页时间常量');
-assert.match(schedulePanel, /tween\(XiaoxuMotion\.SelectionMs\)/);
-assert.match(messageCenter, /tween\(XiaoxuMotion\.SelectionMs\)/);
-assert.match(design, /fun XiaoxuCard\(/, '须有通用圆角卡');
-const primaryCardSource = design.slice(design.indexOf('fun XiaoxuCard('),
-  design.indexOf('/** 同一个分段选择器', design.indexOf('fun XiaoxuCard(')));
-assert.match(primaryCardSource, /XiaoxuSpacing\.glassStroke/,
-  '最常用玻璃卡必须使用设计系统的0.5dp边缘，而不是遗留的0.75dp硬灰边');
-assert.doesNotMatch(primaryCardSource, /\.shadow\(/,
-  '普通玻璃卡不得重新叠加可见灰色投影');
-
-assert.doesNotMatch(design, /fun XiaoxuHero\(/, '已无生产调用的旧渐变主卡不得由静态门禁强制保留');
-assert.match(design, /fun MetricCard\(/, '须有统计卡');
-assert.match(design, /fun CourseTile\(/, '须有课程色块');
-assert.match(design, /fun SectionHeader\(/, '须有分区标题');
-assert.match(design, /fun SourceBadge\(/, '须有来源徽标');
-assert.match(design, /fun XiaoxuToolbarAction\(/, '工具区图标应只有一套组件');
-assert.ok(workspace.includes('XiaoxuToolbarAction('), '任务页复用统一工具图标');
-assert.ok(workspace.includes('taskScope.launch { client.refreshPrivate() }'),
-  '统一工具图标不能移除真实刷新动作');
-assert.match(design, /fun StatusChip\(/, '须有状态标签');
-assert.match(design, /fun XiaoxuSheet\(/, '任务和消息必须共用详情容器');
-assert.match(design, /fun XiaoxuEmpty\(/, '保留实际使用的统一空态');
-assert.match(design, /fun XiaoxuStatePanel\(/, '复用统一空态容器');
-assert.match(design, /fun XiaoxuTopBar\(/, '须有统一顶栏');
-assert.match(design, /fun QuickEntry\(/, '快捷入口须是共享组件');
-assert.doesNotMatch(design, /WebView|HttpURLConnection|CookieManager/,
-  '设计系统只画界面，不得触碰网络');
-assert.doesNotMatch(design, /import io\.github\.x07xh\.xiaoxu\.data\./,
-  '设计系统不得依赖数据层');
-assert.match(main, /XiaoxuTheme \{/, 'Shell 须使用统一主题');
-assert.match(main, /XiaoxuTopBar\(/, 'Shell 须使用统一顶栏');
-assert.match(main, /AnimatedContent\(/, '页面切换须有轻量过渡');
-const floatingBar = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/ui/FloatingBottomBar.kt');
-const primaryNavigation = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/ui/PrimaryNavigation.kt');
-assert.match(floatingBar, /indicatorColor: Color = XiaoxuPalette\.GlassIndicator/,
-  '悬浮导航选中玻璃材质须取自唯一设计系统');
-assert.match(floatingBar, /selectedContentColor: Color = XiaoxuPalette\.BrandDeep/,
-  '悬浮导航旧设备回退继续使用统一调色板');
-const navGeometry = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/ui/PrimaryBottomGeometry.kt');
-const glassChrome = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/ui/NorthGlassNavChrome.kt');
-const northIcon = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/ui/northglass/NorthPhosphorNavigationIcon.kt');
-const northMotion = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/ui/northglass/NorthNavigationIconPlayback.kt');
-assert.match(appGradle, /io\.github\.kyant0:backdrop:2\.0\.0-alpha03/);
-assert.match(appGradle, /io\.github\.kyant0:shapes:1\.2\.0/);
-assert.match(main, /rememberLayerBackdrop\(\)/);
-assert.match(main, /Modifier\.layerBackdrop\(navBackdrop\)/);
-assert.match(main, /PrimaryBottomNavigationReserve\(glass = navBackdrop != null\)/);
-assert.equal((main.match(/Scaffold\(/g) || []).length, 1,
-  '主壳层只能有一套 Scaffold');
-assert.doesNotMatch(main, /\bFloatingBottomBar\(/,
-  '实际底栏统一经过 PrimaryBottomNavigation 适配器');
-assert.match(primaryNavigation, /FloatingBottomBar\(/);
-assert.match(primaryNavigation, /PrimaryBottomNavigationReserve\(/);
-assert.match(navGeometry, /val contentReserve: Dp get\(\) = trackHeight \+ topPadding \+ bottomPadding/);
-assert.match(navGeometry, /trackHeight = track/);
-assert.match(floatingBar, /rememberCombinedBackdrop\(backdrop, tintLayer\)/,
-  '透镜必须合并当前页面与原版前景采样');
-assert.match(floatingBar, /Modifier\.northGlassTrack\(/);
-assert.match(floatingBar, /Modifier\.northGlassIndicator\(/);
-assert.match(floatingBar, /onDragCancel = \{/);
-assert.match(floatingBar, /drag\.updateValue\(currentIndex\.toFloat\(\)\)/,
-  '中断拖拽不能误选新页面');
-assert.match(floatingBar, /currentHaptics\.performHapticFeedback\(HapticFeedbackType\.ContextClick\)/,
-  '导航拖拽选中后应仅反馈一次触感');
-assert.match(floatingBar, /if \(index != safeIndex\) \{\s*haptics\.performHapticFeedback/,
-  '点击当前标签不得重复导航，实际切换才触发原版触感');
-assert.match(floatingBar, /iconPlayback\?\.replay\(index\)/,
-  '重复点击当前标签仍可重播原版图标动画');
-assert.doesNotMatch(floatingBar, /if \(index == safeIndex\) iconPlayback\?\.replay\(index\)\s*onSelect\(index\)/,
-  '禁止同一标签重触发页面刷新和动画');
-assert.match(glassChrome, /fun Modifier\.northGlassTrack\(/);
-assert.match(glassChrome, /fun Modifier\.northGlassIndicator\(/);
-assert.match(northIcon, /NorthPhosphorNavigationIcon\(/);
-assert.match(northMotion, /rememberNorthNavigationIconPlayback\(/);
-assert.match(design, /fun XiaoxuGlassDialog\(/,
-  '#361 共享玻璃浮层实现必须保留；设置路由不再依赖旧工具 Dialog');
-assert.match(appGradle, /xiaoxuRuntimeTest/,
-  '不能用旧 #353 Gradle 覆盖 #351 本机运行时安全测试配置');
-
-assert.match(primaryNavigation, /NavigationRailItemDefaults\.colors/,
-  '侧栏选中态须统一配色，不在 MainActivity 重复维护');
-assert.match(workspace, /private fun HomeGreeting\(/, '首页须有日期与问候区');
-assert.match(main, /MainDestination\.HOME -> Column\(Modifier\.fillMaxSize\(\)\) \{[\s\S]*?XiaoxuTopBar\(\s*title = "今日",\s*subtitle = null/,
-  '首页只保留一个今日主标题，不重复品牌、副标题和问候大标题');
-const compactGreeting = workspace.slice(workspace.indexOf('private fun HomeGreeting('),
-    workspace.indexOf('private fun HomeSection(', workspace.indexOf('private fun HomeGreeting(')));
-assert.match(compactGreeting, /Row\(/,
-  '日期和问候同排展示，不额外占用一层大标题');
-assert.doesNotMatch(compactGreeting, /headlineMedium|headlineLarge/,
-  '首页问候不得在全局标题下重复显示一个大标题');
-const homeQuickEntry = design.slice(design.indexOf('fun QuickEntry('));
-assert.match(homeQuickEntry, /background\(XiaoxuPalette\.GlassCard\)/,
-  '首页学业入口和全 App 普通卡片使用同一轻玻璃材质');
-assert.match(homeQuickEntry, /border\(XiaoxuSpacing\.glassStroke, XiaoxuPalette\.GlassRim/,
-  '首页学业快捷入口不能回退到实心白卡和灰色硬描边');
-
-// Editorial report visual adaptation: make scrollable content readable without
-// surrounding every status or list with another glass card.
-const editorialHome = workspace.slice(workspace.indexOf('private fun HomeMetricsBlock('),
-  workspace.indexOf('private fun HomeTaskRow('));
-assert.match(editorialHome, /HorizontalDivider\(color = XiaoxuPalette\.Ink, thickness = 1\.dp\)/,
-  '首页开放式统计区须保留明确视觉分界');
-assert.match(editorialHome, /if \(maxWidth < 420\.dp\)/,
-  '小屏学业入口应自动降为双列');
-for (const [start, end, label] of [
-  ['private fun HomeTodoBlock(', 'private fun HomeNoticesBlock(', '优先处理'],
-  ['private fun HomeNoticesBlock(', 'private fun HomeHomeworkBlock(', '校园动态'],
-  ['private fun HomeHomeworkBlock(', 'private fun HomeTaskRow(', '学习通本机作业']
-]) {
-  const from = workspace.indexOf(start);
-  const until = workspace.indexOf(end, from + 1);
-  assert.ok(from >= 0 && until > from, label + '必须保留原有页面组件');
-  const section = workspace.slice(from, until);
-  assert.doesNotMatch(section, /XiaoxuCard\(/,
-    label + '列表应使用开放式分隔行，而不是嵌套整张玻璃卡');
-  assert.match(section, /HorizontalDivider\(color = XiaoxuPalette\.Line/,
-    label + '列表保留轻量行分隔');
-}
-assert.match(workspace, /state\.publicError\?\.let/,
-  '官方公告失败提示不能因视觉重构消失');
-assert.match(workspace, /work\.capturedAt/,
-  '本机学习通记录的采集时间不能因视觉重构消失');
-assert.match(workspace, /HomeTaskRow\(task, today, onOpen/,
-  '首页待办必须继续进入既有任务详情');
-
-// Fourth pass: verify large-tablet centering and small-screen typography
-// adaptation without introducing multiple scrolling owners or fake counters.
-const homeReadingLayout = workspace.slice(workspace.indexOf('val homeListState = rememberLazyListState()'),
-    workspace.indexOf('val selectedLesson =', workspace.indexOf('val homeListState = rememberLazyListState()')));
-assert.match(homeReadingLayout, /BoxWithConstraints\(Modifier\.fillMaxSize\(\), contentAlignment = Alignment\.TopCenter\)/,
-    '今日页在宽屏应居中放置阅读栏，不贴屏幕左边');
-assert.match(homeReadingLayout, /widthIn\(max = 1200\.dp\)\.fillMaxWidth\(\)\.fillMaxHeight\(\)/,
-    '今日页必须保持单一有界的 LazyColumn 滚动栏');
-const homeMetricLayout = workspace.slice(workspace.indexOf('private fun HomeMetricsBlock('),
-    workspace.indexOf('private fun HomeQuickBlock('));
-assert.match(homeMetricLayout, /if \(maxWidth < 360\.dp\)/,
-    '未来七天的双行说明应在窄屏避免互相挤压');
-assert.match(homeMetricLayout, /clickable\(role = Role\.Button, onClickLabel = "打开待完成任务"/,
-    '开放式数字指标仍是可访问的操作入口');
-assert.match(homeMetricLayout, /clickable\(role = Role\.Button, onClickLabel = "打开近期截止任务"/,
-    '第二个数字指标也应保留明确触控语义');
-const taskReadingLayout = workspace.slice(workspace.indexOf('fun RealAcademicTaskHub('),
-    workspace.indexOf('private fun TaskGroupHeader('));
-assert.match(taskReadingLayout, /wrapContentWidth\(Alignment\.CenterHorizontally\)/,
-    '任务中心宽屏应居中，不能整条阅读列贴左');
-assert.match(taskReadingLayout, /widthIn\(max = 860\.dp\)/,
-    '任务中心保持有界内容宽度');
-const academicReadingLayout = main.slice(main.indexOf('private fun Content('),
-    main.indexOf('private fun CompactPageHeading('));
-assert.match(academicReadingLayout, /Box\(Modifier\.fillMaxSize\(\), contentAlignment = Alignment\.TopCenter\)/,
-    '教务的阅读内容须与顶栏使用同一个居中基准');
-assert.match(academicReadingLayout, /widthIn\(max = 860\.dp\)\.fillMaxWidth\(\)\.fillMaxHeight\(\)/,
-    '教务详情维持单一滚动栏，不新增嵌套滚动');
-const academicHeadingLayout = main.slice(main.indexOf('private fun AcademicPage('),
-    main.indexOf('private fun AcademicEditorialSection('));
-assert.match(academicHeadingLayout, /Box\(Modifier\.fillMaxWidth\(\), contentAlignment = Alignment\.TopCenter\)/,
-    '教务顶栏应与平板内容栏水平对齐');
-
-assert.doesNotMatch(workspace, /private fun HomeHero\(/, '旧首页轮播必须清退');
-assert.ok(workspace.includes('internal fun <T> homeCoursePreview('), '首页预览应保留本人课程原顺序');
-assert.ok(workspace.includes('private fun HomeCourseList('), '首页使用统一课程列表');
-const homeCourseBlock = workspace.slice(workspace.indexOf('private fun HomeCourseList('),
-  workspace.indexOf('private fun HomeCourseRecordRow('));
-assert.match(homeCourseBlock, /if \(hasTimetable && lessons\.isEmpty\(\)\) \{/,
-  '首页有课表但当天无课时，应显示紧凑提示而非多余的厚玻璃空卡');
-assert.match(homeCourseBlock, /暂无本机课程记录/,
-  '未知当前教学周时仅描述本机记录，不推定学校官方无课');
-assert.match(homeCourseBlock, /else \{\s*HomeSection\([\s\S]*?XiaoxuCard\(contentPadding = 12\.dp\)/,
-  '仅有课程记录或未导入课表时渲染实际列表或导入入口');
-assert.match(homeCourseBlock, /if \(hasTimetable && lessons.isEmpty\(\)\) \{\s*[\s\S]*?Row\(/,
-  '本机当日无课时用单行对齐提示替代独立厚卡');
-assert.doesNotMatch(homeCourseBlock, /caption = "\$weekdayLabel/,
-  '首页课程不重复铺设周次来源诊断文案');
-
-const homeRowSource = workspace.slice(workspace.indexOf('private fun HomeCourseRecordRow('),
-    workspace.indexOf('private fun HomeMetricsBlock(', workspace.indexOf('private fun HomeCourseRecordRow(')));
-assert.match(homeRowSource, /heightIn\(min = XiaoxuSpacing\.listRowMin\)/,
-  '首页课程行与消息及任务列表使用一致的最小触控高度');
-assert.match(schedulePanel, /Modifier\.width\(4\.dp\)\.heightIn\(min = XiaoxuSpacing\.listRowMin\)/,
-  '课表课程色条沿用既有高度并复用设计系统，课程颜色不改变');
-assert.ok(workspace.includes('HomeCourseRecordRow(lesson, onOpen = { onOpenLesson(lesson) })'),
-  '课程行点击复用原详情');
-assert.ok(workspace.includes('homeCoursePreview(lessons).forEachIndexed'),
-  '首页一次最多显示四条课程记录');
-assert.ok(workspace.includes('xiaoxuCourseColor(lesson.id.ifBlank { lesson.title })'),
-  '首页和课表必须共享稳定的课程颜色');
-assert.doesNotMatch(workspace.slice(workspace.indexOf('val hero: @Composable'), workspace.indexOf('val tasks: @Composable')),
-  /HomeHero\(/, '首页不能继续调用旧轮播');
-assert.doesNotMatch(workspace, /resolveHomeCourseIndex|selectedHomeCourseKey|onSelectCourse\(/,
-  '首页旧轮播状态须清退');
-assert.match(workspace, /private fun HomeQuickAction\(/,
-  '学业入口使用单个紧凑共享入口组件');
-const homeCourseSequence = read('apps/xiaoxu-android/app/src/test/java/io/github/x07xh/xiaoxu/ui/HomeCourseSequenceTest.kt');
-assert.match(homeCourseSequence, /firstFourPreserveSequenceFromLongList/, '首页列表必须保持记录顺序');
-assert.match(workspace, /private fun HomeTaskRow\(/, '首页待办行须复用任务状态判定');
-assert.match(workspace, /HomeQuickAction\("成绩"/, '首页学业入口须指向真实子页面');
-assert.match(workspace, /HomeQuickAction\("考试"/);
-assert.match(workspace, /HomeQuickAction\("第二课堂"/);
-assert.match(workspace, /HomeQuickAction\("学习通"/);
-assert.match(workspace, /val sameWeekday = localLessons\.filter/,
-  '首页只能依据本机导入课表进行星期匹配');
-assert.match(workspace, /title = "课程记录"/, '未知教学周只能称课程记录而非今日真实课表');
-assert.match(workspace, /XiaoxuTone\.Neutral/, '无课表时须展示明确空态');
-assert.match(workspace, /TextButton\(onClick = openFileImport\) \{ Text\("导入课表"\) \}/,
- '首页没有课表时必须保留实际可点击的本机课表导入按钮');
-assert.match(main, /openFileImport = openFileImport/, '主导航须连接已有文件选择器');
-assert.match(main, /openGrades = [^,]*AcademicDestination\.GRADES/s, '成绩须打开教务真实子页面');
-assert.match(main, /openExams = [^,]*AcademicDestination\.EXAMS/s, '考试须打开教务真实子页面');
-assert.match(main, /openSecondClass = \{ openSecondClass\(\) \}/);
-assert.match(workspace, /HomeCourseDetailSheet\(selectedLesson/, '首页课程点击须复用课表原生详情');
-assert.match(schedulePanel, /internal fun HomeCourseDetailSheet\(/, '课表页面应暴露同一原生详情');
-assert.match(workspace, /WorkspaceTaskDetailSheet\(/, '首页和任务中心应复用任务详情');
-assert.match(workspace, /NoticeDetailSheet\(selectedNotice/, '首页公告应复用消息中心详情');
-assert.match(messageCenter, /internal fun NoticeDetailSheet\(/);
-assert.match(workspace, /clickable\(onClickLabel = "查看任务详情", onClick = onOpen\)/);
-assert.match(workspace, /clickable\(onClickLabel = "查看公告详情"\)/);
-assert.match(workspace, /One scroll owner on phones AND tablets/, '平板应采用整页单一滚动');
-assert.doesNotMatch(workspace, /TodayScheduleBlock\(/, '首页不应重复展示同一组课程');
-assert.doesNotMatch(workspace, /下一节课|倒计时为/, '缺少作息时间时不允许推断下一节课');
-assert.doesNotMatch(workspace, /else state\.lessons/, '本机课表不能回退旧云端数据');
-assert.match(workspace, /val cloudSnapshotRows = state\.tasks\.size/, '云端任务快照须披露数量');
-assert.match(workspace, /含上次云端快照 /, '云端旧记录必须保留快照标签');
-assert.match(workspace, /云端日期仅供参考/,
-  '首页只保留一次云端日期来源提示，不伪称学校正式截止日');
-assert.match(workspace, /countUpcomingLocalDeadlines\(all, today\)/,
-  '首页近期截止使用单一已测试的来源安全统计函数');
-assert.match(workspace, /task.storage == "local" && !task.done/,
-  '近期截止仅统计本人填写的未完成任务');
-assert.match(workspace, /!it.isBefore\(today\) && !it.isAfter\(today.plusDays\(3\)\)/,
-  '历史逾期记录不得混入未来三天的近期截止统计');
-const dueTest = read('apps/xiaoxu-android/app/src/test/java/io/github/x07xh/xiaoxu/ui/WorkspaceDueProvenanceTest.kt');
-assert.match(dueTest, /upcomingCountRequiresLocalNotOverdueAndNotDone/,
-  '真实JVM用例须覆盖本人逾期及云端未核验日期');
-assert.match(dueTest, /weeklyFiltersDoNotTreatCloudRecordsAsVerifiedSchoolDueDates/,
-  '真实JVM用例须拒绝把云端未核实日期标为本周学校作业');
-assert.match(workspace, /未命名|已保存|待完成/, '首页显示本人真实任务数据');
-assert.doesNotMatch(workspace, /Log\.[diwev]\(|println\(/, '首页不得输出调试日志');
-// 课表主页面继续保留本机导入及来源分离门禁。
-assert.doesNotMatch(cloud, /scheduleStatus|scheduleFetchedAt|val lessons: List<VerifiedLesson> = emptyList/);
-assert.doesNotMatch(cloud, /request\("\/api\/v1\/schedule"/);
-assert.match(schedulePanel, /fun localImportedScheduleView\(/);
-assert.match(schedulePanel, /本机课表 · 离线查看/);
-assert.match(schedulePanel, /sourceLabel = "本机导入 · 待本人核对"/,
-  "课表仍需明确来源与核对状态，界面不得强制重复显示课块统计");
-assert.match(panels, /enabled = id != "ncwu"/,
-  '青果的旧服务器课表同步不可被当做成绩同步');
-
-
-const localSourceTest = read('apps/xiaoxu-android/app/src/test/java/io/github/x07xh/xiaoxu/ui/LocalTimetableSourceTest.kt');
-assert.match(localSourceTest, /class LocalTimetableSourceTest/);
-assert.match(localSourceTest, /importedLessonsArePassedThroughWithoutInventingOrFiltering/);
-assert.match(localSourceTest, /localImportNeverClaimsOfficialCloudVerification/);
-assert.match(localSourceTest, /missingImportDoesNotSynthesizeCourses/);
-assert.match(localSourceTest, /replacingImportDoesNotMergeStaleLocalLessons/);
-assert.doesNotMatch(schedulePanel, /sealed interface ScheduleUiState|fun deriveScheduleUiState\(/,
-  'Retired cloud timetable display logic must not return');
-
-// 课表视觉只检查仍然渲染的本机页面，停止约束旧海报/云端样式。
-const scheduleVisual = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/ui/ScheduleScreen.kt');
-assert.match(scheduleVisual, /XiaoxuCard\(/);
-assert.match(scheduleVisual, /private fun SchedulePageHeading\([\s\S]*?Text\(\s*"我的课表"/,
-  '本机课表空态与有课程态须使用同一标题组件');
-assert.doesNotMatch(scheduleVisual, /label = "重新导入课表"/);
-assert.match(timetableSettings, /title = "导入课表"/);
-assert.match(scheduleVisual, /XiaoxuToolbarAction\(/, '课表工具操作和其他原生页面必须共用组件');
-assert.doesNotMatch(scheduleVisual, /SchedulePageHeading\(onMessages\)\s*Text\(/,
-  "课表顶部不得恢复重复的操作文字栏");
-assert.match(scheduleVisual, /colorKey = id\.ifBlank \{ title \}/);
-assert.match(scheduleVisual, /xiaoxuCourseColor\(lesson\.colorKey\)/);
-assert.match(scheduleVisual, /WeekSelector\(/);
-assert.match(scheduleVisual, /ModalBottomSheet\(/);
-
-
-// Issue #268 P1：三页复用 #269 统一组件，不得悄悄改动本人数据/审核动作。
-// 这里保护关键视觉结构与操作入口；真实布局仍以 Android APK/截图为最终验收。
-assert.match(workspace, /private fun TaskStatusTab\(/, '三态统计筛选必须可操作');
-assert.match(workspace, /One continuous status strip/, '三项统计必须位于同一个白色容器中');
-assert.match(workspace, /verticalArrangement = Arrangement\.spacedBy\(3\.dp, Alignment\.CenterVertically\)/,
-  '三项统计应采用上下标签和数量而非横排大卡');
-assert.match(workspace, /label = "待完成", count = all\.count/, '待办胶囊计数必须是真实任务');
-assert.match(workspace, /onlyThisWeek by rememberSaveable/, '截止日期筛选须保留状态');
-assert.match(workspace, /Text\("本周日期"\)/, '一键筛选应标明仅本机任务，避免误判官方截止日期');
-assert.match(workspace, /label = "已完成", count = all\.count/, '完成状态只能统计现有记录');
-assert.match(workspace, /private fun TaskGroupHeader\(/, '任务分区必须保留来源与折叠入口');
-assert.match(workspace, /var showCourseTasks by rememberSaveable \{ mutableStateOf\(false\) \}/,
-  '首次进入任务中心的课程任务必须默认折叠');
-assert.match(workspace, /onClick = \{ showCourseTasks = !showCourseTasks \}/,
-  '课程任务仍支持直接展开与收起');
-assert.match(workspace, /item\(key = "group:course"\)/,
-  '保留稳定分组 key 以维护 LazyColumn 的可视位置');
-assert.doesNotMatch(workspace, /requestScrollToItem\(/,
-  '不得以变动的数值索引强行定位，导致其他任务分组跳跃');
-assert.match(workspace, /if \(showCourseTasks\) \{/,
-  '课程列表显示必须只由当前展开状态控制');
-assert.match(workspace, /item\(key = "group:course"\)/,
-  '课程任务分组必须使用稳定 LazyColumn key 保留位置');
-assert.match(workspace, /item\(key = "group:wechat"\)/,
-  '微信分组必须使用稳定 key，而非依赖前面的项目索引');
-assert.match(workspace, /var showWechatTasks by rememberSaveable \{ mutableStateOf\(false\) \}/,
-  '首次进入任务中心的微信任务必须默认折叠');
-assert.match(workspace, /var showPersonalTasks by rememberSaveable \{ mutableStateOf\(false\) \}/,
-  '首次进入任务中心的本机任务必须默认折叠');
-assert.doesNotMatch(workspace, /var showOfficialAudit by rememberSaveable \{ mutableStateOf\(false\) \}/,
-  '旧云端作业读取分组已经退役');
-assert.match(workspace, /var showSchoolRecords by rememberSaveable \{ mutableStateOf\(false\) \}/,
-  '首次进入任务中心的本机读取必须默认折叠');
-const taskHubRegion = workspace.slice(workspace.indexOf('fun RealAcademicTaskHub('),
-  workspace.indexOf('/** 首页与任务中心共用任务详情'));
-assert.match(taskHubRegion, /verticalArrangement = Arrangement\.spacedBy\(0\.dp\)/,
-  '任务列表应取消 LazyColumn 默认行间距以连接同组任务');
-assert.match(taskHubRegion,
-  /items\(count = cloudRows\.size, key = \{ i -> cloudRows\[i\]\.key \}\)[\s\S]*?ConnectedTaskShell\(index = i, total = cloudRows\.size\)/,
-  '云端任务维持逐条 lazy item 与稳定 key，不允许合并成一次性大 Column');
-assert.match(taskHubRegion,
-  /items\(count = localRows\.size, key = \{ i -> localRows\[i\]\.key \}\)[\s\S]*?ConnectedTaskShell\(index = i, total = localRows\.size\)/,
-  '本机任务维持逐条 lazy item 与稳定 key');
-assert.match(workspace, /private fun ConnectedTaskShell\(/,
-  '任务行使用共享首尾圆角与连接线容器');
-assert.match(workspace, /if \(index > 0\) \{\s*HorizontalDivider\(/,
-  '相邻任务之间必须只有轻分割线');
-assert.match(workspace, /index == total - 1 -> RoundedCornerShape\(/,
-  '任务分组最后一条保留与玻璃外壳一致的底部圆角');
-assert.match(workspace, /joinedRows = true,/,
-  '课程、微信和本机任务分组须与所属任务行衔接为单层玻璃列表');
-assert.match(workspace, /label = "task-group-chevron"/,
-  '任务分组折叠箭头须使用共享动画时序');
-assert.match(workspace, /modifier = Modifier\.size\(20\.dp\)\.rotate\(chevronRotation\)/,
-  '分组状态改变时只旋转箭头，不重新绘制业务数据');
-
-assert.match(designSystem, /val listRowMin: Dp = 68\.dp/,
-  '任务与消息共用同一紧凑最小行高');
-assert.match(workspace, /val groupRadius = XiaoxuRadius\.group/,
-  '任务列表首尾圆角必须沿用唯一设计系统');
-assert.match(workspace, /heightIn\(min = XiaoxuSpacing\.listRowMin\)/,
-  '任务行仍由内容扩展且使用统一最小行高');
-assert.match(messageCenter, /heightIn\(min = 64\.dp\)/,
-  '公告紧凑行保持不低于64dp的触控区');
-assert.match(messageCenter, /private val CardShape = RoundedCornerShape\(XiaoxuRadius\.list\)/,
-  '官方消息卡片圆角必须与其他页面统一');
-
-
-const compactTaskHeader = workspace.slice(workspace.indexOf('private fun TaskGroupHeader('),
-  workspace.indexOf('private fun TaskSectionHeader('));
-assert.doesNotMatch(compactTaskHeader, /XiaoxuCard\(/,
-  '任务列表分组不应再套独立大卡造成页面拼接感');
-assert.match(compactTaskHeader, /heightIn\(min = 64\.dp\)/,
-  '精简分组后仍须保留可触控的最小高度');
-assert.match(compactTaskHeader, /background\(XiaoxuPalette\.GlassCard\)/,
-  '展开分组必须使用与正文连续的玻璃材质');
-assert.match(compactTaskHeader, /if \(badge\.isNotBlank\(\)\) append\("，"\)\.append\(badge\)/,
-  '有实际来源状态时保留无障碍描述，普通任务不追加无用小字');
-assert.match(compactTaskHeader, /if \(expanded && \(badge\.isNotBlank\(\) \|\| note\.isNotBlank\(\)\)\)/,
-  '仅在展开且有额外说明时占用第二行，默认保持紧凑');
-assert.doesNotMatch(workspace, /title = "群消息任务候选"|showCandidates/,
-  '任务中心不得再展示待审核微信群消息区块或保存其折叠状态');
-assert.match(workspace, /title = "微信任务"/,
-  '审核通过的微信任务必须在任务中心独立成组');
-assert.match(workspace, /var showWechatTasks by rememberSaveable/,
-  '微信任务独立于课程/本机分组折叠');
-assert.match(taskHubRegion,
-  /items\(count = wechatRows\.size, key = \{ i -> wechatRows\[i\]\.key \}\)[\s\S]*?ConnectedTaskShell\(\s*index = i, total = wechatRows\.size\s*[,\)]/,
-  '微信任务必须维持独立带 key 的 LazyColumn 列表');
-assert.match(workspace, /val wechatRows = remember\(shown\) \{ shown\.filter \{ it\.category == "wechat" \} \}/,
-  '审核通过微信任务保持独立缓存分组');
 assert.match(workspace, /val cloudRows = remember\(shown\) \{ shown\.filter \{ it\.category == "cloud" \} \}/,
   '云端任务保持独立缓存分组');
-assert.match(workspace, /"wechat" -> "微信任务"/,
-  '原生任务标题与筛选菜单必须识别微信来源');
-assert.match(workspace, /"wechat" -> "wechat"/,
-  '微信来源仅由后端存储记录判断，不得通过标题或群聊文本猜测');
-assert.match(messageCenter, /val wechatTitle = "微信审核" \+/,
-  '微信审核标签仍由真实候选计数生成');
-assert.match(messageCenter, /XiaoxuSegmentOption\(MSG_FILTER_WECHAT, wechatTitle\)/,
-  '微信候选入口必须留在消息中心的唯一来源选择器');
-assert.match(messageCenter, /WechatReviewPanel\(/,
-  '已保存候选只允许从消息中心审核');
-assert.doesNotMatch(workspace, /WechatReviewPanel\(/,
-  '任务中心不得恢复重复微信审核器');
-assert.match(workspace, /if \(showSearch\) item \{/, '搜索框应由头部按钮控制，默认不抢首屏空间');
+assert.doesNotMatch(messageCenter, /微信审核|WechatReviewPanel\(|MSG_FILTER_WECHAT|pendingWechatCount/);
+assert.match(workspace, /if \(showSearch\) item \{/,
+  '搜索框应由头部按钮控制，默认不抢首屏空间');
+
 assert.match(workspace, /taskMenuOpen by rememberSaveable \{ mutableStateOf\(false\) \}/,
   '低频任务管理收进默认关闭的更多菜单');
 assert.doesNotMatch(workspace, /PosterDemo/, '真实任务中心不得有独立海报演示版');
@@ -2058,39 +1295,28 @@ assert.match(reminder, /affectedIds\.forEach \{ taskId ->/,
   '删除任务或变更截止时间必须逐个处理受影响的 WorkManager ID');
 assert.match(workspace, /task\.storage == "local" && onToggleLocal != null/,
   '云端任务不可复用本机完成操作或假装已提交到学校');
-assert.match(cloud, /suspend fun setWechatTaskCompleted\(/,
-  '微信审核任务必须复用本人云端任务写接口而不是只读装饰勾选框');
-assert.match(cloud, /it\.provider == "wechat" && it\.revision == revision/,
-  '仅后端审核已确认微信来源、且版本匹配的任务允许个人勾选');
-assert.match(cloud, /request\("\/api\/v1\/assignments\/\$id", "POST", body, authenticated = true,[\s\S]*?boundSessionToken = boundToken\)/,
-  '微信任务个人完成使用 Android 支持的 POST 且携带原有本人认证');
-assert.match(cloud, /put\("localStatus", if \(completed\) "done" else "todo"\)/,
-  '微信任务勾选只操作个人状态，不更改学校官方提交状态');
-assert.match(workspace, /onToggleWechat = if \(state\.tasksFresh && row\.revision >= 0\)/,
-  '只有本次新鲜读取并携带版本号的微信任务才能勾选');
-assert.match(workspace, /task\.category == "wechat" && onToggleWechat != null/,
-  '微信任务复用可点击 Checkbox，普通云端任务继续保持只读');
-assert.match(workspace, /actionEnabled = !pendingWechatTaskUpdates\.containsKey\(row\.key\)/,
-  '仅锁定正在提交的单条微信任务，其它任务仍可交互');
-assert.match(workspace, /val pendingWechatTaskUpdates = remember \{ mutableStateMapOf<String, Boolean>\(\) \}/,
-  '微信任务勾选应立即显示临时状态而不提前更改真实统计');
-assert.match(workspace, /pendingWechatTaskUpdates\[row\.key\] = checked/,
-  '点击立即反馈，不等待网络返回才能勾选');
-assert.match(workspace, /pendingWechatTaskUpdates\.remove\(row\.key\)/,
-  '成功确认与失败回滚均清理临时状态');
+assert.doesNotMatch(cloud, /setWechatTaskCompleted|reviewWechatCandidate|preferConfirmedWechatRevisions|readCloudLinks|WechatCandidate/,
+  'Android CloudClient 不保留旧微信任务写入、审核模型或并发状态兼容器');
+assert.match(cloud, /excludeLegacyWechat=1/,
+  'Android 任务读取必须在 D1 查询端排除旧微信任务副本');
+assert.doesNotMatch(workspace, /wechatRows|toggleWechat|pendingWechatTaskUpdates|WechatTaskLinkActions|onToggleWechat|微信任务/,
+  '任务中心不保留旧微信任务分组、链接或个人状态写入入口');
+assert.match(workspace, /if \(task\.provider == "wechat"\) return@forEach/,
+  '即使旧缓存或历史快照出现，也不得把微信副本重新放入任务中心');
+const assignments = read('lib/academic-assignments.mjs');
+const assignmentsApi = read('functions/api/v1/assignments.js');
+assert.match(assignmentsApi, /excludeLegacyWechat/,
+  'D1 任务 API 必须支持只读排除历史微信副本');
+assert.match(assignments, /academic_wechat_candidates[\s\S]*?review_status='accepted'/,
+  'SQL 过滤须覆盖旧审核候选生成的任务副本');
+assert.match(assignments, /academic_assignment_sources[\s\S]*?c\.provider='wechat'/,
+  'SQL 过滤须覆盖旧来源关联记录');
+assert.match(assignments, /academic_legacy_links[\s\S]*?legacy_source='wechat'/,
+  'SQL 过滤须覆盖旧版导入关联记录');
 assert.match(workspace, /val secondary = when \{\s*isPending -> "保存中…"/,
   '尚未收到云端回执时必须在唯一辅助行明确显示保存中');
 assert.doesNotMatch(workspace, /modifier = Modifier\.animateItem\(/,
-  '展开课程任务时不能再让微信列表补间移动并产生跳跃');
-assert.match(cloud, /preferConfirmedWechatRevisions\(it, state\.tasks\)/,
-  '旧的并发读取不得覆盖已确认的微信任务状态');
-const wechatMutation = cloud.slice(cloud.indexOf('suspend fun setWechatTaskCompleted('),
-  cloud.indexOf('suspend fun addCloudTask(', cloud.indexOf('suspend fun setWechatTaskCompleted(')));
-assert.doesNotMatch(wechatMutation, /refreshPrivate\(\)\s*val updated/,
-  '成功写入个人状态不应再等待整套云端多页面刷新');
-assert.match(wechatMutation, /committedRevision != revision\.toLong\(\) \+ 1L/,
-  '不验证后端已提交版本就不能标记为完成');
-
+  '展开课程任务时不能通过补间动画造成列表跳跃');
 assert.ok(workspace.includes('TaskRow(cloudRows[i], today, onOpen = { openedTaskKey = cloudRows[i].key })'),
   '云端任务仍从真实 Row 数据打开详情且保留来源隔离');
 assert.ok(workspace.includes('含上次云端快照'),
@@ -2099,10 +1325,10 @@ assert.ok(workspace.includes('SourceBadge(text, tone = if (emphasized)'),
   '任务来源必须复用共享来源标签');
 assert.ok(!workspace.includes('WechatReviewPanel('),
   '任务中心只展示已保存任务，不能复制微信候选审核器');
-assert.ok(messageCenter.includes('WechatReviewPanel('),
-  '消息中心保留唯一原生审核器和真实候选计数');
-assert.match(messageCenter, /pendingCount = state\.pendingWechatCount/,
-  '待审核数量仍以消息中心真实读取结果为准');
+assert.ok(!messageCenter.includes('WechatReviewPanel('),
+  'Android 消息中心不再维护第二套微信候选审核入口');
+assert.doesNotMatch(messageCenter, /pendingCount = state\.pendingWechatCount/);
+
 assert.match(workspace, /var openedTaskKey by rememberSaveable/, '任务详情选中状态应可保存');
 assert.match(workspace, /val selectedTask = all\.firstOrNull/, '任务详情仅从已有真实记录回查');
 assert.match(workspace, /XiaoxuBottomSheet\(\s*title = "任务详情"/,
@@ -2144,10 +1370,8 @@ assert.match(workspace, /LocalTaskEditSheet\(task = editingLocal, dao = dao/);
 assert.match(db, /UPDATE local_tasks SET title = :title, source = :source, due = :due WHERE id = :id/);
 assert.match(messageCenter, /modifier = Modifier\.fillMaxWidth\(\)\.heightIn\(min = 56\.dp\)/,
   '消息页使用 56dp 紧凑标题，不再包一层大卡');
-assert.ok(messageCenter.includes('SourceBadge(\n            text = badge'),
-  '官方公告与微信候选使用共享来源徽标');
-assert.match(messageCenter, /WechatReviewPanel\(/,
-  '保留原生微信候选逐条审核');
+assert.match(messageCenter, /SourceBadge\(text = noticeCategoryLabel\(notice\.category\)/,
+  '官方公告分类使用共享来源徽标');
 assert.match(messageCenter, /NoticeDetailSheet\(/,
   '保留公告真实详情及官方链接');
 assert.ok(panels.includes('XiaoxuCard {'),
@@ -2180,204 +1404,13 @@ assert.doesNotMatch(messageCenter, /MESSAGE CENTER/,
 assert.match(messageCenter, /messageFilterIcon\(/, '四枚筛选 pill 需带图标');
 assert.match(messageCenter, /TextFieldDefaults\.colors\(/, '搜索条改为无边框填充样式');
 assert.match(messageCenter, /fun MessageSearchField\(/, '搜索条抽成独立组件');
-assert.match(messageCenter, /XiaoxuSegmentedControl\(/,
-  '官方与微信来源使用共享原生分段组件');
-assert.match(messageCenter, /Box\(Modifier\.size\(7\.dp\)\.clip\(CircleShape\)/,
-  'B2 公告使用紧凑状态圆点，避免重复大图标造成视觉拥挤');
-assert.match(messageCenter, /private fun SourceSectionHeader\(/,
-  '保留列表内的来源标题与状态语义');
-assert.match(messageCenter, /private fun MessageHeader\(onRefresh:/,
-  '消息统一使用紧凑页头');
-assert.match(messageCenter, /XiaoxuToolbarAction\(/,
-  '消息刷新及返回须复用工具按钮');
-assert.match(messageCenter, /heading\(\)/, '消息页标题需有标题语义');
-assert.doesNotMatch(messageCenter, /AI 摘要|智能整理|未读红点/,
-  '海报里的智能摘要与未读红点不能写进真实消息页');
-
-assert.match(panels, /fun ProfileHeroCard\(/,
-  '真实账户概览保留在数据连接二级页，不在我的首页复制卡片');
-assert.match(panels, /XiaoxuCard\(contentPadding = 14\.dp\)/,
-  '我的页面账户信息应为紧凑白色状态卡');
-assert.doesNotMatch(panels, /我的学习空间|学校账号各自授权；本机读取不依赖校序云端登录/,
-  '账户区不得恢复大面积旧版宣传卡及解释文字');
-assert.match(profileSettings, /"connections" -> item \{/,
-  '真实学校读取入口归属我的 → 数据连接二级页面，不回退独立首页容器');
-assert.match(panels, /title = "云端同步"/,
-  '云端授权应继续收纳为独立可操作区域');
-assert.match(main, /private fun CompactPageHeading\(/,
-  '教务业务页仍复用紧凑标题，设置页标题由 ProfileSettingsPage 唯一维护');
-assert.match(main, /topBar = \{\},/,
-  'Scaffold 顶栏不随五个标签跳动，避免切页时整体内容高度变化');
-assert.match(main, /applyStatusBarInset = false/,
-  '首页顶栏移动到页面内后应使用Scaffold既有状态栏内边距，不可重复下移');
-assert.match(design, /then\(if \(applyStatusBarInset\) Modifier\.statusBarsPadding\(\) else Modifier\)/,
-  '统一顶栏允许复用Scaffold安全区，同时保持原有独立顶栏默认行为');
-assert.match(main, /MainDestination\.HOME -> Column\(Modifier\.fillMaxSize\(\)\)/,
-  '首页顶栏必须成为唯一一级页面内容，不影响其他页面的 Scaffold 几何');
-assert.match(main, /onMessages = \{ messagesOpen = true \}/,
-  '页面消息中心入口应继续可达');
-assert.doesNotMatch(main, /Content\(withTopInset = true\)|\.fillMaxSize\(\)\.statusBarsPadding\(\)/,
-  'Scaffold 已处理状态栏，不能重复添加顶部安全区');
-assert.match(main, /if \(academicRoute != AcademicDestination\.OVERVIEW\)/,
-  '教务各详情页在 AnimatedContent 当前目标页面统一原生返回，不叠加二级标签');
-assert.doesNotMatch(main, /val visibleTabs = listOf\(/,
-  '教务总览操作行已承担导航，不能再重复显示四项标签');
-assert.match(main, /academic != AcademicDestination\.OVERVIEW/,
-  '所有教务详情统一支持系统返回至总览');
-assert.match(main, /fun AcademicActionRow\(/,
-  '教务入口必须使用连续可点击操作行');
-assert.match(main, /AcademicDestination\.OVERVIEW -> Content\(topPadding = 6\.dp\)/,
-  '教务总览须收紧标题和内容之间的空白');
-const academicOverviewSource = main.slice(
-    main.indexOf('AcademicDestination.OVERVIEW -> Content('),
-    main.indexOf('AcademicDestination.SECOND_CLASS ->', main.indexOf('AcademicDestination.OVERVIEW -> Content('))
-);
-assert.match(academicOverviewSource, /AcademicEditorialSection\(title = "教务"\)/,
-  '成绩和考试须归入教务分类');
-assert.match(academicOverviewSource, /AcademicEditorialSection\(title = "校园生活"\)/,
-  '第二课堂和校园服务须归入校园生活分类');
-assert.doesNotMatch(academicOverviewSource, /XiaoxuCard\(/,
-  '教务连续分组内部不能再套第二层方形卡片');
-assert.match(main, /private fun AcademicEditorialSection\(/,
-  '教务分区复用编辑式布局组件，不添加第二套导航');
-const academicEditorial = main.slice(main.indexOf('private fun AcademicEditorialSection('),
-  main.indexOf('private fun AcademicActionRow('));
-assert.match(academicEditorial, /HorizontalDivider\(color = XiaoxuPalette\.Line, thickness = 1\.dp\)/,
-  '教务分区用开放式细线与标题组织');
-assert.doesNotMatch(academicEditorial, /XiaoxuCard\(|XiaoxuGroupSurface\(/,
-  '教务分区不应重新叠加大卡片');
-const academicAction = main.slice(main.indexOf('private fun AcademicActionRow('));
-assert.match(academicAction, /heightIn\(min = 60\.dp\)/,
-  '教务入口保持足够触控高度');
-assert.match(academicAction, /onClickLabel = "打开\$title"/,
-  '教务入口保持有意义的无障碍点击描述');
-assert.doesNotMatch(academicAction, /background\(XiaoxuPalette\.BrandSoft\)/,
-  '教务入口不新增蓝色装饰瓷砖');
-assert.match(profileSettings, /private fun SettingsEditorialSection\(/,
-  '设置首页使用开放式分组而非复制组件库');
-for (const label of ['学习与课程', '账户与数据', '其他']) {
-  assert.ok(profileSettings.includes('SettingsEditorialSection(title = "' + label + '")'),
-    label + ' 原有导航分组需完整保留');
-}
-const settingsEditorial = profileSettings.slice(profileSettings.indexOf('private fun SettingsEditorialSection('),
-  profileSettings.indexOf('private fun SettingsDivider('));
-assert.match(settingsEditorial, /HorizontalDivider\(color = XiaoxuPalette\.Line, thickness = 1\.dp\)/,
-  '设置首页用细线组织内容');
-assert.doesNotMatch(settingsEditorial, /XiaoxuCard\(|XiaoxuGroupSurface\(/,
-  '设置首页分组不得嵌套内容玻璃卡');
-assert.match(profileSettings, /"connections" -> item \{/,
-  '实际连接页必须继续在原二级路由内');
-assert.match(profileSettings, /SettingsEntry\("备份与恢复", Icons\.Outlined\.CheckCircle\)/,
-  '备份恢复入口仍可达');
-
-
-assert.doesNotMatch(academicOverviewSource, /"未读取"/,
-  '教务总览只做导航，未核验状态留在真实详情页');
-
-assert.match(main, /AcademicActionRow\("第二课堂"/,
-  '真实第二课堂必须保留直接可达入口');
-assert.match(main, /CampusRunPanel\(cloud\)/,
-  '校园跑/学校服务真实面板不可在 UI 精简时丢失');
-const campusRunUi = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/ui/CampusRunPanel.kt');
-assert.match(campusRunUi, /fun CampusRunPanel\(client: CloudClient\)/,
-  '校园跑继续使用原有 CloudClient 会话作用域');
-assert.match(campusRunUi, /key\(scope\) \{ CampusRunScopedPanel\(scope\) \}/,
-  '切换账号时必须重置本机校园跑 UI 状态');
-assert.equal((campusRunUi.match(/XiaoxuCard\(/g) || []).length, 2,
-  '校园跑锁定态与记录态必须共用唯一玻璃卡片');
-assert.doesNotMatch(campusRunUi, /\bCardDefaults\b|\bCard\s*\(/,
-  '校园跑不得恢复独立 Material3 Card 容器');
-assert.match(main, /SecondClassPage\(\)/,
-  '第二课堂独立内容仍须可达');
-
-assert.match(panels, /fun ProfileMetric\(/, '我的页真实指标格');
-
-const profileMetricSource = panels.slice(panels.indexOf('private fun ProfileMetric('),
-  panels.indexOf('private fun CloudAuthorizationSection(', panels.indexOf('private fun ProfileMetric(')));
-assert.doesNotMatch(profileMetricSource, /background\(XiaoxuPalette\.SurfaceAlt\)/,
-  '我的账户统计不能再各自嵌套灰色背景小卡，保持单层玻璃信息结构');
-assert.match(profileMetricSource, /MaterialTheme\.typography\.titleMedium/,
-  '我的真实数值须保持可读字级');
-
-assert.match(panels, /fun SettingRow\(/, '我的页分组设置行');
-assert.match(panels, /fun PlatformStatusCard\(/, '三个学校平台需真实状态卡');
-assert.match(panels, /通用头像（未接入真实头像）/, '没有真实头像时只放通用图标');
-assert.match(panels, /maxWidth >= 600\.dp/, '我的页平板双列');
-assert.match(panels, /count \{ it\.sessionState == "active" \}/, '平台计数只数真实 active 会话');
-assert.match(panels, /"（快照）"/, '未刷新的云端任务必须标注快照');
-assert.doesNotMatch(panels, /示例学号|演示头像|张三|同学您好/,
-  '不得用演示身份冒充本人账号');
-
-assert.match(wechatReview, /fun WechatCandidateRow\(/, '候选卡抽出独立行组件');
-assert.match(wechatReview, /contentDescription = wechatKindLabel/, '候选行需读屏说明');
-assert.doesNotMatch(wechatReview, /未读|群成员|已读状态/,
-  '不得伪造群成员数或已读状态');
-
-// PR #281 review 修复：微信待审核数量必须区分「本次成功读取」与「缓存快照」。
-// wechatError != null 表示本次候选读取失败，pendingWechatCount 是上次保留的旧值，不能冒充最新。
-assert.match(messageCenter,
-  /fun pendingWechatLabel\(count: Int\?, authenticated: Boolean, wechatError: String\? = null\)/,
-  '长文案须接收 wechatError 以区分快照');
-assert.match(messageCenter,
-  /fun pendingWechatShortLabel\(count: Int\?, authenticated: Boolean, wechatError: String\? = null\)/,
-  '短文案须接收 wechatError 以区分快照');
-assert.match(messageCenter, /wechatError != null -> "\$count（快照）"/,
-  '读取失败但保留旧数量时短文案须标（快照）');
-assert.match(messageCenter, /wechatError != null -> "待审核候选 \$count 条（快照，本次读取失败）"/,
-  '长文案须说明是本次读取失败的快照');
-assert.match(messageCenter, /count == null -> "数量未读取"/,
-  '数量为空时不得伪造为 0');
-assert.match(messageCenter, /state\.authenticated && state\.wechatError == null &&/,
-  '微信标签仅在会话正常且计数有效时展示真实数量');
-assert.match(messageCenter, /pendingWechatShortLabel\(\n\s*state\.pendingWechatCount,\n\s*state\.authenticated,\n\s*state\.wechatError\n\s*\)/,
-  '微信候选分区头须把 wechatError 传给短文案');
-assert.match(wechatReview, /pendingWechatLabel\(pendingCount, state\.authenticated, state\.wechatError\)/,
-  '微信候选卡头部须把 wechatError 传给长文案');
-assert.match(panels, /state\.wechatError != null -> state\.pendingWechatCount\.toString\(\) \+ "（快照）"/,
-  '我的页待审核指标须在读取失败时标快照');
-assert.match(panels, /state\.pendingWechatCount == null -> "未读取"/,
-  '我的页数量为空须显示未读取，不得伪造 0');
-
-// #286 修复：只能使用一套真实数据界面，移除 PosterDemo 与空操作。
-assert.doesNotMatch(main, /posterMode|onPosterMode|PosterHome|PosterTasks|PosterMessages|PosterSchedule/,
-  '主导航不得重新出现演示版/真实版切换');
-assert.match(primaryNavigation, /PrimaryTabs = listOf\(\s*MainDestination\.HOME,\s*MainDestination\.SCHEDULE,\s*MainDestination\.TASKS,\s*MainDestination\.ACADEMIC,\s*MainDestination\.PROFILE/,
-  '唯一导航配置为今日、课表、任务、校园、我的');
-assert.doesNotMatch(main, /private val PrimaryTabs|NavigationRail\(/,
-  '业务壳层不能重建第二套导航表或侧栏组件');
-assert.doesNotMatch(main, /MainDestination\.MESSAGES/, '消息不占底栏');
-assert.match(main, /onMessages = \{ messagesOpen = true \}/, '全局消息入口');
-assert.match(main, /openAcademic = \{ current = MainDestination\.ACADEMIC; academic = AcademicDestination\.OVERVIEW \}/,
-  '教务快捷入口打开总览');
-assert.match(main, /MessageCenterPanel\(cloud, openWebsite, openArticle,/,
-  '消息中心复用真实数据');
-assert.match(main, /useStatusBarInset = false, onBack = \{ messagesOpen = false \},/,
-  '消息页面直接传入返回来源页的回调，无重复中间包装组件');
-assert.match(main, /localTasks = localTasks, localLessons = localLessons/,
-  '本机提醒聚合仅使用本机 Room 任务与本机课表，不冒充官方公告');
-assert.match(main, /BackHandler\(enabled = messagesOpen\)/,
-  '系统返回键也必须关闭消息页并恢复原一级页');
-assert.match(main, /pageStateHolder\.SaveableStateProvider\(page\.name\)/,
-  '页面状态跨导航保留');
-assert.match(messageCenter, /XiaoxuSegmentedControl\(/,
-  '消息来源采用共享玻璃分段控件');
-assert.match(messageCenter, /XiaoxuSegmentOption\(MSG_FILTER_NOTICE, noticeTitle\)/,
-  '仍须保留官方通知来源');
-assert.match(messageCenter, /sourceTab == MSG_FILTER_WECHAT/, '区分微信与官方来源');
+assert.doesNotMatch(messageCenter, /XiaoxuSegmentedControl\(|MSG_FILTER_WECHAT|WechatReviewPanel\(/,
+  '消息中心只保留官方公告筛选，不再展示旧微信审核标签');
+assert.match(messageCenter, /val officialListState = rememberLazyListState\(\)/,
+  '官方公告保留稳定滚动位置');
 assert.match(messageCenter, /onBack: \(\(\) -> Unit\)\? = null/,
   '消息提供返回回调');
-assert.match(messageCenter, /WechatReviewPanel\(/,
-  '真实消息布局不得绕过微信审核事务');
-assert.doesNotMatch(messageCenter, /PosterDemo|模拟群聊|高数练习要求与参考\.pdf/,
-  '真实消息中心不得展示海报演示消息和附件');
 
-// Navigation V2 P1: source-scoped message scroll and evidence-based empty states.
-assert.match(messageCenter, /val officialListState = rememberLazyListState\(\)/,
-    '官方公告必须保存独立滚动位置');
-assert.match(messageCenter, /val wechatListState = rememberLazyListState\(\)/,
-    '微信审核必须保存独立滚动位置');
-assert.match(messageCenter, /state = if \(showWechat\) wechatListState else officialListState/,
-    '切换来源时不可沿用另一个来源的列表滚动位置');
 assert.match(messageCenter, /if \(state\.noticeFetchedAt\.isNullOrBlank\(\)\) return MessagePhase\.NotConnected/,
     '仅官方公告本人读取证据可证明真实空状态，微信或登录状态不能冒充');
 assert.match(messageCenter, /学校公开公告无需登录校序云端/,

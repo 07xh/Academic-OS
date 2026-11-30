@@ -1,15 +1,26 @@
 from contextlib import nullcontext
 from datetime import datetime, timezone
+import ssl
+import urllib.error
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import managed_sync as managed
 
 
 class ManagedSyncTests(unittest.TestCase):
     def setUp(self):
-        self.policy = {"enabled": True, "start": 420, "end": 1380, "days": list(range(7)),
-                       "interval": 30, "disabledGroups": []}
+        self.policy = {
+            "enabled": True, "start": 420, "end": 1380, "days": list(range(7)),
+            "interval": 30, "disabledGroups": [], "senderRoles": [],
+            "scope": {"school": "", "campus": "", "grade": "", "major": "", "class": "",
+                      "ownRoles": [], "excludePhrases": []},
+            "rules": {
+                "extraHomework": [], "extraExam": [], "extraSignup": [],
+                "extraActivity": [], "ignorePhrases": [],
+                "associationSeconds": 180, "duplicateWindowDays": 7,
+            },
+        }
         self.config = {"site": "https://dorm-os-dk9.pages.dev", "chats": ["高数", "制图"], "tokenDpapi": "synthetic"}
         self.key = b"local-test"
         group_key = lambda label: managed.bridge.fingerprint(self.key, "chat", label)
@@ -21,6 +32,67 @@ class ManagedSyncTests(unittest.TestCase):
         self.assertEqual(managed.schedule_slot(self.policy, when), ("2026-11-30", 0, True))
         self.assertFalse(managed.schedule_slot(self.policy, when.replace(minute=15))[2])
         self.assertIsNone(managed.schedule_slot(self.policy, when.replace(day=28)))
+
+    def test_policy_poll_retries_tls_disconnect(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.headers = {"Content-Type": "application/json"}
+        response.read.return_value = b'{"revision": 3}'
+        with patch.object(managed.urllib.request, "build_opener") as build, patch("time.sleep"):
+            attempt = build.return_value.open
+            attempt.side_effect = [urllib.error.URLError(ssl.SSLEOFError("disconnected")), response]
+            self.assertEqual(managed.request(self.config, "test", {"op": "poll"}), {"revision": 3})
+            self.assertEqual(attempt.call_count, 2)
+
+    def test_auth_failure_and_report_disconnect_are_not_retried(self):
+        for op, error in (
+            ("poll", urllib.error.HTTPError(self.config["site"], 403, "", {}, None)),
+            ("report", urllib.error.URLError(ssl.SSLEOFError("disconnected"))),
+        ):
+            with self.subTest(op=op), patch.object(managed.urllib.request, "build_opener") as build:
+                attempt = build.return_value.open
+                attempt.side_effect = error
+                with self.assertRaises(managed.bridge.BridgeError):
+                    managed.request(self.config, "test", {"op": op})
+                self.assertEqual(attempt.call_count, 1)
+
+    def test_running_report_without_command_retries_but_claim_does_not(self):
+        for command, expected in ((0, 2), (7, 1)):
+            with self.subTest(command=command), patch.object(
+                managed.urllib.request, "build_opener"
+            ) as build, patch("time.sleep"):
+                attempt = build.return_value.open
+                response = MagicMock()
+                response.__enter__.return_value = response
+                response.status = 200
+                response.headers = {"Content-Type": "application/json"}
+                response.read.return_value = b'{"acknowledged":true}'
+                attempt.side_effect = [urllib.error.URLError(ConnectionResetError()), response]
+                payload = {"op": "report", "state": "running", "request": command}
+                if command:
+                    with self.assertRaises(managed.bridge.BridgeError):
+                        managed.request(self.config, "test", payload)
+                else:
+                    self.assertTrue(managed.request(self.config, "test", payload)["acknowledged"])
+                self.assertEqual(attempt.call_count, expected)
+
+    def test_completion_report_retries_only_failure_before_request(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.headers = {"Content-Type": "application/json"}
+        response.read.return_value = b'{"acknowledged":true}'
+        with patch.object(managed.urllib.request, "build_opener") as build, patch("time.sleep"):
+            attempt = build.return_value.open
+            attempt.side_effect = [
+                urllib.error.URLError(managed.ControlConnectError("TLS disconnected")),
+                response,
+            ]
+            self.assertTrue(managed.request(
+                self.config, "test", {"op": "report", "state": "complete", "request": 0}
+            )["acknowledged"])
+            self.assertEqual(attempt.call_count, 2)
 
     def test_group_pause_and_local_stop(self):
         self.policy["disabledGroups"] = [self.second]
@@ -39,10 +111,10 @@ class ManagedSyncTests(unittest.TestCase):
                 patch.object(managed.bridge, "read_state", return_value={"制图": 99}), \
                 patch.object(managed.bridge, "save_json"), \
                 patch.object(managed.bridge, "extract_groups", return_value=([], {"制图": 99}, [])) as read, \
-                patch.object(managed.bridge, "upload_candidates") as upload:
+                patch.object(managed.bridge, "sync_to_ticktick") as upload:
             managed.run(self.config, self.key, "sync")
             self.assertEqual(read.call_args.args[0]["chats"], ["高数"])
-            self.assertEqual(upload.call_args.args[3]["制图"], 99)
+            self.assertEqual(upload.call_args.args[2]["制图"], 99)
             self.assertEqual(history[-1]["counts"], {self.first: 0})
             local.return_value = {"active": False}
             read.reset_mock()
@@ -56,3 +128,37 @@ class ManagedSyncTests(unittest.TestCase):
         self.policy["interval"] = 1
         with self.assertRaises(managed.bridge.BridgeError):
             managed.verify_policy({"revision": 1, "policy": self.policy, "request": 0})
+
+    def test_legacy_main_policy_is_normalized_with_safe_defaults(self):
+        legacy = {
+            key: self.policy[key]
+            for key in ("enabled", "days", "start", "end", "interval", "disabledGroups")
+        }
+        normalized = managed.verify_policy({"revision": 1, "policy": legacy, "request": 0})
+        self.assertEqual(normalized["senderRoles"], [])
+        self.assertEqual(normalized["scope"], {
+            "school": "", "campus": "", "grade": "", "major": "", "class": "",
+            "ownRoles": [], "excludePhrases": [],
+        })
+        self.assertEqual(normalized["rules"], {
+            "extraHomework": [], "extraExam": [], "extraSignup": [],
+            "extraActivity": [], "ignorePhrases": [],
+            "associationSeconds": 180, "duplicateWindowDays": 7,
+        })
+
+    def test_intermediate_policy_without_scope_gets_default_scope(self):
+        intermediate = {key: value for key, value in self.policy.items() if key != "scope"}
+        normalized = managed.verify_policy({"revision": 1, "policy": intermediate, "request": 0})
+        self.assertEqual(normalized["scope"]["ownRoles"], [])
+        self.assertEqual(normalized["rules"], self.policy["rules"])
+
+    def test_partial_policy_schema_is_rejected(self):
+        partial = {key: value for key, value in self.policy.items() if key not in {"scope", "rules"}}
+        with self.assertRaises(managed.bridge.BridgeError):
+            managed.verify_policy({"revision": 1, "policy": partial, "request": 0})
+
+    def test_scope_policy_is_required_and_validated(self):
+        self.assertEqual(managed.verify_policy({"revision": 1, "policy": self.policy, "request": 0}), self.policy)
+        invalid = {**self.policy, "scope": {**self.policy["scope"], "ownRoles": [""]}}
+        with self.assertRaises(managed.bridge.BridgeError):
+            managed.verify_policy({"revision": 1, "policy": invalid, "request": 0})

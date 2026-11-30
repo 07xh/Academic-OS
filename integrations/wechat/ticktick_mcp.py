@@ -1,0 +1,826 @@
+"""Direct TickTick MCP client for the existing rule-based Windows collector.
+
+No AI client or agent is required on the PC. This module speaks MCP over HTTP
+using the same TickTick MCP endpoint and Personal Access Token convention as
+syskuku/wechat-todo. Only the local collector calls write tools.
+"""
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import json
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+ENDPOINT = "https://mcp.dida365.com"
+PROTOCOL = "2025-03-26"
+CLIENT_TZ = "Asia/Shanghai"
+REVIEW_TAG = "微信待审核"
+SOURCE_TAG = "微信来源"
+CHANGE_TAG = "微信变更待确认"
+REVIEW_PROJECT = "微信待确认"
+SOURCE_MARKER = "【校序微信消息ID:"
+TASK_KEY_MARKER = "【校序微信任务键:"
+CHAT_KEY_MARKER = "【校序微信群键:"
+MAX_RESPONSE = 2_000_000
+MAX_LINKS = 3
+
+
+class TickTickError(Exception):
+    pass
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never forward the TickTick PAT to a redirect target."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _read_response(response):
+    raw = response.read(MAX_RESPONSE + 1)
+    if len(raw) > MAX_RESPONSE:
+        raise TickTickError("滴答 MCP 响应超过安全上限")
+    text = raw.decode("utf-8", errors="strict")
+    content_type = response.headers.get("Content-Type", "").lower()
+    if "text/event-stream" in content_type:
+        for event in text.split("\n\n"):
+            data = "\n".join(line[5:].strip() for line in event.splitlines() if line.startswith("data:"))
+            if data:
+                try:
+                    return json.loads(data)
+                except ValueError:
+                    continue
+        raise TickTickError("滴答 MCP 未返回有效事件")
+    try:
+        return json.loads(text) if text.strip() else None
+    except ValueError as exc:
+        raise TickTickError("滴答 MCP 返回格式无效") from exc
+
+
+class Client:
+    def __init__(self, token: str, *, opener=None, timeout=20):
+        if not isinstance(token, str) or len(token) < 20 or len(token) > 4096 or any(c.isspace() for c in token):
+            raise TickTickError("滴答 MCP 令牌格式无效")
+        self.token = token
+        self.opener = opener or urllib.request.build_opener(NoRedirect())
+        self.timeout = timeout
+        self.request_id = 0
+        self.session_id = ""
+        self.protocol = PROTOCOL
+        self.tools = {}
+
+    def _post(self, payload, *, notification=False):
+        headers = {
+            "Authorization": "Bearer " + self.token,
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            "MCP-Protocol-Version": self.protocol,
+            "User-Agent": "Xiaoxu-WeChat-TickTick/1.0",
+        }
+        if self.session_id:
+            headers["MCP-Session-Id"] = self.session_id
+        req = urllib.request.Request(ENDPOINT, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                                     headers=headers, method="POST")
+        try:
+            response = self.opener.open(req, timeout=self.timeout)
+        except urllib.error.HTTPError as exc:
+            if exc.code in (401, 403):
+                raise TickTickError("滴答 MCP 认证失败，请检查本机保存的个人访问令牌") from None
+            raise TickTickError(f"滴答 MCP 请求失败（HTTP {exc.code}）") from None
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raise TickTickError("无法连接滴答 MCP，请检查网络或代理") from None
+        with response:
+            sid = response.headers.get("MCP-Session-Id")
+            if sid:
+                self.session_id = sid
+            if notification and response.status in (200, 202, 204):
+                return None
+            result = _read_response(response)
+        if not isinstance(result, dict):
+            raise TickTickError("滴答 MCP 响应不是 JSON-RPC 对象")
+        if result.get("error"):
+            raise TickTickError("滴答 MCP 返回 JSON-RPC 错误")
+        return result
+
+    def rpc(self, method, params=None, *, notification=False):
+        payload = {"jsonrpc": "2.0", "method": method}
+        if not notification:
+            self.request_id += 1
+            payload["id"] = self.request_id
+        if params is not None:
+            payload["params"] = params
+        response = self._post(payload, notification=notification)
+        if notification:
+            return None
+        if response.get("id") != self.request_id:
+            raise TickTickError("滴答 MCP 响应 ID 不匹配")
+        return response.get("result")
+
+    def connect(self):
+        init = self.rpc("initialize", {
+            "protocolVersion": PROTOCOL,
+            "capabilities": {},
+            "clientInfo": {"name": "xiaoxu-wechat-collector", "version": "1.0.0"},
+        })
+        if not isinstance(init, dict) or not init.get("protocolVersion"):
+            raise TickTickError("滴答 MCP 初始化失败")
+        self.protocol = init["protocolVersion"]
+        self.rpc("notifications/initialized", notification=True)
+        listed = self.rpc("tools/list", {})
+        rows = listed.get("tools", []) if isinstance(listed, dict) else []
+        self.tools = {row.get("name"): row for row in rows if isinstance(row, dict) and isinstance(row.get("name"), str)}
+        required = {"list_projects", "create_project", "list_tags", "create_tag", "filter_tasks", "list_completed_tasks_by_date", "get_task_by_id", "create_task", "update_task"}
+        missing = required - set(self.tools)
+        if missing:
+            raise TickTickError("滴答 MCP 缺少必要工具：" + ", ".join(sorted(missing)))
+        return self
+
+    def call(self, name, arguments):
+        if name not in self.tools:
+            raise TickTickError("滴答 MCP 未提供工具：" + name)
+        result = self.rpc("tools/call", {"name": name, "arguments": arguments})
+        if not isinstance(result, dict):
+            raise TickTickError("滴答 MCP 工具返回格式无效：" + name)
+        if result.get("isError") is True:
+            raise TickTickError("滴答 MCP 工具执行失败：" + name)
+        if "structuredContent" in result:
+            return result["structuredContent"]
+        parts = [item.get("text", "") for item in result.get("content", [])
+                 if isinstance(item, dict) and item.get("type") == "text"]
+        if not parts:
+            return result
+        text = "\n".join(parts)
+        try:
+            return json.loads(text)
+        except ValueError:
+            return {"text": text}
+
+
+def _items(value):
+    if isinstance(value, list):
+        return value
+    if isinstance(value, dict):
+        for key in ("result", "tasks", "items", "tags", "projects"):
+            if isinstance(value.get(key), list):
+                return value[key]
+    return []
+
+
+def _task_detail(client, result):
+    task_id = result.get("id") or result.get("taskId")
+    if not isinstance(task_id, str) or not task_id:
+        return None
+    tool = getattr(client, "tools", {}).get("get_task_by_id")
+    if tool is None:
+        argument = "id"  # Legacy adapters without advertised schemas.
+    else:
+        properties = tool.get("inputSchema", {}).get("properties", {})
+        if "task_id" in properties:
+            argument = "task_id"
+        elif "id" in properties:
+            argument = "id"
+        else:
+            raise TickTickError("滴答任务详情工具参数不受支持")
+    value = client.call("get_task_by_id", {argument: task_id})
+    if isinstance(value, dict) and isinstance(value.get("result"), dict):
+        value = value["result"]
+    if isinstance(value, dict) and isinstance(value.get("task"), dict):
+        value = value["task"]
+    return value if isinstance(value, dict) else None
+
+
+def _ensure_review_tags(client):
+    tags = _items(client.call("list_tags", {}))
+    existing = {
+        row.get("name") or row.get("label")
+        for row in tags if isinstance(row, dict)
+    }
+    for name in (SOURCE_TAG, REVIEW_TAG, CHANGE_TAG):
+        if name not in existing:
+            client.call("create_tag", {
+                "tag": {"name": name, "label": name, "type": 1}
+            })
+
+
+def _project_id(value):
+    if not isinstance(value, dict):
+        return None
+    for key in ("result", "project", "data"):
+        nested = value.get(key)
+        if isinstance(nested, dict):
+            value = nested
+            break
+    for key in ("id", "projectId", "project_id"):
+        candidate = value.get(key)
+        if isinstance(candidate, (str, int)) and str(candidate).strip():
+            return str(candidate).strip()
+    return None
+
+
+def _ensure_review_project(client):
+    def find_project():
+        projects = _items(client.call("list_projects", {"offset": 0, "limit": 100}))
+        for row in projects:
+            if not isinstance(row, dict) or row.get("name") != REVIEW_PROJECT or row.get("closed") is True:
+                continue
+            project_id = row.get("id") or row.get("projectId") or row.get("project_id")
+            if isinstance(project_id, (str, int)) and str(project_id).strip():
+                return str(project_id).strip()
+        return None
+
+    existing = find_project()
+    if existing:
+        return existing
+    created = client.call("create_project", {"name": REVIEW_PROJECT})
+    project_id = _project_id(created)
+    if project_id:
+        return project_id
+    # Some MCP wrappers return a short acknowledgement; re-read the project
+    # list before failing so a successful server-side create is not repeated.
+    project_id = find_project()
+    if project_id:
+        return project_id
+    raise TickTickError("无法确认滴答清单「微信待确认」项目 ID；本轮未创建任务")
+
+
+def _marker(message_key):
+    return SOURCE_MARKER + str(message_key) + "】"
+
+
+def _notice_marker(notice_key):
+    key = str(notice_key or "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,80}", key):
+        return ""
+    return "【校序微信通知ID:" + key + "】"
+
+
+def _task_marker(task_key):
+    key = str(task_key or "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", key):
+        return ""
+    return TASK_KEY_MARKER + key + "】"
+
+
+def _chat_marker(chat_key):
+    key = str(chat_key or "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", key):
+        return ""
+    return CHAT_KEY_MARKER + key + "】"
+
+
+def _record_message_markers(record, marker=""):
+    keys = record.get("sourceMessageKeys")
+    if not isinstance(keys, list) or not keys:
+        keys = [record.get("messageKey")]
+    values = []
+    for key in keys[:20]:
+        if isinstance(key, str) and key:
+            value = _marker(key)
+            if value not in values:
+                values.append(value)
+    if marker and marker not in values:
+        values.insert(0, marker)
+    return values
+
+
+def _normalise_task_subject(value):
+    value = str(value or "").casefold()
+    value = re.sub(r"^【(?:取消|改期|更正)通知待审核】", "", value)
+    value = re.sub(r"https?://\S+|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|(?<!\d)1[3-9]\d{9}(?!\d)", " ", value)
+    value = re.sub(r"20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?(?:之前|前)?", " ", value)
+    value = re.sub(r"\d{1,2}月\d{1,2}日?(?:之前|前)?", " ", value)
+    value = re.sub(
+        r"大后天|后天|明天|明日|明晚|今天|今日|今晚|"
+        r"下(?:周末|星期末|礼拜末|周|星期|礼拜)[一二三四五六日天]?(?:之前|前)?|"
+        r"(?:本|这)(?:周末|星期末|礼拜末|周|星期|礼拜)[一二三四五六日天]?(?:之前|前)?|"
+        r"周末|周[一二三四五六日天](?:之前|前)?|星期[一二三四五六日天](?:之前|前)?|礼拜[一二三四五六日天](?:之前|前)?|"
+        r"(?:下个月底|下月末|本月底|本月末|这月末|(?<!下个)(?<!下)月底|本月|这月)|"
+        r"\d{1,3}\s*天后(?:之前|前)?|\d{1,2}\s*周后|\d{1,2}\s*个工作日后",
+        " ", value)
+    value = re.sub(
+        r"请于|请在|请(?:大家|同学们|各位)?|各位|同学们|大家|务必|记得|尽快|及时|按时|完成|提交|上交|"
+        r"截止(?:时间|日期)?|原定|现在|现|改为|改到|延期|推迟|延后|顺延|提前|调整|变更|"
+        r"取消|作废|撤销|更正|修正|补充|通知|提醒|安排|要求|之前|此前|本次|此次|请看|如下|"
+        r"截止前|\bddl\b|\bdeadline\b",
+        " ", value)
+    return re.sub(r"[\W_]+", "", value, flags=re.UNICODE)[:80]
+
+
+def _safe_links(value):
+    """Keep only short HTTPS links without embedded credentials or secret-like parameters."""
+    if not isinstance(value, list):
+        return []
+    result = []
+    sensitive = ("token", "secret", "password", "passwd", "auth", "api_key",
+                 "apikey", "signature", "session", "cookie", "credential", "invite_code")
+    for raw in value[:3]:
+        if not isinstance(raw, str) or not 12 <= len(raw) <= 512 or any(ch.isspace() for ch in raw):
+            continue
+        try:
+            parts = urllib.parse.urlsplit(raw)
+            port = parts.port
+        except ValueError:
+            continue
+        if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+            continue
+        if port is not None and not 0 <= port <= 65535:
+            continue
+        params = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+        params += urllib.parse.parse_qsl(parts.fragment, keep_blank_values=True)
+        if any(any(term in key.lower() for term in sensitive) for key, _ in params):
+            continue
+        if raw not in result:
+            result.append(raw)
+    return result
+
+
+
+def _markdown_text(value, limit=1000):
+    text = str(value or "")
+    text = "".join(ch if ord(ch) >= 32 and ord(ch) != 127 else " " for ch in text)
+    text = " ".join(text.split())[:limit]
+    for char in ("\\", chr(96), "*", "_", "[", "]", "<", ">"):
+        text = text.replace(char, "\\" + char)
+    return text
+
+
+def _safe_link_cards(value):
+    if not isinstance(value, list):
+        return []
+    result, seen = [], set()
+    for row in value[:MAX_LINKS]:
+        if not isinstance(row, dict):
+            continue
+        title = _markdown_text(row.get("title"), 120)
+        description = _markdown_text(row.get("description"), 240)
+        urls = _safe_links([row.get("url")]) if row.get("url") else []
+        url = urls[0] if urls else ""
+        kind = "mini_program" if row.get("kind") == "mini_program" else "link"
+        key = (title, description, url, kind)
+        if key in seen or not (title or url):
+            continue
+        seen.add(key)
+        result.append({"title": title, "description": description, "url": url, "kind": kind})
+    return result
+
+
+def _safe_attachments(value):
+    if not isinstance(value, list):
+        return []
+    result, seen = [], set()
+    for row in value[:10]:
+        if not isinstance(row, dict):
+            continue
+        raw_name = str(row.get("name") or "").strip()
+        name = re.split(r"[\\/]", raw_name)[-1]
+        name = _markdown_text(name, 180)
+        if not name or name in (".", ".."):
+            continue
+        extension = str(row.get("extension") or "").lower().lstrip(".")
+        if not re.fullmatch(r"[a-z0-9]{1,12}", extension):
+            extension = ""
+        size = row.get("sizeBytes")
+        if not isinstance(size, int) or isinstance(size, bool) or size < 0 or size > 2**53:
+            size = None
+        available = row.get("localAvailable") is True
+        key = (name, extension, size)
+        if key in seen:
+            continue
+        seen.add(key)
+        preview = _markdown_text(row.get("textPreview"), 320)
+        text_status = str(row.get("textStatus") or "")[:40]
+        result.append({
+            "name": name, "extension": extension,
+            "sizeBytes": size, "localAvailable": available,
+            "textPreview": preview, "textStatus": text_status,
+        })
+    return result
+
+
+def _format_size(size):
+    if not isinstance(size, int) or size < 0:
+        return ""
+    if size >= 1024 * 1024:
+        return f"{size / (1024 * 1024):.1f} MB"
+    if size >= 1024:
+        return f"{size / 1024:.0f} KB"
+    return f"{size} B"
+
+
+def _resource_lines(record):
+    cards = _safe_link_cards(record.get("linkCards"))
+    attachments = _safe_attachments(record.get("attachments"))
+    lines, card_urls = [], set()
+    for card in cards:
+        title = card["title"] or "打开链接"
+        if card["url"]:
+            card_urls.add(card["url"])
+            line = f"- [{title}]({card['url']})"
+        elif card["kind"] == "mini_program":
+            line = "- " + title + "（小程序）"
+        else:
+            line = "- " + title + "（链接地址未保留）"
+        if card["description"]:
+            line += " · " + card["description"]
+        lines.append(line)
+    for url in _safe_links(record.get("links")):
+        if url not in card_urls:
+            lines.append(f"- [打开链接]({url})")
+    extension_labels = {
+        "pdf": "PDF", "doc": "Word", "docx": "Word",
+        "ppt": "PPT", "pptx": "PPT", "xls": "Excel",
+        "xlsx": "Excel", "txt": "TXT",
+    }
+    for item in attachments:
+        ext = item["extension"]
+        label = extension_labels.get(ext, ext.upper() if ext else "文件")
+        status = "本机已找到" if item["localAvailable"] else "本机未找到"
+        size = _format_size(item["sizeBytes"])
+        detail = " · ".join(part for part in (label, status, size) if part)
+        lines.append("- " + chr(96) + item["name"] + chr(96) + "（" + detail + "）")
+        if item["textPreview"]:
+            lines.append("  摘要：" + item["textPreview"])
+        else:
+            status_labels = {
+                "dependency_missing": "PDF 解析组件未安装",
+                "no_text": "未提取到可搜索文字（扫描件需 OCR）",
+                "encrypted": "文件受密码保护",
+                "too_large": "超过本机读取上限",
+                "unsupported": "暂不支持内容提取",
+                "read_error": "本机读取失败",
+                "invalid_archive": "文件结构无法解析",
+                "archive_too_large": "压缩包内容超过读取上限",
+                "too_many_entries": "压缩包文件数量超过读取上限",
+            }
+            status_label = status_labels.get(item["textStatus"])
+            if status_label and item["localAvailable"]:
+                lines.append("  文本：" + status_label)
+    return list(dict.fromkeys(lines))
+
+
+def _task_priority(record):
+    value = record.get("priority", 0) if isinstance(record, dict) else 0
+    return value if type(value) is int and value in (0, 1, 3, 5) else 0
+
+
+def _format_markdown_content(record, marker, notice_marker=""):
+    chat = _markdown_text(record.get("chatLabel") or "已授权微信群", 80)
+    sender = _markdown_text(record.get("senderName") or "发言人未识别", 80)
+    sent_at = _markdown_text(record.get("sentAt") or "", 40)
+    source_messages = record.get("sourceMessages")
+    if not isinstance(source_messages, list) or not source_messages:
+        source_messages = [record.get("sourceMessage") or record.get("title") or ""]
+    source_messages = [
+        _markdown_text(item, 500) for item in source_messages[:4] if str(item or "").strip()
+    ]
+    lines = [f"来源：{chat} · {sender} · {sent_at}"]
+    role_labels = {"teacher": "老师/上级", "class_rep": "班委", "monitor": "班长", "student": "普通同学", "other": "其他"}
+    sender_role = record.get("senderRole")
+    if sender_role in role_labels:
+        lines.append("发言人角色：" + role_labels[sender_role])
+    priority_reason = _markdown_text(record.get("priorityReason") or "", 60)
+    if _task_priority(record) > 0 and priority_reason:
+        lines.append("优先级依据：" + priority_reason)
+    if record.get("scopeStatus") == "unscoped":
+        lines.append("适用范围：通知未明确限定对象，保留人工核对")
+    if source_messages:
+        lines.extend(["", "内容：" + "；".join(source_messages)])
+    deadline = record.get("deadline")
+    if isinstance(deadline, dict) and deadline.get("precision") == "date":
+        day = str(deadline.get("date") or "")
+        try:
+            datetime.strptime(day, "%Y-%m-%d")
+            lines.extend(["", "截止：" + day])
+        except ValueError:
+            pass
+    elif isinstance(deadline, dict) and deadline.get("precision") == "ambiguous":
+        lines.extend(["", "日期待确认：" + _markdown_text(deadline.get("expression") or "时间范围不明确", 40)])
+
+    action = record.get("action") if record.get("action") in ("create", "cancel", "reschedule", "correct") else "create"
+    action_labels = {
+        "reschedule": "延期/改期通知",
+        "cancel": "取消通知",
+        "correct": "更正通知",
+    }
+    if action in action_labels:
+        lines.extend(["", "事件：" + action_labels[action] + "（待人工核对）"])
+        if action == "cancel":
+            lines.append("原任务不会被自动删除或标记完成。")
+
+    resources = _resource_lines(record)
+    if resources:
+        lines.extend(["", "资料：", *resources])
+
+    markers = _record_message_markers(record, marker)
+    for value in (
+        notice_marker,
+        _task_marker(record.get("taskKey")),
+        _chat_marker(record.get("chatKey")),
+    ):
+        if value and value not in markers:
+            markers.append(value)
+    marker_block = "\n\n" + "\n".join(markers)
+    body = "\n".join(lines)
+    body = body[:max(0, 6000 - len(marker_block))]
+    return body.rstrip() + marker_block
+
+
+def _find_existing_task(client, record, marker, open_tasks, completed_tasks, notice_marker=""):
+    title = " ".join(str(record.get("title") or "").split()).casefold()
+    subject = str(record.get("taskSubject") or "")
+    action = record.get("action") if record.get("action") in ("cancel", "reschedule", "correct") else "create"
+    is_change = action != "create"
+    task_marker = _task_marker(record.get("taskKey")) if is_change else ""
+    chat_marker = _chat_marker(record.get("chatKey"))
+    message_markers = _record_message_markers(record, marker)
+    exact_matches = []
+    task_matches = []
+
+    def matches_source(content):
+        return (
+            any(value in content for value in message_markers)
+            or bool(notice_marker and notice_marker in content)
+        )
+
+    for rows, completed in ((open_tasks, False), (completed_tasks, True)):
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            content = str(row.get("content") or row.get("desc") or "")
+            if matches_source(content):
+                exact_matches.append({**row, "_xiaoxuCompleted": completed})
+                continue
+            if is_change and task_marker and task_marker in content:
+                task_matches.append({**row, "_xiaoxuCompleted": completed})
+                continue
+
+            row_title = " ".join(str(row.get("title") or "").split()).casefold()
+            same_subject = bool(subject) and _normalise_task_subject(row_title) == subject
+            if not ((title and row_title == title) or same_subject):
+                continue
+            detail = _task_detail(client, row)
+            detail_content = str((detail or {}).get("content") or (detail or {}).get("desc") or "")
+            if matches_source(detail_content):
+                exact_matches.append({**row, **detail, "_xiaoxuCompleted": completed})
+                continue
+
+            if is_change:
+                chat_label = _markdown_text(record.get("chatLabel") or "已授权微信群", 80)
+                legacy_chat_marker = "来源：" + chat_label + " ·"
+                same_identity = same_subject or (bool(title) and row_title == title)
+                if same_identity and (
+                    (chat_marker and chat_marker in detail_content)
+                    or legacy_chat_marker in detail_content
+                ):
+                    task_matches.append({
+                        **row, **detail, "_xiaoxuCompleted": completed,
+                        "_xiaoxuLegacyMatch": True,
+                    })
+
+    # Exact source/notice identifiers are unambiguous and take precedence.
+    if exact_matches:
+        return exact_matches[0]
+    if is_change and task_matches:
+        active = [
+            item for item in task_matches
+            if item.get("_xiaoxuCompleted") is False and item.get("status") in (None, 0)
+        ]
+        if len(active) == 1:
+            return active[0]
+        if len(active) > 1:
+            # Several recurring assignments share the same normalized subject.
+            # Do not guess which one a change notice refers to.
+            return None
+        if len(task_matches) == 1:
+            return task_matches[0]
+    return None
+
+
+def _append_missing_resources(client, existing, record, marker, notice_marker="", task_marker=""):
+    task_id = existing.get("id") or existing.get("taskId")
+    if not isinstance(task_id, (str, int)) or not str(task_id):
+        return False
+    if existing.get("_xiaoxuCompleted") is True or existing.get("status") not in (None, 0):
+        return False
+
+    detail = existing
+    content = str(detail.get("content") or detail.get("desc") or "")
+    message_markers = _record_message_markers(record, marker)
+    task_marker = task_marker or _task_marker(record.get("taskKey"))
+    chat_marker = _chat_marker(record.get("chatKey"))
+    match_markers = [*message_markers, notice_marker, task_marker]
+    legacy_match = existing.get("_xiaoxuLegacyMatch") is True
+    if not content or (not any(value and value in content for value in match_markers) and not legacy_match):
+        expanded = _task_detail(client, existing)
+        if not expanded:
+            return False
+        detail = {**existing, **expanded}
+        content = str(detail.get("content") or detail.get("desc") or "")
+    if not content or (not any(value and value in content for value in match_markers) and not legacy_match):
+        return False
+
+    marker_prefixes = (SOURCE_MARKER, "【校序微信通知ID:", TASK_KEY_MARKER, CHAT_KEY_MARKER)
+    existing_marker_lines = [
+        line.strip() for line in content.splitlines()
+        if line.strip().startswith(marker_prefixes)
+    ]
+    body_lines = [
+        line for line in content.splitlines()
+        if not line.strip().startswith(marker_prefixes)
+    ]
+    body = "\n".join(body_lines).rstrip()
+    new_markers = [value for value in match_markers if value and value not in content]
+    if chat_marker and chat_marker not in content:
+        new_markers.append(chat_marker)
+
+    additions = []
+    action = record.get("action") if record.get("action") in ("create", "cancel", "reschedule", "correct") else "create"
+    action_labels = {
+        "reschedule": "延期/改期",
+        "cancel": "取消",
+        "correct": "更正",
+    }
+    source_messages = record.get("sourceMessages")
+    if not isinstance(source_messages, list) or not source_messages:
+        source_messages = [record.get("sourceMessage") or record.get("title") or ""]
+    source_messages = [
+        _markdown_text(item, 500) for item in source_messages[:8] if str(item or "").strip()
+    ]
+    new_source_messages = [item for item in source_messages if item and item not in body]
+
+    if action in action_labels and new_markers:
+        additions.append(
+            f"变更记录（{action_labels[action]}）：{_markdown_text(record.get('sentAt') or '', 40)}"
+        )
+        additions.extend(new_source_messages)
+        if action == "cancel":
+            additions.append("原任务未自动删除或标记完成，请人工核对是否确实取消。")
+        else:
+            deadline = record.get("deadline")
+            due = _due_date(deadline)
+            old_due = str(detail.get("dueDate") or existing.get("dueDate") or "")
+            if due:
+                if old_due and old_due[:10] != due[:10]:
+                    additions.append(f"截止日期调整：{old_due[:10]} → {due[:10]}")
+                elif not old_due:
+                    additions.append("新截止日期：" + due[:10])
+            elif isinstance(deadline, dict) and deadline.get("precision") == "ambiguous":
+                additions.append("新日期待确认：" + _markdown_text(deadline.get("expression") or "时间范围不明确", 40))
+    elif new_markers:
+        sent_at = _markdown_text(record.get("sentAt") or "", 40)
+        source = "；".join(new_source_messages[:4])
+        line = "再次通知：" + sent_at + (" · " + source if source else "")
+        if line not in body:
+            additions.append(line)
+
+    missing_resources = [line for line in _resource_lines(record) if line not in body]
+    if missing_resources:
+        additions.extend(["补充资料：", *missing_resources])
+
+    requested_priority = _task_priority(record)
+    current_priority = detail.get("priority", existing.get("priority"))
+    priority_update = requested_priority > 0 and (type(current_priority) is not int or requested_priority > current_priority)
+    priority_reason = _markdown_text(record.get("priorityReason") or "", 60)
+    if priority_update and priority_reason and ("优先级依据：" + priority_reason) not in body:
+        additions.append("优先级依据：" + priority_reason)
+    if not new_markers and not additions and not priority_update:
+        return False
+
+    new_body = body
+    if additions:
+        new_body = (new_body + "\n\n" if new_body else "") + "\n".join(additions)
+    all_markers = list(dict.fromkeys(existing_marker_lines + new_markers))
+    marker_block = "\n\n" + "\n".join(all_markers) if all_markers else ""
+    max_body = max(0, 6000 - len(marker_block))
+    updated_content = new_body[:max_body].rstrip() + marker_block
+
+    task = {"id": str(task_id), "content": updated_content, "kind": "TEXT"}
+    if priority_update:
+        task["priority"] = requested_priority
+    project_id = detail.get("projectId") or existing.get("projectId")
+    if isinstance(project_id, str) and project_id:
+        task["projectId"] = project_id
+
+    if action in ("reschedule", "correct"):
+        due = _due_date(record.get("deadline"))
+        old_due = str(detail.get("dueDate") or existing.get("dueDate") or "")
+        if due and old_due[:10] != due[:10]:
+            task["dueDate"] = due
+
+    if action in action_labels:
+        existing_tags = detail.get("tags") or existing.get("tags")
+        if isinstance(existing_tags, list) and all(isinstance(value, str) for value in existing_tags):
+            task["tags"] = list(dict.fromkeys([*existing_tags, CHANGE_TAG]))
+
+    existing["content"] = updated_content
+    if "priority" in task:
+        existing["priority"] = task["priority"]
+    if "dueDate" in task:
+        existing["dueDate"] = task["dueDate"]
+    client.call("update_task", {
+        "task_id": str(task_id), "task": task, "client_timezone": CLIENT_TZ
+    })
+    return True
+
+
+def _already_exists(client, record, marker, open_tasks, completed_tasks, notice_marker=""):
+    return _find_existing_task(client, record, marker, open_tasks, completed_tasks, notice_marker) is not None
+
+
+def _due_date(deadline):
+    if not isinstance(deadline, dict) or deadline.get("precision") != "date":
+        return None
+    day = deadline.get("date")
+    if not isinstance(day, str) or len(day) != 10:
+        return None
+    try:
+        datetime.strptime(day, "%Y-%m-%d")
+    except ValueError:
+        return None
+    return day + "T23:59:00+08:00"
+
+
+def sync_records(token, records, *, client_factory=Client):
+    """Create candidates directly in TickTick; caller advances cursor only on success."""
+    client = client_factory(token).connect()
+    project_id = _ensure_review_project(client)
+    _ensure_review_tags(client)
+    now = datetime.now(timezone.utc)
+    start = (now - timedelta(days=365)).isoformat(timespec="seconds")
+    end = (now + timedelta(days=1)).isoformat(timespec="seconds")
+    # Include abandoned tasks as well: a user-ignored candidate must not
+    # be recreated if the same batch is retried after an interrupted sync.
+    open_tasks = _items(client.call("filter_tasks", {
+        "filter": {"status": [0, -1]}, "client_timezone": CLIENT_TZ
+    }))
+    completed_tasks = _items(client.call("list_completed_tasks_by_date", {
+        "search": {"startDate": start, "endDate": end}, "client_timezone": CLIENT_TZ
+    }))
+    created = duplicates = updated = 0
+    for record in records:
+        message_key = record.get("messageKey")
+        title = str(record.get("title") or "").strip()
+        if not isinstance(message_key, str) or not message_key or not title:
+            raise TickTickError("微信候选缺少稳定消息标识或标题；本轮未推进游标")
+        marker = _marker(message_key)
+        notice_marker = _notice_marker(record.get("noticeKey"))
+        task_marker = _task_marker(record.get("taskKey"))
+        existing = _find_existing_task(client, record, marker, open_tasks, completed_tasks, notice_marker)
+        if existing is not None:
+            duplicates += 1
+            if _append_missing_resources(client, existing, record, marker, notice_marker, task_marker):
+                updated += 1
+                task_id = existing.get("id") or existing.get("taskId")
+                for row in open_tasks:
+                    if (row.get("id") or row.get("taskId")) == task_id:
+                        row["content"] = existing.get("content", row.get("content", ""))
+                        if "dueDate" in existing:
+                            row["dueDate"] = existing["dueDate"]
+            continue
+        content = _format_markdown_content(record, marker, notice_marker)
+        action = record.get("action") if record.get("action") in ("create", "cancel", "reschedule", "correct") else "create"
+        action_prefixes = {
+            "cancel": "【取消通知待审核】",
+            "reschedule": "【改期通知待审核】",
+            "correct": "【更正通知待审核】",
+        }
+        action_prefix = action_prefixes.get(action, "")
+        task_title = action_prefix + title[:max(0, 200 - len(action_prefix))]
+        task_tags = [SOURCE_TAG, REVIEW_TAG]
+        if action != "create":
+            task_tags.append(CHANGE_TAG)
+        task = {
+            "title": task_title,
+            "projectId": project_id,
+            "content": content[:6000],
+            "timeZone": CLIENT_TZ,
+            "isAllDay": True,
+            "tags": task_tags,
+            "priority": _task_priority(record),
+            "kind": "TEXT",
+        }
+        due = _due_date(record.get("deadline")) if action != "cancel" else None
+        if due:
+            task["dueDate"] = due
+        result = client.call("create_task", {"task": task, "client_timezone": CLIENT_TZ})
+        if isinstance(result, dict) and isinstance(result.get("result"), dict):
+            result = result["result"]
+        if not isinstance(result, dict) or not (result.get("id") or result.get("taskId")):
+            # A timeout after server-side creation is recoverable: the stable
+            # marker is checked in active/completed tasks on the next run before another create.
+            raise TickTickError("滴答清单未返回任务 ID；本轮游标不推进，重试前会先按消息标识查重")
+        created += 1
+        created_row = {"id": result.get("id") or result.get("taskId"),
+                       "title": task_title, "content": content, "status": 0,
+                       "projectId": project_id, "tags": task_tags}
+        if "dueDate" in task:
+            created_row["dueDate"] = task["dueDate"]
+        open_tasks.append(created_row)
+    return {"created": created, "updated": updated, "duplicates": duplicates, "total": len(records)}
+
+
+def verify(token):
+    client = Client(token).connect()
+    return sorted(client.tools)

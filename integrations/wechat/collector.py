@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import base64
 import ctypes
+from contextlib import closing
 from ctypes import wintypes
 from datetime import date, datetime, timedelta, timezone
 import getpass
@@ -31,20 +32,34 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from attachment_text import extract_attachment_text
+from message_enrichment import parse_app_message, resolve_exact_local_file
+
 CHINA = timezone(timedelta(hours=8))
-VERSION = "xiaoxu/wechat-candidates-v1"
 DEFAULT_SITE = "https://dorm-os-dk9.pages.dev"
 CONFIG = Path.home() / ".wechat-cli" / "xiaoxu-bridge.json"
 STATE = Path.home() / ".wechat-cli" / "xiaoxu-sync-state.json"
 MAX_CHAT = 36
 MAX_ROWS_PER_CHAT = 1500
-AI_MAX_MESSAGES = 5000  # Local-only bounded agent handoff; fail closed if exceeded.
 PAGE = 250
 OVERLAP_SECONDS = 24 * 3600
 BOOTSTRAP_SECONDS = 72 * 3600
 MAX_LINKS = 3
 MAX_LINK_LEN = 512
-TASK_WORDS = re.compile(r"作业|实验报告|课程报告|提交|上交|截止|ddl|考试|测验|互评|报名|签到|考核|作图|结课|打卡", re.I)
+RESOURCE_ASSOCIATION_SECONDS = 180
+FOLLOWUP_WORDS = re.compile(r"补充|更正|修正|延期|推迟|延后|顺延|改期|改到|调整|变更|取消|作废|撤销|模板|附件|如下|具体要求|格式|入口|链接|文件|请看|说明|注意|参考|上传|下载|群文件|提交入口")
+TASK_RULES = (
+    ("exam", re.compile(r"考试|测验|考核|期中|期末|补考", re.I)),
+    ("signup", re.compile(r"报名|登记|申请|预约|填报", re.I)),
+    ("activity", re.compile(r"签到|打卡|活动|讲座|会议|竞赛|比赛", re.I)),
+    ("homework", re.compile(r"作业|实验报告|课程报告|提交|上交|截止|ddl|互评|作图|结课", re.I)),
+)
+TASK_WORDS = re.compile(r"作业|实验报告|课程报告|提交|上交|截止|ddl|考试|测验|互评|报名|签到|考核|作图|结课|打卡|登记|申请|预约|填报|活动|讲座|会议|竞赛|比赛|期中|期末|补考", re.I)
+IGNORE_TASK_WORDS = re.compile(r"已收齐", re.I)
+CANCEL_ACTION = re.compile(r"取消|作废|撤销|终止|不再举行|不再开展|无需提交|不需要提交|不用提交|不必提交|无需报名|不需要报名|不用报名|不再收取", re.I)
+CORRECTION_ACTION = re.compile(r"更正|修正|纠正|以.{1,12}为准|原定.{0,12}(?:有误|错误)", re.I)
+RESCHEDULE_ACTION = re.compile(r"延期|推迟|延后|顺延|改期|改到|调整到|调整为|更改为|变更为|截止(?:时间|日期)?(?:改为|改到|调整为|调整到)|延长(?:至|到)|提前(?:至|到)", re.I)
+SUBJECT_STOP_WORDS = re.compile(r"请于|请(?:大家|同学们|各位)?|各位|同学们|大家|务必|记得|尽快|及时|按时|完成|提交|上交|截止(?:时间|日期)?|前|原定|现|现在|改为|改到|延期|推迟|延后|顺延|提前|调整|变更|取消|作废|撤销|更正|修正|补充|通知|提醒|安排|要求|之前|此前|本次|此次|请看|如下|截止前|之前|\bddl\b|\bdeadline\b", re.I)
 # Link extraction keeps the URL body away from adjacent Chinese text: real
 # chat links percent-encode non-ASCII, so raw CJK/full-width characters mark
 # the boundary between the URL and the surrounding sentence.
@@ -75,6 +90,12 @@ TOKEN = re.compile(r"^wxu_[A-Za-z0-9_-]{43}$")
 
 class BridgeError(Exception):
     pass
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    # Device credentials are never forwarded to a redirect target.
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
 
 
 # Windows DPAPI: encrypt the pairing token and local HMAC key for the
@@ -175,25 +196,198 @@ def contract_text(value: str, max_units: int) -> str:
     return "".join(output).strip()
 
 
-def due_date(text: str, sent_ts: int) -> dict:
-    sent = datetime.fromtimestamp(sent_ts, CHINA).date()
-    for regex in (DAY_ISO, DAY_SHORT):
-        m = regex.search(text)
-        if not m:
-            continue
+def _month_end(year: int, month: int) -> date:
+    if month == 12:
+        return date(year, 12, 31)
+    return date(year, month + 1, 1) - timedelta(days=1)
+
+
+def _parse_short_calendar_date(month: int, day: int, sent: date) -> date | None:
+    try:
+        parsed = date(sent.year, month, day)
+    except ValueError:
+        return None
+    if (sent - parsed).days > 30:
         try:
-            if regex is DAY_ISO:
-                year, month, day = (int(p) for p in m.groups())
-            else:
-                month, day = (int(p) for p in m.groups())
-                year = sent.year
+            parsed = date(sent.year + 1, month, day)
+        except ValueError:
+            return None
+    return parsed
+
+
+def due_date(text: str, sent_ts: int) -> dict:
+    """Parse the last explicit/relative date phrase in a message.
+
+    A vague period such as "下周" is deliberately marked ambiguous; it is
+    never converted into an invented deadline. When a message corrects an
+    earlier date, the last date expression wins.
+    """
+    sent = datetime.fromtimestamp(sent_ts, CHINA).date()
+    candidates: list[tuple[int, int, date | None, str]] = []
+
+    def add(pattern, parser):
+        for match in pattern.finditer(text):
+            parsed = parser(match)
+            if parsed is not False:
+                candidates.append((match.start(), match.end(), parsed, match.group(0)))
+
+    iso_matches = list(DAY_ISO.finditer(text))
+    for match in iso_matches:
+        try:
+            year, month, day = (int(part) for part in match.groups())
             parsed = date(year, month, day)
-            if regex is DAY_SHORT and (sent - parsed).days > 30:
-                parsed = date(year + 1, month, day)
-            return {"precision": "date", "date": parsed.isoformat()}
         except ValueError:
             continue
-    return {"precision": "unknown"}
+        candidates.append((match.start(), match.end(), parsed, match.group(0)))
+
+    for match in DAY_SHORT.finditer(text):
+        if any(parent.start() <= match.start() and match.end() <= parent.end()
+               for parent in iso_matches):
+            continue
+        parsed = _parse_short_calendar_date(int(match.group(1)), int(match.group(2)), sent)
+        if parsed is not None:
+            candidates.append((match.start(), match.end(), parsed, match.group(0)))
+
+    def offset_days(days):
+        return lambda match: sent + timedelta(days=days)
+
+    add(re.compile(r"大后天"), offset_days(3))
+    add(re.compile(r"(?<!大)后天"), offset_days(2))
+    add(re.compile(r"明天|明日|明晚"), offset_days(1))
+    add(re.compile(r"今天|今日|今晚"), offset_days(0))
+
+    weekdays = {"一": 0, "二": 1, "三": 2, "四": 3, "五": 4, "六": 5, "日": 6, "天": 6}
+    week_start = sent - timedelta(days=sent.weekday())
+
+    add(re.compile(r"下(?:周末|星期末|礼拜末)"),
+        lambda match: week_start + timedelta(days=13))
+    add(re.compile(r"(?:本|这)(?:周末|星期末|礼拜末)|(?<!下)周末"),
+        lambda match: week_start + timedelta(days=6))
+    add(re.compile(r"下(?:周|星期|礼拜)([一二三四五六日天])"),
+        lambda match: week_start + timedelta(days=7 + weekdays[match.group(1)]))
+    add(re.compile(r"(?:本|这)(?:周|星期|礼拜)([一二三四五六日天])"),
+        lambda match: week_start + timedelta(days=weekdays[match.group(1)]))
+    add(re.compile(r"(?<!下)(?<!本)(?<!这)(?:周|星期|礼拜)([一二三四五六日天])"),
+        lambda match: sent + timedelta(days=(weekdays[match.group(1)] - sent.weekday()) % 7))
+
+    def next_month_end(_match):
+        year, month = (sent.year + 1, 1) if sent.month == 12 else (sent.year, sent.month + 1)
+        return _month_end(year, month)
+
+    add(re.compile(r"下(?:个月|月)(?:底|末)"), next_month_end)
+    add(re.compile(r"(?:本月底|本月末|这月底|这月末|(?<!下个)(?<!下)月底)"),
+        lambda match: _month_end(sent.year, sent.month))
+
+    def add_calendar_days(match):
+        count = int(match.group(1))
+        return sent + timedelta(days=count) if 1 <= count <= 365 else False
+
+    add(re.compile(r"(?<!\d)(\d{1,3})\s*天后"), add_calendar_days)
+
+    def add_weeks(match):
+        count = int(match.group(1))
+        return sent + timedelta(days=count * 7) if 1 <= count <= 52 else False
+
+    add(re.compile(r"(?<!\d)(\d{1,2})\s*周后"), add_weeks)
+    chinese_weeks = {"一": 1, "两": 2, "二": 2, "三": 3, "四": 4}
+    add(re.compile(r"([一两二三四])周后"),
+        lambda match: sent + timedelta(days=chinese_weeks[match.group(1)] * 7))
+
+    def add_workdays(match):
+        count = int(match.group(1))
+        if not 1 <= count <= 60:
+            return False
+        result = sent
+        while count:
+            result += timedelta(days=1)
+            if result.weekday() < 5:
+                count -= 1
+        return result
+
+    add(re.compile(r"(?<!\d)(\d{1,2})\s*个工作日后"), add_workdays)
+
+    ambiguous_patterns = (
+        re.compile(r"下(?:周|星期|礼拜)(?![一二三四五六日天末])"),
+        re.compile(r"(?:本|这)(?:周|星期|礼拜)(?![一二三四五六日天末])"),
+        re.compile(r"下(?:个月|月)(?!底|末)"),
+        re.compile(r"(?:本月|这月)(?!底|末)"),
+    )
+    for pattern in ambiguous_patterns:
+        for match in pattern.finditer(text):
+            candidates.append((match.start(), match.end(), None, match.group(0)))
+
+    def is_opening_date(item):
+        start, end = item[:2]
+        separators = list(re.finditer(r"[，,。；;！？!?\n]", text))
+        left = max((m.end() for m in separators if m.end() <= start), default=0)
+        right = min((m.start() for m in separators if m.start() >= end), default=len(text))
+        clause = text[left:right]
+        opening = re.compile(r"开启|开放|开通|开始|启动")
+        deadline_action = re.compile(r"截止|截至|最迟|不晚于|之前|以前|提交|上交|补交|交齐|完成")
+        if not opening.search(clause):
+            return False
+        if not deadline_action.search(clause):
+            return True
+        next_date = min((other[0] for other in candidates if other[0] >= end), default=right)
+        following = text[end:min(right, next_date)]
+        if re.search(r"(?:之前|以前|前)[^。！？!?；;\n]{0,8}(?:提交|上交|补交|交齐|完成)", following):
+            return False
+        open_match = opening.search(following)
+        deadline_match = deadline_action.search(following)
+        if open_match and (deadline_match is None or open_match.start() < deadline_match.start()):
+            return True
+        return bool(re.search(r"(?:开启|开放|开通|开始|启动)(?:时间)?(?:为|是|在|于|：|:|\s)*$", text[left:start]))
+
+    candidates = [item for item in candidates if not is_opening_date(item)]
+    if not candidates:
+        return {"precision": "unknown"}
+
+    # Prefer a date attached to the final change instruction, not an older
+    # date mentioned later as context (for example: "改到下周一（原定11月6日）").
+    raw_change_cues = list(re.finditer(
+        r"延期(?:到|至)|推迟(?:到|至)|延后(?:到|至)|顺延(?:到|至)|改期(?:到|至)|改到|"
+        r"调整(?:到|至|为)|更改(?:到|至|为)|变更(?:到|至|为)|延长(?:到|至)|提前(?:到|至)|"
+        r"更正(?:为|到)|修正(?:为|到)|纠正(?:为|到)|改为|新截止日期(?:为|是)?|"
+        r"延期|推迟|延后|顺延|改期|提前|更正|修正|纠正",
+        text,
+    ))
+    change_cues = [
+        cue for cue in raw_change_cues
+        if not re.search(
+            r"(?:不要|请勿|禁止|未|并未|没有|无需|不必|不用|不再)\s*$",
+            text[max(0, cue.start() - 8):cue.start()],
+        )
+    ]
+
+    def is_original_date(position):
+        prefix = text[max(0, position - 24):position]
+        return bool(re.search(
+            r"(?:原定|原计划|原截止(?:日期|时间)?|原日期|原来(?:是|定为))[^，,；;。]{0,12}$",
+            prefix,
+        ))
+
+    chosen = None
+    if change_cues:
+        last_cue = change_cues[-1]
+        preferred = [
+            item for item in candidates
+            if item[0] >= last_cue.end() and not is_original_date(item[0])
+        ]
+        if preferred:
+            chosen = max(preferred, key=lambda item: (item[0], item[1]))
+        else:
+            non_original = [item for item in candidates if not is_original_date(item[0])]
+            if non_original:
+                chosen = max(non_original, key=lambda item: (item[0], item[1]))
+    else:
+        chosen = max(candidates, key=lambda item: (item[0], item[1]))
+
+    if chosen is None:
+        return {"precision": "unknown"}
+    _, _, parsed, expression = chosen
+    if parsed is None:
+        return {"precision": "ambiguous", "expression": expression}
+    return {"precision": "date", "date": parsed.isoformat()}
 
 
 def _sensitive_params(raw: str) -> bool:
@@ -262,7 +456,7 @@ def extract_https_links(text: str) -> list[str]:
 
 
 def redact_message(text: str, max_units: int = 2000) -> str:
-    """Redact contact details, direct URLs and long IDs before local AI handoff."""
+    """Redact contact details, direct URLs and long IDs from task titles."""
     cleaned = CLEAN_URL.sub("[链接]", text)
     cleaned = CLEAN_EMAIL.sub("[邮箱]", cleaned)
     cleaned = CLEAN_PHONE.sub("[电话]", cleaned)
@@ -270,44 +464,514 @@ def redact_message(text: str, max_units: int = 2000) -> str:
     return contract_text(cleaned, max_units)
 
 
-def classify(text: str, sent_ts: int) -> dict | None:
-    # Existing conservative classifier remains the default, without an AI dependency.
-    if not TASK_WORDS.search(text):
+def _event_action(text: str) -> str:
+    if re.search(
+        r"(?:不要|请勿|禁止|未|并未|没有|无需|不必|不用|不再)\s*"
+        r"(?:取消|作废|撤销|延期|推迟|延后|顺延|改期|改到|调整|更正|修正|纠正)",
+        text,
+    ):
+        return "create"
+    if CORRECTION_ACTION.search(text):
+        return "correct"
+    if RESCHEDULE_ACTION.search(text):
+        return "reschedule"
+    if CANCEL_ACTION.search(text):
+        return "cancel"
+    return "create"
+
+
+def _task_subject(text: str) -> str:
+    """Remove dates and generic announcement verbs to form a conservative task key."""
+    value = CLEAN_URL.sub(" ", str(text or "")).casefold()
+    value = CLEAN_EMAIL.sub(" ", value)
+    value = CLEAN_PHONE.sub(" ", value)
+    value = re.sub(r"20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?(?:之前|前)?", " ", value)
+    value = re.sub(r"\d{1,2}月\d{1,2}日?(?:之前|前)?", " ", value)
+    for pattern in (
+        r"大后天|后天|明天|明日|明晚|今天|今日|今晚|"
+        r"下(?:周末|星期末|礼拜末|周|星期|礼拜)[一二三四五六日天]?(?:之前|前)?|"
+        r"(?:本|这)(?:周末|星期末|礼拜末|周|星期|礼拜)[一二三四五六日天]?(?:之前|前)?|"
+        r"周末|周[一二三四五六日天](?:之前|前)?|星期[一二三四五六日天](?:之前|前)?|礼拜[一二三四五六日天](?:之前|前)?|"
+        r"(?:下个月底|下月末|本月底|本月末|这月末|(?<!下个)(?<!下)月底|本月|这月)|"
+        r"\d{1,3}\s*天后|\d{1,2}\s*周后|\d{1,2}\s*个工作日后",
+    ):
+        value = re.sub(pattern, " ", value)
+    value = SUBJECT_STOP_WORDS.sub(" ", value)
+    value = re.sub(r"[\W_]+", "", value, flags=re.UNICODE)
+    return value[:80]
+
+
+def _non_actionable_personal_message(text: str, action: str = "create") -> bool:
+    # Keep instructions even when an announcement quotes a question or past work.
+    directive = re.search(
+        r"(?:请(?!允许|问|老师|您|你(?!们)|帮)|务必|必须|记得|要求|需要)[^。！？!?；;\n]{0,24}"
+        r"(?:提交|上交|补交|上传|完成|报名|参加|参与|填写|交齐)"
+        r"|(?:^|[，,。；;：:\n])\s*(?:大家|同学们|全体|所有人|各位|你们)"
+        r"[^。！？!?；;\n]{0,24}(?:提交|上交|补交|上传|完成|报名|参加|参与|填写|交齐)", text)
+    if directive:
+        return False
+    completed = re.search(
+        r"(?:我|本人)[^。！？!?；;\n]{0,12}(?:已经|已|早就|刚刚)"
+        r"[^。！？!?；;\n]{0,8}(?:完成|提交|交了|交过|做完|写完)", text)
+    request = re.search(
+        r"(?:能不能|能否|可不可以|可否)[^。！？!?；;\n]{0,12}"
+        r"(?:晚|迟|补|延期|延迟)[^。！？!?；;\n]{0,12}(?:交|提交|作业|报告)"
+        r"|"
+        r"(?:能不能|能否|能|可不可以|可以|可否)[^。！？!?；;\n]{0,12}"
+        r"(?:晚|迟|补|延期|延迟)[^。！？!?；;\n]{0,12}"
+        r"(?:交|提交|作业|报告)[^。！？!?；;\n]{0,8}(?:吗|么|嘛|[?？])", text)
+    question = re.search(
+        r"(?:作业|报告|考试|报名)[^。！？!?；;\n]{0,16}(?:怎么|如何|何时|什么时候|哪里|在哪)"
+        r"|(?:怎么|如何|何时|什么时候|哪里|在哪)[^。！？!?；;\n]{0,16}(?:提交|交作业|考试|报名)", text)
+    explanation = re.search(r"见附件|见群公告|见通知|方法如下|流程如下|说明如下", text)
+    return bool((completed and action == "create") or request or (question and not explanation))
+
+
+def classify(text: str, sent_ts: int, rules: dict | None = None) -> dict | None:
+    # Deterministic local rules only; all new text is read before this filter.
+    if not isinstance(text, str) or not text.strip() or IGNORE_TASK_WORDS.search(text):
         return None
-    links = extract_https_links(text)
+    rules = rules if isinstance(rules, dict) else {}
+    action = _event_action(text)
+    if _non_actionable_personal_message(text, action):
+        return None
+    folded = text.casefold()
+    ignore_phrases = rules.get("ignorePhrases", [])
+    if action == "create" and any(
+        isinstance(phrase, str) and phrase.casefold() in folded for phrase in ignore_phrases
+    ):
+        return None
+    kind = next((name for name, pattern in TASK_RULES if pattern.search(text)), None)
+    custom_rules = (
+        ("homework", rules.get("extraHomework", [])),
+        ("exam", rules.get("extraExam", [])),
+        ("signup", rules.get("extraSignup", [])),
+        ("activity", rules.get("extraActivity", [])),
+    )
+    if kind is None:
+        kind = next((name for name, words in custom_rules
+                     if any(isinstance(word, str) and word.casefold() in folded for word in words)), None)
+    if kind is None:
+        return None
     cleaned = redact_message(text)
     if len(cleaned) < 4:
         return None
-    if re.search(r"考试|测验|考核", text):
-        kind = "exam"
-    elif re.search(r"报名", text):
-        kind = "signup"
-    elif re.search(r"签到|打卡", text):
-        kind = "activity"
+    return {
+        "kind": kind,
+        "action": action,
+        "title": contract_text(cleaned, 120),
+        "deadline": due_date(text, sent_ts),
+        "links": extract_https_links(text),
+    }
+
+
+def _normalise_reader_event(row) -> dict:
+    """兼容旧合成四元组，并接受增强后的消息事件。"""
+    if isinstance(row, dict):
+        try:
+            return {
+                "shard": str(row.get("shard") or "unknown"),
+                "localId": int(row.get("localId", row.get("local_id", 0))),
+                "sentTs": int(row.get("sentTs", row.get("sent_ts", 0))),
+                "kind": str(row.get("kind") or "text"),
+                "text": str(row.get("text") or ""),
+                "senderName": str(row.get("senderName") or row.get("sender_name") or ""),
+                "senderIdentity": str(row.get("senderIdentity") or row.get("sender_identity") or ""),
+                "attachment": row.get("attachment") if isinstance(row.get("attachment"), dict) else None,
+                "linkCard": row.get("linkCard") if isinstance(row.get("linkCard"), dict) else None,
+            }
+        except (TypeError, ValueError) as exc:
+            raise BridgeError("微信读取器返回了无效消息记录") from exc
+    if isinstance(row, (tuple, list)) and len(row) == 4:
+        shard, local_id, sent_ts, text = row
+        try:
+            return {
+                "shard": str(shard), "localId": int(local_id), "sentTs": int(sent_ts),
+                "kind": "text", "text": str(text or ""), "senderName": "",
+                "senderIdentity": "", "attachment": None, "linkCard": None,
+            }
+        except (TypeError, ValueError) as exc:
+            raise BridgeError("微信读取器返回了无效消息记录") from exc
+    raise BridgeError("微信读取器消息格式不受支持")
+
+
+def _public_sender_name(value: str) -> str:
+    label = contract_text(value, 80)
+    if not label:
+        return ""
+    if label.lower() == "me":
+        return "我"
+    if "@chatroom" in label.lower() or re.match(r"^(wxid_|gh_)", label, re.I):
+        return ""
+    if re.fullmatch(r"[0-9a-fA-F]{24,}", label):
+        return ""
+    label = CLEAN_PHONE.sub("[电话]", label)
+    label = CLEAN_EMAIL.sub("[邮箱]", label)
+    label = CLEAN_LONG_ID.sub("[编号]", label)
+    return contract_text(label, 80)
+
+
+def _scope_aliases(value) -> list[str]:
+    if isinstance(value, str):
+        values = re.split(r"[,，;；|]", value)
+    elif isinstance(value, list):
+        values = value
     else:
-        kind = "homework"
-    return {"kind": kind, "title": contract_text(cleaned, 120), "deadline": due_date(text, sent_ts), "links": links}
+        values = []
+    return [str(item).strip() for item in values if isinstance(item, str) and item.strip()]
+
+
+def _scope_normalise(value: str) -> str:
+    value = str(value or "").casefold().strip()
+    value = re.sub(r"(校区|专业|年级|班级|级|班)$", "", value)
+    return re.sub(r"[\W_]+", "", value, flags=re.UNICODE)
+
+
+def _scope_is_target(text: str, start: int, end: int) -> bool:
+    before = text[max(0, start - 14):start]
+    after = text[end:min(len(text), end + 12)]
+    return bool(
+        re.search(r"仅限|只限|面向|针对|适用于|适用对象|限于|只面向|仅面向", before)
+        or re.match(r"\s*(?:的)?(?:学生|同学|本科生|研究生|班级|人员|报名)", after)
+    )
+
+
+def evaluate_scope(text: str, scope: dict | None = None) -> tuple[str, str]:
+    """Only exclude a message when its target scope clearly conflicts with the configured profile."""
+    scope = scope if isinstance(scope, dict) else {}
+    configured = any(_scope_aliases(scope.get(key)) for key in ("school", "campus", "grade", "major", "class"))
+    own_roles = _scope_aliases(scope.get("ownRoles"))
+    excludes = _scope_aliases(scope.get("excludePhrases"))
+    folded = str(text or "").casefold()
+    for phrase in excludes:
+        if phrase.casefold() in folded:
+            return "out_of_scope", "命中用户排除词：" + contract_text(phrase, 40)
+
+    dimensions = (
+        ("school", re.compile(r"[\u4e00-\u9fff]{2,24}(?:大学|学院)")),
+        ("campus", re.compile(r"[\u4e00-\u9fff]{2,12}校区")),
+        ("grade", re.compile(r"(?:20\d{2}级|大[一二三四])")),
+        ("major", re.compile(r"[\u4e00-\u9fffA-Za-z0-9]{2,28}专业")),
+        ("class", re.compile(r"[\u4e00-\u9fffA-Za-z0-9]{1,16}班")),
+    )
+    matched = False
+    for key, pattern in dimensions:
+        aliases = _scope_aliases(scope.get(key))
+        if not aliases:
+            continue
+        found = list(pattern.finditer(str(text or "")))
+        if not found:
+            continue
+        # The dimension regex may include leading target words such as "面向".
+        # Match configured aliases against the complete message to avoid false conflicts.
+        if any(alias.casefold() in folded for alias in aliases):
+            matched = True
+            continue
+        targets = [item for item in found if _scope_is_target(str(text or ""), item.start(), item.end())]
+        if targets:
+            return "out_of_scope", f"范围冲突：{key}={contract_text(targets[0].group(0), 32)}"
+
+    if not configured and not own_roles and not excludes:
+        return "not_configured", ""
+    return ("matched", "") if matched else ("unscoped", "")
+
+
+def _candidate_priority(sender_role: str, text: str, scope: dict | None = None) -> tuple[int, str]:
+    scope = scope if isinstance(scope, dict) else {}
+    folded = str(text or "").casefold()
+    for role in _scope_aliases(scope.get("ownRoles")):
+        if role.casefold() in folded:
+            return 5, "本人职务匹配：" + contract_text(role, 32)
+    if sender_role == "teacher":
+        return 3, "老师/上级通知"
+    if sender_role in ("class_rep", "monitor"):
+        return 1, "班委/学生干部通知"
+    return 0, "按截止日期排序"
+
+
+def _nearest_candidate_group(groups: list[dict], event: dict, window_seconds: int = RESOURCE_ASSOCIATION_SECONDS) -> dict | None:
+    sender_key = event.get("senderKey")
+    if not sender_key:
+        return None
+    matches = []
+    for group in groups:
+        if group["chatKey"] != event["chatKey"] or group["senderKey"] != sender_key:
+            continue
+        distance = min(abs(int(event["sentTs"]) - int(item["sentTs"]))
+                       for item in group["allEvents"])
+        if distance <= window_seconds:
+            matches.append((distance, int(group["firstTs"]), group))
+    return min(matches, key=lambda item: (item[0], item[1]))[2] if matches else None
+
+
+
+NOTICE_STOP_WORDS = re.compile(
+    r"请于|请在|请|务必|按时|截止|之前|前|提交|上交|完成|安排|通知|提醒|要求|"
+    r"补充|更正|模板|附件|链接|入口|格式|下载|上传|请看|说明|注意|"
+    r"(?:本|这|下)?(?:周|星期|礼拜)[一二三四五六日天]|周末|"
+    r"今天|明天|后天|大后天|下个月底|下月底|本月底|本月末|月底|"
+    r"\d{1,3}天后"
+)
+
+
+def _notice_signature(title: str) -> str:
+    value = str(title or "").casefold()
+    value = re.sub(r"\d{4}\s*[年./-]\s*\d{1,2}\s*[月./-]\s*\d{1,2}日?", "", value)
+    value = re.sub(r"\d{1,2}\s*月\s*\d{1,2}日?", "", value)
+    value = NOTICE_STOP_WORDS.sub("", value)
+    value = re.sub(r"[\W_]+", "", value)
+    return value[:120]
+
+
+def _merge_duplicate_notices(records: list[dict]) -> list[dict]:
+    merged = {}
+    for record in records:
+        key = record.get("noticeKey")
+        if not key:
+            merged[(record["candidateKey"],)] = record
+            continue
+        target = merged.get(key)
+        if target is None:
+            merged[key] = record
+            continue
+        for field in ("sourceMessages", "links", "linkCards", "attachments"):
+            existing = target.setdefault(field, [])
+            seen = {
+                (item.get("name"), item.get("extension"), item.get("sizeBytes"))
+                if field == "attachments" and isinstance(item, dict)
+                else (item.get("title"), item.get("url"), item.get("kind"))
+                if field == "linkCards" and isinstance(item, dict)
+                else item
+                for item in existing
+            }
+            for item in record.get(field, []):
+                identity = (
+                    (item.get("name"), item.get("extension"), item.get("sizeBytes"))
+                    if field == "attachments" and isinstance(item, dict)
+                    else (item.get("title"), item.get("url"), item.get("kind"))
+                    if field == "linkCards" and isinstance(item, dict)
+                    else item
+                )
+                if identity not in seen:
+                    existing.append(item)
+                    seen.add(identity)
+        source_keys = target.setdefault("sourceMessageKeys", [])
+        for source_key in record.get("sourceMessageKeys", []):
+            if source_key not in source_keys:
+                source_keys.append(source_key)
+        target["sourceMessageKeys"] = source_keys[:20]
+        if not target.get("senderName") and record.get("senderName"):
+            target["senderName"] = record["senderName"]
+        if int(record.get("priority") or 0) > int(target.get("priority") or 0):
+            target["priority"] = int(record.get("priority") or 0)
+            target["priorityReason"] = record.get("priorityReason") or ""
+        target_action_ts = int(target.get("actionAtTs") or -1)
+        record_action_ts = int(record.get("actionAtTs") or -1)
+        if record_action_ts > target_action_ts:
+            target["action"] = record.get("action") or target.get("action", "create")
+            target["actionAtTs"] = record_action_ts
+        if target.get("deadline", {}).get("precision") != "date" and record.get("deadline", {}).get("precision") == "date":
+            target["deadline"] = record["deadline"]
+        target["sourceMessages"] = target["sourceMessages"][:8]
+        target["links"] = target["links"][:MAX_LINKS]
+        target["linkCards"] = target["linkCards"][:MAX_LINKS]
+        target["attachments"] = target["attachments"][:10]
+        target["sourceMessage"] = contract_text("；".join(target["sourceMessages"]), 3000)
+    return sorted(merged.values(), key=lambda item: (int(item["sentAtTs"]), item["candidateKey"]))
+
+
+def _merge_candidate_events(text_events: list[dict], resource_events: list[dict],
+                            secret: bytes, rules: dict | None = None) -> list[dict]:
+    """合并同一发言人的补充消息，并关联附近的文件/链接卡片。"""
+    rules = rules if isinstance(rules, dict) else {}
+    window_seconds = rules.get("associationSeconds", RESOURCE_ASSOCIATION_SECONDS)
+    duplicate_days = rules.get("duplicateWindowDays", 7)
+    task_events, context_events = [], []
+    for event in text_events:
+        action = _event_action(event["text"])
+        task = classify(event["text"], event["sentTs"], rules)
+        if task is None:
+            event["changeAction"] = action if action != "create" else ""
+            context_events.append(event)
+        else:
+            event["task"] = task
+            task_events.append(event)
+
+    task_events.sort(key=lambda item: (int(item["sentTs"]), item["messageKey"]))
+    groups = []
+    for event in task_events:
+        target = None
+        if event["senderKey"]:
+            for group in reversed(groups):
+                if group["chatKey"] != event["chatKey"] or group["senderKey"] != event["senderKey"]:
+                    continue
+                previous_event = group["taskEvents"][-1]
+                gap = int(event["sentTs"]) - int(previous_event["sentTs"])
+                if gap > window_seconds:
+                    break
+                if (gap >= 0 and event["task"]["kind"] == previous_event["task"]["kind"] and
+                        (FOLLOWUP_WORDS.search(event["text"]) or FOLLOWUP_WORDS.search(previous_event["text"]))):
+                    target = group
+                    break
+        if target is not None:
+            target["taskEvents"].append(event)
+            target["allEvents"].append(event)
+        else:
+            groups.append({
+                "chatKey": event["chatKey"],
+                "chatLabel": event["chatLabel"],
+                "senderKey": event["senderKey"],
+                "firstTs": int(event["sentTs"]),
+                "taskEvents": [event],
+                "allEvents": [event],
+                "attachments": [],
+                "linkCards": [],
+            })
+
+    for event in context_events:
+        if not (FOLLOWUP_WORDS.search(event["text"]) or event.get("changeAction")):
+            continue
+        group = _nearest_candidate_group(groups, event, window_seconds)
+        if group is not None and all(
+            item["messageKey"] != event["messageKey"] for item in group["allEvents"]
+        ):
+            group["allEvents"].append(event)
+
+    for event in resource_events:
+        group = _nearest_candidate_group(groups, event)
+        if group is None:
+            continue
+        if event["kind"] == "file" and event.get("attachment"):
+            group["attachments"].append(event["attachment"])
+        elif event["kind"] == "link" and event.get("linkCard"):
+            group["linkCards"].append(event["linkCard"])
+
+    records = []
+    for group in groups:
+        task_events = sorted(group["taskEvents"], key=lambda item: (int(item["sentTs"]), item["messageKey"]))
+        primary = task_events[0]
+        all_text_events = sorted(group["allEvents"], key=lambda item: (int(item["sentTs"]), item["messageKey"]))
+        source_messages, seen_messages, links = [], set(), []
+        source_message_keys = []
+        deadline = {"precision": "unknown"}
+        action = "create"
+        action_ts = -1
+        for event in all_text_events:
+            if event["messageKey"] not in source_message_keys:
+                source_message_keys.append(event["messageKey"])
+            clean = redact_message(event["text"], 1200)
+            if clean and clean not in seen_messages:
+                source_messages.append(clean)
+                seen_messages.add(clean)
+            for url in event.get("task", {}).get("links", []):
+                if url not in links:
+                    links.append(url)
+            parsed_deadline = due_date(event["text"], event["sentTs"])
+            if parsed_deadline["precision"] in ("date", "ambiguous"):
+                deadline = parsed_deadline
+            event_action = event.get("task", {}).get("action") or event.get("changeAction") or "create"
+            if event_action != "create" and int(event["sentTs"]) >= action_ts:
+                action = event_action
+                action_ts = int(event["sentTs"])
+
+        link_cards, seen_cards = [], set()
+        for event in resource_events:
+            if event["kind"] != "link" or not event.get("linkCard"):
+                continue
+            if _nearest_candidate_group([group], event) is None:
+                continue
+            card = event["linkCard"]
+            key = (card.get("kind"), card.get("title"), card.get("url"))
+            if key not in seen_cards:
+                link_cards.append(card)
+                seen_cards.add(key)
+            if card.get("url") and card["url"] not in links:
+                links.append(card["url"])
+
+        attachments, seen_attachments = [], set()
+        for item in group["attachments"]:
+            key = (item.get("name"), item.get("extension"), item.get("sizeBytes"))
+            if key not in seen_attachments:
+                attachments.append(item)
+                seen_attachments.add(key)
+
+        primary_key = primary["messageKey"]
+        sender_name = next((item["senderName"] for item in all_text_events if item["senderName"]), "")
+        subject = _task_subject(primary["text"])
+        task_key = fingerprint(secret, "task", group["chatKey"], primary["task"]["kind"], subject) if len(subject) >= 4 else ""
+        if task_key:
+            if deadline.get("precision") == "date":
+                notice_scope = "date:" + str(deadline.get("date") or "")
+            elif deadline.get("precision") == "ambiguous":
+                notice_scope = "ambiguous:" + str(deadline.get("expression") or "")
+            else:
+                duplicate_days = rules.get("duplicateWindowDays", 7)
+                notice_scope = "window:" + str(int(primary["sentTs"]) // (duplicate_days * 86400))
+            notice_key = fingerprint(secret, "notice", task_key, notice_scope)
+        else:
+            notice_key = ""
+        sender_role = next((item.get("senderRole") for item in all_text_events if item.get("senderRole")), "")
+        scope_status = ("matched" if any(item.get("scopeStatus") == "matched" for item in all_text_events)
+                        else next((item.get("scopeStatus") for item in all_text_events if item.get("scopeStatus")), "not_configured"))
+        priority, priority_reason = _candidate_priority(sender_role, "；".join(source_messages), rules.get("scope"))
+        records.append({
+            "messageKey": primary_key,
+            "sourceMessageKeys": source_message_keys[:20],
+            "taskKey": task_key,
+            "noticeKey": notice_key,
+            "taskSubject": subject,
+            "action": action,
+            "actionAtTs": action_ts if action_ts >= 0 else None,
+            "candidateKey": fingerprint(secret, "candidate", primary_key, 0),
+            "chatKey": group["chatKey"],
+            "chatLabel": group["chatLabel"],
+            "senderName": sender_name,
+            "senderRole": sender_role,
+            "priority": priority,
+            "priorityReason": priority_reason,
+            "scopeStatus": scope_status,
+            "kind": primary["task"]["kind"],
+            "title": primary["task"]["title"],
+            "sentAt": datetime.fromtimestamp(primary["sentTs"], CHINA).strftime("%Y-%m-%d %H:%M:%S"),
+            "sentAtTs": int(primary["sentTs"]),
+            "deadline": deadline,
+            "links": links[:MAX_LINKS],
+            "linkCards": link_cards[:MAX_LINKS],
+            "attachments": attachments[:10],
+            "sourceMessages": source_messages[:8],
+            "sourceMessage": contract_text("；".join(source_messages), 3000),
+        })
+    return sorted(records, key=lambda item: (int(item["sentAtTs"]), item["candidateKey"]))
 
 
 def extract_groups(config: dict, secret: bytes, cursors: dict, *,
-                   reader=None, now_ts=None, ai_messages=None) -> tuple[list[dict], dict, list[str]]:
+                   reader=None, now_ts=None) -> tuple[list[dict], dict, list[str]]:
     now_ts = int(time.time()) if now_ts is None else int(now_ts)
+    config_rules = config.get("rules") if isinstance(config.get("rules"), dict) else {}
+    scope = config.get("scope") if isinstance(config.get("scope"), dict) else {}
+    config_rules = {**config_rules, "scope": scope}
+    sender_roles = config.get("senderRoles") if isinstance(config.get("senderRoles"), list) else []
     if reader is None:
-        # Reuse wechat-cli-plus ONLY. It has already been installed and tested
-        # by the user; do not implement a second database reader.
+        # 复用已安装的 wechat-cli-plus 及其联系人/Name2Id 解析。
+        # 读取全部新增文字消息和支持的文件/链接卡片，之后才执行本地任务规则。
         from wechat_cli.core.context import AppContext
+        from wechat_cli.core.contacts import get_contact_names
         from wechat_cli.core.messages import (
-            _iter_table_contexts, _query_messages, decompress_content,
-            _parse_message_content, resolve_chat_context,
+            _iter_table_contexts, _query_messages, _load_name2id_maps,
+            _resolve_sender_label, decompress_content, _parse_message_content,
+            resolve_chat_context,
         )
         app = AppContext()
+        names = get_contact_names(app.cache, app.decrypted_dir)
+
         def reader(chat, cutoff):
             ctx = resolve_chat_context(chat, app.msg_db_keys, app.cache, app.decrypted_dir)
             if not ctx or not ctx["is_group"] or ctx["display_name"] != chat or not ctx["db_path"]:
                 raise BridgeError("所选群不存在、名称不唯一或没有可读历史；请在电脑上核对群名称")
             total = 0
             for table in _iter_table_contexts(ctx):
-                with sqlite3.connect(table["db_path"]) as con:
+                with closing(sqlite3.connect(table["db_path"])) as con:
+                    id_to_username = _load_name2id_maps(con)
                     offset = 0
                     while True:
                         rows = _query_messages(con, table["table_name"], start_ts=cutoff,
@@ -316,146 +980,107 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                         if total > MAX_ROWS_PER_CHAT:
                             raise BridgeError("某个群消息量超过本轮安全上限；未推进游标，避免漏消息")
                         for local_id, local_type, ts, sender_id, content, ct in rows:
-                            if int(local_type) & 0xFFFFFFFF != 1:
+                            base_type = int(local_type) & 0xFFFFFFFF
+                            if base_type not in (1, 49):
                                 continue
                             raw = decompress_content(content, ct)
                             if not isinstance(raw, str):
                                 continue
-                            _, body = _parse_message_content(raw, local_type, True)
-                            # Stable source identity: installed reader table + message ID.
-                            # Include the stable source shard path privately; local IDs
-                            # may repeat across separate message_*.db partitions.
+                            sender_from_content, body = _parse_message_content(raw, local_type, True)
+                            try:
+                                sender_row_id = int(sender_id)
+                            except (TypeError, ValueError):
+                                sender_row_id = -1
+                            sender_identity = id_to_username.get(sender_row_id, "") or sender_from_content
+                            sender_label = _resolve_sender_label(
+                                sender_row_id, sender_from_content, True, ctx["username"],
+                                ctx["display_name"], names, id_to_username, app.display_name_fn
+                            )
+                            sender_name = _public_sender_name(sender_label)
                             shard = str(table["db_path"]) + "/" + str(table["table_name"])
-                            yield (shard, int(local_id), int(ts), body)
+                            common = {
+                                "shard": shard, "localId": int(local_id), "sentTs": int(ts),
+                                "senderName": sender_name, "senderIdentity": sender_identity,
+                            }
+                            if base_type == 1:
+                                yield {**common, "kind": "text", "text": body}
+                                continue
+                            parsed = parse_app_message(
+                                body, local_type, int(ts), app.db_dir, extract_https_links
+                            )
+                            if not parsed:
+                                continue
+                            if parsed.get("title"):
+                                parsed["title"] = redact_message(parsed["title"], 180)
+                            if parsed.get("description"):
+                                parsed["description"] = redact_message(parsed["description"], 300)
+                            if parsed["kind"] == "file":
+                                raw_filename = parsed.get("name", "")
+                                local_file = resolve_exact_local_file(
+                                    app.db_dir, int(ts), raw_filename
+                                )
+                                parsed["localAvailable"] = local_file is not None
+                                if local_file is not None:
+                                    extracted = extract_attachment_text(local_file, parsed.get("extension", ""))
+                                    parsed["textStatus"] = extracted["status"]
+                                    if extracted.get("text"):
+                                        parsed["textPreview"] = redact_message(extracted["text"], 320)
+                                else:
+                                    parsed["textStatus"] = "local_missing"
+                                parsed["name"] = redact_message(raw_filename, 180)
+                                yield {**common, "kind": "file", "attachment": parsed}
+                            else:
+                                yield {**common, "kind": "link", "linkCard": parsed}
                         if len(rows) < PAGE:
                             break
                         offset += len(rows)
+
     candidates, next_cursors, summary = [], dict(cursors), []
     for chat in config["chats"]:
         old = int(cursors.get(chat, 0))
         since = max(0, old - OVERLAP_SECONDS) if old else now_ts - BOOTSTRAP_SECONDS
-        total = 0
+        total = text_total = resource_total = scope_excluded = 0
         max_ts = old
-        for table_name, local_id, ts, text in reader(chat, since):
+        text_events, resource_events = [], []
+        group_key = fingerprint(secret, "chat", chat)
+        for row in reader(chat, since):
+            event = _normalise_reader_event(row)
             total += 1
             if total > MAX_ROWS_PER_CHAT:
                 raise BridgeError("群消息量超过本轮上限；请缩小首次同步范围")
+            ts = int(event["sentTs"])
             max_ts = max(max_ts, ts)
-            group_key = fingerprint(secret, "chat", chat)
-            msg_key = fingerprint(secret, "msg", chat, table_name, local_id, ts)
-            if ai_messages is not None:
-                if len(ai_messages) >= AI_MAX_MESSAGES:
-                    raise BridgeError("本次 AI 候选消息超过本地安全上限；未上传或推进游标")
-                ai_messages.append({
-                    "messageKey": msg_key, "chatKey": group_key,
-                    "chatLabel": contract_text(chat, 80),
-                    "sentAt": datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-                    "text": redact_message(text),
-                    "links": extract_https_links(text),
-                })
-            task = classify(text, ts)
-            if task is None:
-                continue
-            candidate_key = fingerprint(secret, "candidate", msg_key, 0)
-            candidates.append({
-                "messageKey": msg_key, "candidateKey": candidate_key,
-                "chatKey": group_key, "chatLabel": contract_text(chat, 80),
-                "kind": task["kind"], "title": task["title"],
-                "sentAt": datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-                "deadline": task["deadline"],
-                "links": task.get("links", []),
-            })
+            event["chatKey"] = group_key
+            event["chatLabel"] = contract_text(chat, 80)
+            identity = event.get("senderIdentity") or event.get("senderName")
+            event["senderKey"] = fingerprint(secret, "sender", chat, identity) if identity else ""
+            event["senderRole"] = next((
+                item["role"] for item in sender_roles
+                if isinstance(item, dict) and item.get("groupKey") == group_key
+                and isinstance(item.get("senderName"), str)
+                and item["senderName"].casefold() == str(event.get("senderName") or "").casefold()
+            ), "")
+            event["messageKey"] = fingerprint(
+                secret, "msg", chat, event["shard"], event["localId"], ts
+            )
+            if event["kind"] == "text":
+                text_total += 1
+                scope_status, scope_reason = evaluate_scope(event["text"], scope)
+                if scope_status == "out_of_scope":
+                    scope_excluded += 1
+                    continue
+                event["scopeStatus"] = scope_status
+                event["scopeReason"] = scope_reason
+                text_events.append(event)
+            elif event["kind"] in ("file", "link"):
+                resource_total += 1
+                resource_events.append(event)
+        candidates.extend(_merge_candidate_events(text_events, resource_events, secret, config_rules))
         next_cursors[chat] = max_ts or now_ts
-        summary.append(f"已选群：扫描 {total} 条文本记录")
-    # Dedup when the upstream reader references the same logical message twice.
+        summary.append(f"已选群：扫描 {total} 条消息（文字 {text_total}，资料 {resource_total}，范围排除 {scope_excluded}）")
     unique = {item["candidateKey"]: item for item in candidates}
-    return sorted(unique.values(), key=lambda v: (v["sentAt"], v["candidateKey"])), next_cursors, summary
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise BridgeError("校序服务器返回跳转；为防止泄漏设备凭据，已停止同步")
-
-
-def submit(site: str, token: str, payload: dict) -> dict:
-    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    if len(body) > 60000:
-        raise BridgeError("候选批次过大；请减少单批任务数量")
-    opener = urllib.request.build_opener(NoRedirect())
-    req = urllib.request.Request(
-        validate_site(site) + "/api/v1/wechat/ingest", data=body, method="POST",
-        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
-                 "Accept": "application/json",
-                 "User-Agent": "Xiaoxu-Desktop-Connector/1.0"},
-    )
-    try:
-        with opener.open(req, timeout=20) as response:
-            if response.status != 202:
-                raise BridgeError("云端尚未接受本批数据")
-            result = json.load(response)
-    except urllib.error.HTTPError as exc:
-        # The Cloudflare edge and the private Academic OS API can both reply
-        # HTTP 403. Only read a bounded, allowlisted machine error code;
-        # never print raw response HTML, chat contents or device credentials.
-        known = {
-            "device_mismatch": "设备 ID 与授权凭证不属于同一台设备；请在校序撤销旧设备并重新绑定。",
-            "forbidden_origin_or_format": "校序接口拒绝上传格式；请更新校序电脑同步脚本，无需重配群聊。",
-            "device_unauthorized": "设备凭证无效或已撤销；请重新绑定电脑。",
-            "database_unavailable": "校序云端数据服务暂不可用；无需重新配置群聊。",
-        }
-        code = None
-        try:
-            content_type = (exc.headers.get("Content-Type", "") if exc.headers else "").lower()
-            if "application/json" in content_type:
-                response_data = json.loads(exc.read(1024))
-                if isinstance(response_data, dict) and isinstance(response_data.get("error"), str):
-                    code = response_data["error"]
-        except (ValueError, UnicodeError, OSError):
-            pass
-        if code in known:
-            raise BridgeError(f"云端拒绝批次（HTTP {exc.code}，{code}）：{known[code]}") from None
-        if exc.code == 422:
-            # Never show raw server content; only expose allowlisted schema codes.
-            schema_errors = {
-                "batch_invalid", "schema_unsupported", "device_id_invalid",
-                "batch_id_invalid", "captured_at_invalid", "batch_size_invalid",
-                "record_invalid", "message_key_invalid", "candidate_key_invalid",
-                "chat_key_invalid", "duplicate_candidate", "kind_invalid",
-                "title_invalid", "chat_label_invalid", "excerpt_invalid",
-                "sent_at_invalid", "sent_at_future", "deadline_invalid",
-                "links_invalid",
-            }
-            detail = code if code in schema_errors else "unknown_schema_error"
-            raise BridgeError(
-                f"云端字段校验失败（HTTP 422，{detail}）；"
-                "保留原同步进度，请更新采集器后再试。"
-            ) from None
-        if exc.code == 403:
-            raise BridgeError("云端拒绝批次（HTTP 403，非校序已知错误）；可能是网络或 Cloudflare 安全检查。无需重配群聊。") from None
-        raise BridgeError(f"云端拒绝批次（HTTP {exc.code}）；请检查设备授权或云端服务。") from None
-    except urllib.error.URLError as exc:
-        # urllib hides DNS, TLS, proxy and timeout failures under the same
-        # URLError. Report only a fixed category: raw errors can expose
-        # proxy credentials, private hostnames or network details.
-        reason = exc.reason
-        if isinstance(reason, ssl.SSLCertVerificationError):
-            message = "HTTPS 证书验证失败：请检查系统时间、证书及网络代理配置"
-        elif isinstance(reason, socket.gaierror):
-            message = "DNS 域名解析失败：电脑无法解析校序域名"
-        elif isinstance(reason, TimeoutError):
-            message = "HTTPS 连接超时：请检查电脑网络或代理"
-        elif isinstance(reason, ConnectionRefusedError):
-            message = "HTTPS 连接被拒绝：请检查网络或代理"
-        elif isinstance(reason, OSError) and "tunnel connection failed" in str(reason).lower():
-            message = "代理隧道连接失败：请检查电脑代理配置"
-        else:
-            message = "网络连接失败：无法到达校序服务，请检查网络或代理"
-        raise BridgeError(message) from None
-    if (result.get("reviewStatus") != "needs_review" or
-            type(result.get("received")) is not int or
-            result["received"] != len(payload.get("records", []))):
-        raise BridgeError("云端确认数量或状态异常；未推进同步游标")
-    return result
+    ordered = sorted(unique.values(), key=lambda item: (int(item["sentAtTs"]), item["candidateKey"]))
+    return _merge_duplicate_notices(ordered), next_cursors, summary
 
 
 def choose_chats() -> list[str]:
@@ -481,45 +1106,78 @@ def setup() -> None:
     token = getpass.getpass("一次性设备凭据（输入不显示）：").strip()
     if not TOKEN.fullmatch(token):
         raise BridgeError("设备凭据格式错误")
-    chats = choose_chats()
     if CONFIG.exists():
-        raise BridgeError("已存在桥接配置。请先在校序中撤销旧设备，再手动备份或移走本机配置")
+        raise BridgeError("已存在桥接配置。请勿覆盖现有设备凭据；如只需更新滴答令牌，请运行 ticktick-token")
+    chats = choose_chats()
+    ticktick_token = getpass.getpass("滴答清单 MCP Personal Access Token（输入不显示）：").strip()
+    if len(ticktick_token) < 20 or len(ticktick_token) > 4096 or any(c.isspace() for c in ticktick_token):
+        raise BridgeError("滴答 MCP 令牌格式无效")
     save_json(CONFIG, {
         "schema": "xiaoxu-wechat-bridge-v1", "site": site, "deviceId": device_id,
         "chats": chats, "tokenDpapi": sealed(token.encode("utf-8")),
         "hmacDpapi": sealed(secrets.token_bytes(32)),
+        "ticktickTokenDpapi": sealed(ticktick_token.encode("utf-8")),
     })
-    print(f"本地配置完成：已选择 {len(chats)} 个群。设备凭据已由 Windows 保护；尚未上传任何消息。")
+    print(f"本地配置完成：已选择 {len(chats)} 个群。微信设备凭据和滴答令牌均由 Windows DPAPI 保护；尚未读取或同步消息。")
+
+
+def set_ticktick_token() -> None:
+    config = load_config()
+    value = getpass.getpass("滴答清单 MCP Personal Access Token（输入不显示）：").strip()
+    if len(value) < 20 or len(value) > 4096 or any(c.isspace() for c in value):
+        raise BridgeError("滴答 MCP 令牌格式无效")
+    save_json(CONFIG, {**config, "ticktickTokenDpapi": sealed(value.encode("utf-8"))})
+    print("滴答 MCP 令牌已由 Windows DPAPI 加密保存；未写入校序云端或 Git。")
+
+
+def ticktick_token(config: dict) -> str:
+    value = config.get("ticktickTokenDpapi")
+    if not isinstance(value, str) or not value:
+        raise BridgeError("尚未配置滴答 MCP 令牌；请运行 run.ps1 ticktick-token")
+    token = opened(value).decode("utf-8")
+    if len(token) < 20 or len(token) > 4096 or any(c.isspace() for c in token):
+        raise BridgeError("本机滴答 MCP 令牌无效；请重新运行 ticktick-token")
+    return token
+
+
+def sync_to_ticktick(config: dict, records: list[dict], next_state: dict) -> dict:
+    from ticktick_mcp import sync_records, TickTickError
+    token = ticktick_token(config)
+    try:
+        result = sync_records(token, records)
+    except TickTickError as exc:
+        raise BridgeError(str(exc)) from None
+    # Only per-chat read cursors remain locally. No task copy, title, content,
+    # TickTick task ID, or task status is written to the Academic OS database.
+    save_json(STATE, next_state)
+    print("滴答清单同步完成：新建 {created} 条，更新/补充 {updated} 条，已存在/重复 {duplicates} 条，共处理 {total} 条。".format(created=result.get("created", 0), updated=result.get("updated", 0), duplicates=result.get("duplicates", 0), total=result.get("total", 0)))
+    return result
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="校序 · 微信消息候选同步（复用 Wechat-Todo，不上传原文）")
-    parser.add_argument("command", choices=("setup", "preview", "sync", "status", "verify", "ai-prepare", "ai-check", "ai-submit",
+    parser = argparse.ArgumentParser(description="校序 · 原有微信读取器 → 滴答清单 MCP（无本机 AI）")
+    parser.add_argument("command", choices=("setup", "preview", "sync", "status", "verify", "ticktick-token",
                                             "manage-enable", "manage-disable", "manage-groups", "scheduled"))
     args = parser.parse_args(argv)
     if args.command == "setup":
         setup()
         return 0
     config = load_config()
+    if args.command == "ticktick-token":
+        set_ticktick_token()
+        return 0
     if args.command == "status":
         state = read_state()
-        print(f"已选 {len(config['chats'])} 个群；上次成功处理时间戳的群数：{len(state)}")
+        configured = bool(config.get("ticktickTokenDpapi"))
+        print(f"已选 {len(config['chats'])} 个群；已保存读取游标 {len(state)} 个；滴答 MCP：{'已配置' if configured else '未配置'}")
         return 0
     if args.command == "verify":
-        # A credential-only heartbeat: no WhatsApp/WeChat message reader,
-        # no selected chat inspection, no state cursor mutation.
-        token = opened(config["tokenDpapi"]).decode("utf-8")
-        if not TOKEN.fullmatch(token):
-            raise BridgeError("本地设备凭据无效")
-        secret = opened(config["hmacDpapi"])
-        payload = {
-            "schema": VERSION, "deviceId": config["deviceId"],
-            "batchId": fingerprint(secret, "verify", secrets.token_urlsafe(18)),
-            "capturedAt": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-            "records": [],
-        }
-        submit(config["site"], token, payload)
-        print("设备已通过校序云端身份验证；未读取或上传任何微信聊天，也未改变同步进度。")
+        from ticktick_mcp import verify as verify_ticktick, TickTickError
+        try:
+            tools = verify_ticktick(ticktick_token(config))
+        except TickTickError as exc:
+            raise BridgeError(str(exc)) from None
+        print(f"滴答 MCP 连接成功；可用工具 {len(tools)} 个。未读取微信消息，也未改变同步游标。")
         return 0
     secret = opened(config["hmacDpapi"])
     import managed_sync
@@ -532,69 +1190,32 @@ def main(argv=None) -> int:
         managed_sync.configure(args.command == "manage-enable")
         return 0
     if managed_sync.local_settings() is not None:
-        if args.command.startswith("ai-"):
-            raise BridgeError("启用网页管理后，请使用受群聊范围和暂停设置约束的同步模式。")
         return managed_sync.run(config, secret, args.command)
     if args.command == "scheduled":
         now = datetime.now(CHINA)
         if not 420 <= now.hour * 60 + now.minute <= 1380:
             return 0
     cursors = read_state()
-    if args.command in ("ai-prepare", "ai-check", "ai-submit"):
-        from ai_handoff import prepare_ai, check_ai, submit_ai
-        if args.command == "ai-prepare":
-            prepare_ai(config, secret, cursors)
-        elif args.command == "ai-check":
-            check_ai(config, secret, cursors)
-        else:
-            submit_ai(config, secret, cursors)
-        return 0
     records, next_state, notes = extract_groups(config, secret, cursors)
     for note in notes:
         print(note)
-    print(f"检测到 {len(records)} 条待审核候选。规则筛选可能有误，均需在校序人工确认。")
+    print(f"规则筛选得到 {len(records)} 条微信任务候选；未调用 GPT 或其他 AI。")
     if args.command == "preview":
+        action_labels = {"create": "新任务", "reschedule": "延期/改期", "cancel": "取消", "correct": "更正"}
         for item in records[:10]:
-            print("· " + item["title"] + " [" + item["deadline"]["precision"] + "]")
-        print("仅在本机预览，没有上传或推进游标。")
+            deadline = item.get("deadline") or {}
+            if deadline.get("precision") == "date":
+                deadline_label = str(deadline.get("date") or "")
+            elif deadline.get("precision") == "ambiguous":
+                deadline_label = "日期待确认：" + str(deadline.get("expression") or "时间范围不明确")
+            else:
+                deadline_label = "日期未识别"
+            action_label = action_labels.get(item.get("action") or "create", "新任务")
+            print("· " + item["title"] + " [" + deadline_label + "] [" + action_label + "]")
+        print("仅在本机预览，没有创建滴答任务或推进游标。")
         return 0
-    upload_candidates(config, secret, records, next_state)
+    sync_to_ticktick(config, records, next_state)
     return 0
-
-def upload_candidates(config: dict, secret: bytes, records: list[dict], next_state: dict, *, mode: str = 'rules') -> None:
-    token = opened(config["tokenDpapi"]).decode("utf-8")
-    if not TOKEN.fullmatch(token):
-        raise BridgeError("设备凭据无效")
-    # An empty scan must STILL reach the real server. Without this heartbeat,
-    # "同步完成" could be printed while the device never authenticated once.
-    # Server receives zero message bodies, updates the paired device's last_seen_at
-    # and acknowledges received:0. A failure never advances local checkpoints.
-    chunks = [records[i:i + 25] for i in range(0, len(records), 25)] or [[]]
-    for chunk in chunks:
-        if chunk:
-            # Stable retry ID for candidate-containing batches.
-            fingerprint_input = json.dumps(chunk, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-            batch_id = fingerprint(secret, "batch", fingerprint_input)
-            captured_at = max(x["sentAt"] for x in chunk)
-        else:
-            # Heartbeats contain no messages; fresh identity avoids a prior
-            # successful heartbeat with another timestamp being a conflict.
-            batch_id = fingerprint(secret, "heartbeat", secrets.token_urlsafe(18))
-            captured_at = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-        payload = {"schema": VERSION, "deviceId": config["deviceId"],
-                   "batchId": batch_id, "capturedAt": captured_at, "records": chunk}
-        submit(config["site"], token, payload)
-    # Advance only when the server has acknowledged every batch (or heartbeat).
-    save_json(STATE, next_state)
-    # Metadata-only local evidence; never undo a confirmed cloud upload due to
-    # log/digest filesystem trouble. No message bodies, titles or chat names.
-    try:
-        from sync_digest import record_success
-        record_success(records, mode)
-    except (OSError, ValueError):
-        print("已确认云端同步，但本机摘要写入失败；日报可能不完整。", file=sys.stderr)
-    print("服务器已确认本次同步；请在校序「任务 → 微信待审核」中审核。"
-          if records else "服务器已确认设备在线，本次没有待审核任务。")
 
 
 def read_state() -> dict:
@@ -613,6 +1234,7 @@ def read_state() -> dict:
 
 
 if __name__ == "__main__":
+    sys.modules.setdefault("collector", sys.modules[__name__])
     try:
         raise SystemExit(main())
     except BridgeError as exc:

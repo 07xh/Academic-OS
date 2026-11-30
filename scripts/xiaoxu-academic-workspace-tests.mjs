@@ -48,6 +48,18 @@ sqlite.prepare(`INSERT INTO academic_assignments
 VALUES ('remote-1','me','学习通练习','platform','todo',?,?)`).run(time,time);
 sqlite.prepare(`INSERT INTO academic_assignments
 (id,user_id,title,kind,local_status,created_at,updated_at)
+VALUES ('wechat-legacy','me','旧微信任务副本','manual','todo',?,?)`).run(time,time);
+sqlite.prepare(`INSERT INTO academic_wechat_devices
+(id,user_id,display_name,token_sha256,created_at)
+VALUES ('wechat-device','me','历史设备','${'a'.repeat(64)}',?)`).run(time);
+sqlite.prepare(`INSERT INTO academic_wechat_candidates
+(id,user_id,device_id,message_key,candidate_key,chat_key,kind,title,sent_at,
+ due_precision,review_status,assignment_id,created_at)
+VALUES ('wechat-candidate','me','wechat-device','message-key','candidate-key',
+ 'chat-key','homework','旧微信任务副本',?,'unknown','accepted','wechat-legacy',?)`)
+ .run(time,time);
+sqlite.prepare(`INSERT INTO academic_assignments
+(id,user_id,title,kind,local_status,created_at,updated_at)
 VALUES ('other-1','other','隐藏作业','manual','todo',?,?)`).run(time,time);
 let sequence=0;
 const options={id:()=> 'evt-'+(++sequence),now:()=> '2026-11-03T11:00:00.000Z'};
@@ -93,8 +105,31 @@ await assert.rejects(()=>patchPersonalTask(db,'me','manual-1',{
  revision:2,deadline:{precision:'date',date:'2026-02-30'}
 },options),e=>e instanceof WorkspaceError);
 const rows=await listAssignments(db,'me');
-assert.equal(rows.length,2);
+assert.equal(rows.length,2,'current task readers exclude historical WeChat copies by default');
+assert.equal(rows.some(x=>x.id==='wechat-legacy'),false);
 assert.equal(rows.find(x=>x.id==='manual-1').revision,2);
+assert.equal(Object.hasOwn(rows[0], 'links'), false,
+ 'current task readers no longer hydrate obsolete D1 WeChat links');
+assert.equal(Object.hasOwn(rows[1], 'links'), false,
+ 'current task readers do not expose historical WeChat link payloads');
+const historicalRows=await listAssignments(db,'me',{excludeLegacyWechat:false});
+assert.equal(historicalRows.length,3,'history remains available only by explicit opt-in');
+assert.equal(historicalRows.some(x=>x.id==='wechat-legacy'),true);
+const currentAndroidRows=await listAssignments(db,'me',{excludeLegacyWechat:true});
+assert.equal(currentAndroidRows.length,2,'Android can explicitly request the current-task projection');
+const websiteTaskClient=readFileSync(new URL('../public/xiaoxu-cloud-tasks.js',import.meta.url),'utf8');
+assert.match(websiteTaskClient, /excludeLegacyWechat=1/,
+ 'website cloud task reader must exclude retained WeChat history just like Android');
+assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM academic_assignments WHERE id='wechat-legacy'").get().n,1,
+ 'excluding a legacy row must not delete historical data');
+assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM academic_wechat_candidates WHERE id='wechat-candidate'").get().n,1,
+ 'legacy candidate history remains intact');
+await assert.rejects(()=>patchPersonalTask(db,'me','wechat-legacy',{
+ revision:0,localStatus:'done'
+},options),e=>e instanceof WorkspaceError&&e.code==='legacy_wechat_readonly'&&e.status===403,
+ 'generic owner PATCH/POST must not mutate a retained WeChat task copy');
+assert.equal(sqlite.prepare("SELECT local_status FROM academic_assignments WHERE id='wechat-legacy'").get().local_status,'todo',
+ 'rejected legacy status write leaves the historical row unchanged');
 sqlite.prepare(`INSERT INTO academic_connections(id,user_id,provider,mode,status,last_success_at)
 VALUES ('conn1','me','chaoxing','readonly','partial',?)`).run(time);
 sqlite.prepare(`INSERT INTO academic_verified_batches

@@ -12,7 +12,8 @@ const config={
    d1_databases:{ACADEMIC_DB:{id:'synthetic-d1-uuid'}},
    env_vars:{
     ACCESS_TEAM_DOMAIN:{type:'secret_text',value:'DO_NOT_LEAK_ACCESS_ISSUER'},
-    ACCESS_AUD:{type:'secret_text',value:'DO_NOT_LEAK_ACCESS_AUDIENCE'}
+    ACCESS_AUD:{type:'secret_text',value:'DO_NOT_LEAK_ACCESS_AUDIENCE'},
+    TICKTICK_MCP_TOKEN:{type:'secret_text',value:'DO_NOT_LEAK_TICKTICK_TOKEN'}
    }
   },
   preview:{d1_databases:{NOT_THE_PRODUCTION_DB:{id:'synthetic-preview'}}}
@@ -22,9 +23,10 @@ const success=inspectAcademicPagesProject(config);
 assert.deepEqual(success,{
  d1Bound:true,authMode:'access',authSettingsReady:true,
  ownerSecretConfigured:false,schoolVaultConfigured:false,accessIssuerConfigured:true,accessAudienceConfigured:true,
- productionBranchMain:true,pagesFunctionsPresent:true
+ ticktickMcpSecretConfigured:true,productionBranchMain:true,pagesFunctionsPresent:true
 });
 assert.equal(JSON.stringify(success).includes('DO_NOT_LEAK'),false);
+assert.equal(success.ticktickMcpSecretConfigured,true,'only the secret name should be exposed by the audit');
 
 const missing=inspectAcademicPagesProject({
  ...config,production_branch:'other',uses_functions:false,
@@ -36,7 +38,7 @@ const missing=inspectAcademicPagesProject({
 assert.deepEqual(missing,{
  d1Bound:false,authMode:'access',authSettingsReady:false,
  ownerSecretConfigured:false,schoolVaultConfigured:false,accessIssuerConfigured:true,accessAudienceConfigured:false,
- productionBranchMain:false,pagesFunctionsPresent:false
+ ticktickMcpSecretConfigured:false,productionBranchMain:false,pagesFunctionsPresent:false
 });
 
 const ownerMode=inspectAcademicPagesProject({...config,deployment_configs:{
@@ -62,6 +64,7 @@ const noOwnerSecret=inspectAcademicPagesProject({...config,deployment_configs:{
 }});
 assert.equal(noOwnerSecret.authMode,'owner_password');
 assert.equal(noOwnerSecret.schoolVaultConfigured,false);
+assert.equal(noOwnerSecret.ticktickMcpSecretConfigured,false);
 assert.equal(noOwnerSecret.authSettingsReady,false,
  'owner mode without a bound secret must fail closed');
 
