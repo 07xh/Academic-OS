@@ -1,138 +1,59 @@
-/* Owner controls for locally authorized WeChat automation devices. */
+/* Local upstream wechat-todo automation controls only; no candidate inbox or task writes. */
 (function(root){
- 'use strict';
- const host=()=>document.getElementById('xuWechatAdmin');
- const api=(...args)=>root.XiaoxuWechat.request(...args);
- const date=value=>root.XiaoxuWechat.when(value);
- const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
- const feedback={paused:'已暂停',local_off:'电脑本机已关闭',waiting:'等待同步时段',running:'同步中',
-  complete:'云端已确认同步',read_error:'本地读取失败',upload_error:'候选上传失败'};
- const days=['周一','周二','周三','周四','周五','周六','周日'];
- let generation=0,deviceRows=[],controls=[],
-  busy=false,loaded=false,controlAvailable=false,notice='';
- const clock=value=>[Math.floor(value/60),value%60].map(n=>String(n).padStart(2,'0')).join(':');
- const minute=value=>{const [h,m]=String(value).split(':').map(Number);return h*60+m;};
- function state(row){
-  if(row.state==='local_off')return feedback.local_off;
-  if(row.appliedRevision!==row.revision)return '等待电脑应用设置';
-  if(Date.now()-Date.parse(row.lastContactAt)>45*60000)return '近期未收到电脑回报';
-  return feedback[row.state]||'等待电脑回执';
- }
- function nextTime(policy){
-  const timezoneOffset=8*3600000;
-  const now=Date.now()+timezoneOffset;
-  const day=new Date(now);
-  day.setUTCHours(0,0,0,0);
-  for(let step=0;step<8;step++,day.setUTCDate(day.getUTCDate()+1)){
-   if(!policy.days.includes((day.getUTCDay()+6)%7))continue;
-   for(let minute=policy.start;minute<=policy.end;minute+=policy.interval){
-    const slot=day.getTime()+minute*60000;
-    if(slot>now)return date(new Date(slot-timezoneOffset).toISOString());
-   }
-  }
-  return '';
- }
- function settings(device){
-  const row=controls.find(item=>item.id===device.id);
-  if(!row)return `<section class="card xu-wm-device"><h2>${esc(device.name)}</h2><p>${controlAvailable?'在这台电脑运行 manage-enable 后，已授权群和同步设置会显示在这里。':'设备管理接口暂不可用。'}</p></section>`;
-  const policy=row.policy;
-  const next=policy.enabled&&row.state!=='local_off'&&row.groups.some(group=>!policy.disabledGroups.includes(group.key))?nextTime(policy):'';
-  return `<section class="card xu-wm-device"><div class="card-header"><h2>${esc(device.name)}</h2>
-    <span class="pill">${esc(state(row))}</span></div>
-   <p class="small muted">最近设备回报 ${esc(date(row.lastContactAt))}</p>
-   ${next?`<p class="small muted">按设置预计下次 ${esc(next)}（电脑需运行并已启用定时任务）</p>`:''}
-   ${row.lastRun?`<p class="small muted">上一轮 ${esc(date(row.lastRun.at))} · ${esc(feedback[row.lastRun.state])}${row.lastRun.state==='complete'?' · 候选 '+esc(row.lastRun.count)+' 条':''}</p>`:''}
-   ${row.history?.length?`<details><summary>最近同步记录</summary>
-    <ul>${row.history.map(run=>`<li>${esc(date(run.at))} · ${esc(feedback[run.state])}${run.state==='complete'?' · 候选 '+esc(run.count)+' 条':''}</li>`).join('')}</ul></details>`:''}
-   <form data-wm-settings="${esc(device.id)}">
-    <div class="xu-wm-controls"><label><input name="enabled" type="checkbox" ${policy.enabled?'checked':''}> 允许这台电脑采集</label>
-    <label>开始时间<input name="start" type="time" step="900" value="${clock(policy.start)}" required></label>
-    <label>结束时间<input name="end" type="time" step="900" value="${clock(policy.end)}" required></label>
-    <label>同步间隔<select name="interval">${[15,30,45,60,90,120].map(n=>`<option value="${n}" ${policy.interval===n?'selected':''}>${n} 分钟</option>`).join('')}</select></label></div>
-    <fieldset><legend>北京时间同步日</legend><div class="xu-wm-days">${days.map((label,i)=>`<label><input type="checkbox" name="days" value="${i}" ${policy.days.includes(i)?'checked':''}> ${label}</label>`).join('')}</div></fieldset>
-    <details><summary>群聊开关（${row.groups.filter(group=>!policy.disabledGroups.includes(group.key)).length} / ${row.groups.length} 已启用）</summary>
-     <div class="xu-wm-groups">${row.groups.map(group=>{
-      const metric=row.groupMetrics[group.key];
-      return `<label><input type="checkbox" name="group" value="${esc(group.key)}" ${policy.disabledGroups.includes(group.key)?'':'checked'}>
-       <span>${esc(group.label)} <small>${metric?esc(date(metric.at)+' · 候选 '+metric.count+' 条'):'暂无读取回执'}</small></span></label>`;
-     }).join('')}</div>
-    </details>
-    <div class="button-row"><button class="primary" type="submit" ${busy?'disabled':''}>保存采集设置</button>
-     <button class="secondary" type="button" data-wm-run="${esc(device.id)}" ${busy||!policy.enabled||row.waitingForRun||row.state==='running'?'disabled':''}>${row.waitingForRun?'等待电脑执行':'请求同步'}</button>
-     <small>电脑在同步时段内收到请求后执行。</small></div>
-   </form></section>`;
- }
- function panel(){
-  return `<div class="button-row"><button type="button" class="secondary" data-wm-refresh ${busy?'disabled':''}>${busy?'处理中…':'刷新管理后台'}</button>
-   ${root.XiaoxuOwnerAuth?.connected?.()?'':'<button class="secondary" type="button" data-owner-auth-open>登录校序</button>'}
-   <a href="#settings" class="action-link">绑定或撤销电脑</a></div>
-   <p role="status" class="small muted">${esc(notice||(loaded?'电脑执行后刷新可查看回执。':'登录校序后加载本人设备。'))}</p>
-   ${loaded?(deviceRows.length?deviceRows.map(settings).join(''):'<section class="card"><p>还没有绑定电脑。请先在数据连接中绑定。</p></section>'):''}`;
- }
- function update(){if(host())host().innerHTML=panel();}
- function clear(){
-  generation++;deviceRows=[];controls=[];
-  loaded=false;busy=false;controlAvailable=false;notice='';
-  update();
- }
- function render(){
-  queueMicrotask(()=>{if(host()&&!busy&&!loaded&&root.XiaoxuOwnerAuth?.connected?.()===true&&!notice)void refresh();});
-  return `<div id="xuWechatAdmin" class="xu-wm">${panel()}</div>`;
- }
- async function work(task){
-  if(busy||!host())return;
-  const turn=generation;
-  busy=true;notice='';update();
-  try{await task(turn);}
-  catch(error){if(turn===generation)notice=error.message||'操作失败，请刷新后重试。';}
-  finally{if(turn===generation){busy=false;update();}}
- }
- function refresh(){
-  return work(async turn=>{
-   const [devices,managed]=await Promise.all([api('devices'),api('control').catch(()=>null)]);
-   if(turn!==generation)return;
-   if(!Array.isArray(devices.devices))throw Error('电脑设备记录暂不可用');
-   deviceRows=devices.devices.filter(row=>!row.revokedAt);
-   controlAvailable=Array.isArray(managed?.devices);
-   controls=controlAvailable?managed.devices:[];
-   loaded=true;
-  });
- }
- function save(row,data){
-  return work(async turn=>{
-   const result=await api('control','PATCH',{id:row.id,revision:row.revision,...data});
-   if(turn!==generation)return;
-   controls=controls.map(item=>item.id===row.id?result.device:item);
-   notice=data.run?'已请求同步，等待电脑执行。':'设置已保存，等待电脑回执。';
-  });
- }
- document.addEventListener('submit',event=>{
-  const form=event.target;
-  if(!form.closest('#xuWechatAdmin'))return;
-  event.preventDefault();
-  if(busy)return;
-  const data=new FormData(form);
-  const row=controls.find(item=>item.id===form.dataset.wmSettings);
-  if(!row)return;
-  const picked=new Set(data.getAll('group'));
-  const policy={enabled:data.has('enabled'),days:data.getAll('days').map(Number),start:minute(data.get('start')),
-   end:minute(data.get('end')),interval:Number(data.get('interval')),
-   disabledGroups:row.groups.filter(group=>!picked.has(group.key)).map(group=>group.key)};
-  if(!policy.days.length||policy.start>policy.end){host().querySelector('[role="status"]').textContent='请至少选择一天，且结束时间不能早于开始时间。';return;}
-  void save(row,{policy});
- });
- document.addEventListener('click',event=>{
-  const button=event.target.closest('#xuWechatAdmin button');
-  if(!button||busy)return;
-  if(button.hasAttribute('data-wm-refresh')){void refresh();return;}
-  if(button.dataset.wmRun){
-   const row=controls.find(item=>item.id===button.dataset.wmRun);
-   if(row)void save(row,{run:true});
-  }
- });
- window.addEventListener('xiaoxu-owner-auth-changed',event=>{
-  if(event.detail?.authenticated===true&&host()){if(!loaded)void refresh();}
-  else if(event.detail?.authenticated!==true)clear();
- });
- root.XiaoxuWechatAdmin=Object.freeze({render});
+'use strict';
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let devices=[],controls=[],token='',tokenDevice='',busy=false,loaded=false,note='';
+const days=['周一','周二','周三','周四','周五','周六','周日'];
+const clock=n=>[Math.floor(n/60),n%60].map(x=>String(x).padStart(2,'0')).join(':');
+const minute=v=>{const [h,m]=String(v).split(':').map(Number);return h*60+m;};
+async function api(path,method='GET',body){
+ const r=await fetch('/api/v1/wechat/'+path,{method,credentials:'same-origin',cache:'no-store',redirect:'error',
+ headers:{accept:'application/json',...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{})});
+ const d=await r.json().catch(()=>null);if(!r.ok)throw Error(({unauthorized:'请先登录校序',database_not_configured:'校序数据库尚未配置',database_unavailable:'管理接口暂不可用'}[d?.error])||'请求失败');return d;
+}
+function deviceCard(d){
+ const c=controls.find(x=>x.id===d.id);if(!c)return '<section class="card"><strong>'+esc(d.name)+'</strong><p class="small muted">请在 Windows 执行 manage-enable，启用本机运行管理。</p></section>';
+ const p=c.policy;
+ return '<section class="card xu-wm-device"><div class="card-header"><h2>'+esc(d.name)+'</h2><span class="pill">'+esc(c.state||'等待本机回报')+'</span></div>'+
+ '<p class="small muted">最后回报：'+esc(c.lastContactAt||'尚无')+'。仅管理群聊范围和运行时间，不读取或上传消息内容。</p>'+
+ '<form data-wm-settings="'+esc(d.id)+'"><div class="xu-wm-controls"><label><input name="enabled" type="checkbox" '+(p.enabled?'checked':'')+'> 允许自动化运行</label>'+
+ '<label>开始时间<input type="time" name="start" step="900" value="'+clock(p.start)+'"></label><label>结束时间<input type="time" name="end" step="900" value="'+clock(p.end)+'"></label>'+
+ '<label>检查间隔<select name="interval">'+[15,30,45,60,90,120].map(v=>'<option value="'+v+'" '+(p.interval===v?'selected':'')+'>'+v+' 分钟</option>').join('')+'</select></label></div>'+
+ '<fieldset><legend>运行日期（北京时间）</legend><div class="xu-wm-days">'+days.map((d,i)=>'<label><input type="checkbox" name="days" value="'+i+'" '+(p.days.includes(i)?'checked':'')+'> '+d+'</label>').join('')+'</div></fieldset>'+
+ '<details><summary>群聊范围（'+c.groups.filter(g=>!p.disabledGroups.includes(g.key)).length+'/'+c.groups.length+' 启用）</summary><div class="xu-wm-groups">'+c.groups.map(g=>'<label><input type="checkbox" name="group" value="'+esc(g.key)+'" '+(p.disabledGroups.includes(g.key)?'':'checked')+'><span>'+esc(g.label)+'</span></label>').join('')+'</div></details>'+
+ '<div class="button-row"><button class="primary" type="submit">保存运行策略</button><button class="secondary" type="button" data-wm-revoke="'+esc(d.id)+'">撤销电脑</button></div></form></section>';
+}
+function panel(){
+ return '<div class="xu-wechat-admin"><section class="card"><div class="card-header"><h2>微信自动化管理</h2><span class="pill">本机执行</span></div>'+
+ '<p class="small muted">本机上游 wechat-todo Skill 负责微信读取、AI 任务整理、去重和滴答同步。校序只管理电脑、群聊范围和运行时段；不接收消息正文、不保存任务副本。</p>'+
+ '<div class="button-row"><button type="button" class="secondary" data-wm-refresh '+(busy?'disabled':'')+'>刷新设备</button></div>'+
+ (note?'<p class="small" role="status">'+esc(note)+'</p>':'')+
+ (token?'<div class="notice neutral"><strong>一次性设备凭据</strong><p class="small muted">在 Windows 执行 <code>run.ps1 setup</code>，输入以下设备 ID 和凭据。不要将凭据发送到聊天或提交 Git。</p><p>设备 ID：<code>'+esc(tokenDevice)+'</code></p><code>'+esc(token)+'</code><div class="button-row"><button type="button" data-wm-copy class="secondary">复制凭据</button><button type="button" data-wm-hide class="secondary">清除显示</button></div></div>':'')+
+ '<div class="form-field"><label for="xuWmName">电脑名称</label><input id="xuWmName" maxlength="48" placeholder="REDMI Book 14"></div><div class="button-row"><button type="button" class="primary" data-wm-pair>绑定新电脑</button></div></section>'+
+ (loaded?(devices.filter(d=>!d.revokedAt).map(deviceCard).join('')||'<section class="card">尚未绑定电脑。</section>'):'')+
+ '<section class="card"><h3>边界说明</h3><ul><li>网站不能直接启动本机 AI Agent；本机计划任务/Agent 负责运行原版 Skill。</li><li>本页面的时间策略只作为本机运行器配置，不会扫描微信群。</li><li>撤销设备会使该电脑的校序管理凭据失效。</li></ul></section></div>';
+}
+function update(){const el=document.getElementById('xuWechatAdmin');if(el)el.innerHTML=panel();}
+async function work(fn){if(busy)return;busy=true;update();try{await fn();}catch(e){note=String(e.message||'操作失败');}finally{busy=false;update();}}
+async function refresh(){return work(async()=>{const [d,c]=await Promise.all([api('devices'),api('control')]);devices=d.devices||[];controls=c.devices||[];loaded=true;});}
+function render(){queueMicrotask(()=>{if(root.XiaoxuOwnerAuth?.connected?.()===true&&!loaded)void refresh();});return '<div id="xuWechatAdmin">'+panel()+'</div>';}
+function clear(){devices=[];controls=[];loaded=false;token='';tokenDevice='';note='';update();}
+document.addEventListener('click',e=>{
+ const b=e.target.closest('#xuWechatAdmin button');if(!b)return;
+ if(b.hasAttribute('data-wm-refresh')){void refresh();return;}
+ if(b.hasAttribute('data-wm-hide')){token='';tokenDevice='';update();return;}
+ if(b.hasAttribute('data-wm-copy')){if(token)void navigator.clipboard?.writeText(token).then(()=>{note='凭据已复制';update();}).catch(()=>{note='复制失败，请检查剪贴板权限';update();});return;}
+ if(b.hasAttribute('data-wm-pair')){const name=document.getElementById('xuWmName')?.value.trim();if(!name){note='请填写电脑名称';update();return;}void work(async()=>{const r=await api('devices','POST',{name});token=r.token;tokenDevice=r.device?.id||'';const [d,c]=await Promise.all([api('devices'),api('control')]);devices=d.devices||[];controls=c.devices||[];loaded=true;note='电脑已绑定，请完成 Windows 本机配置。';});return;}
+ const id=b.dataset.wmRevoke;if(id&&confirm('确定撤销这台电脑？'))void work(async()=>{await api('devices/'+encodeURIComponent(id),'DELETE');const [d,c]=await Promise.all([api('devices'),api('control')]);devices=d.devices||[];controls=c.devices||[];note='设备已撤销。';});
+});
+document.addEventListener('submit',e=>{
+ const f=e.target.closest('#xuWechatAdmin form[data-wm-settings]');if(!f)return;e.preventDefault();
+ const row=controls.find(x=>x.id===f.dataset.wmSettings);if(!row)return;
+ const d=new FormData(f),picked=new Set(d.getAll('group'));
+ const p={enabled:d.has('enabled'),days:d.getAll('days').map(Number),start:minute(d.get('start')),end:minute(d.get('end')),interval:Number(d.get('interval')),disabledGroups:row.groups.filter(g=>!picked.has(g.key)).map(g=>g.key)};
+ if(!p.days.length||p.start>p.end){note='请选择运行日期并检查时间范围。';update();return;}
+ void work(async()=>{const r=await api('control','PATCH',{id:row.id,revision:row.revision,policy:p});controls=controls.map(x=>x.id===row.id?r.device:x);note='运行策略已保存，等待本机运行器读取。';});
+});
+window.addEventListener('xiaoxu-owner-auth-changed',e=>{if(e.detail?.authenticated===true&&document.getElementById('xuWechatAdmin'))void refresh();else if(e.detail?.authenticated!==true)clear();});
+root.XiaoxuWechatAdmin=Object.freeze({render,refresh,clear});
 })(globalThis);
