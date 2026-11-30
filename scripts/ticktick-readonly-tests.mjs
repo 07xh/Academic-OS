@@ -4,6 +4,7 @@ const env={TICKTICK_MCP_TOKEN:'test-token-value-that-is-not-real'};
 let calls=[];
 const fetchImpl=async(_url,options)=>{
  const body=JSON.parse(options.body);calls.push(body.method);
+ if(body.method==='notifications/initialized')assert.equal(Object.hasOwn(body,'id'),false,'MCP notifications must not carry request IDs');
  const json=(result,session='test-session')=>new Response(JSON.stringify({jsonrpc:'2.0',id:body.id,result}),{
   headers:{'content-type':'application/json','mcp-session-id':session}
  });
