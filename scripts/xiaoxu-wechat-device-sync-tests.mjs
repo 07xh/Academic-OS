@@ -246,6 +246,15 @@ assert.equal(isAutoAcceptableWechatTask({
  kind:'exam',title:'有人知道期末考试时间吗？'
 }),false);
 assert.equal(isAutoAcceptableWechatTask({
+ kind:'homework',title:'这次作业是不是要提交？'
+}),false,'questions remain in the manual review queue');
+assert.equal(isAutoAcceptableWechatTask({
+ kind:'signup',title:'这个活动要不要报名？'
+}),false,'ambiguous signup questions are not auto-accepted');
+assert.equal(isAutoAcceptableWechatTask({
+ kind:'homework',title:'电路实验报告已经提交'
+}),false,'retrospective completion messages are not new tasks');
+assert.equal(isAutoAcceptableWechatTask({
  kind:'other',title:'请阅读这份通知'
 }),false);
 const autoResult=await autoAcceptWechatCandidates(db,owner,autoImported.candidateIds);
