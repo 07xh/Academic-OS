@@ -121,6 +121,12 @@ assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM academic_assignments WHER
  'excluding a legacy row must not delete historical data');
 assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM academic_wechat_candidates WHERE id='wechat-candidate'").get().n,1,
  'legacy candidate history remains intact');
+await assert.rejects(()=>patchPersonalTask(db,'me','wechat-legacy',{
+ revision:0,localStatus:'done'
+},options),e=>e instanceof WorkspaceError&&e.code==='legacy_wechat_readonly'&&e.status===403,
+ 'generic owner PATCH/POST must not mutate a retained WeChat task copy');
+assert.equal(sqlite.prepare("SELECT local_status FROM academic_assignments WHERE id='wechat-legacy'").get().local_status,'todo',
+ 'rejected legacy status write leaves the historical row unchanged');
 sqlite.prepare(`INSERT INTO academic_connections(id,user_id,provider,mode,status,last_success_at)
 VALUES ('conn1','me','chaoxing','readonly','partial',?)`).run(time);
 sqlite.prepare(`INSERT INTO academic_verified_batches
