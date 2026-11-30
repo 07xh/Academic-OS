@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 ENDPOINT = "https://mcp.dida365.com"
@@ -211,6 +212,34 @@ def _already_exists(client, record, marker, open_tasks, completed_tasks):
     return False
 
 
+def _safe_links(value):
+    """Keep only short HTTPS links without embedded credentials or secret-like parameters."""
+    if not isinstance(value, list):
+        return []
+    result = []
+    sensitive = ("token", "secret", "password", "passwd", "auth", "api_key",
+                 "apikey", "signature", "session", "cookie", "credential", "invite_code")
+    for raw in value[:3]:
+        if not isinstance(raw, str) or not 12 <= len(raw) <= 512 or any(ch.isspace() for ch in raw):
+            continue
+        try:
+            parts = urllib.parse.urlsplit(raw)
+            port = parts.port
+        except ValueError:
+            continue
+        if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+            continue
+        if port is not None and not 0 <= port <= 65535:
+            continue
+        params = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+        params += urllib.parse.parse_qsl(parts.fragment, keep_blank_values=True)
+        if any(any(term in key.lower() for term in sensitive) for key, _ in params):
+            continue
+        if raw not in result:
+            result.append(raw)
+    return result
+
+
 def _due_date(deadline):
     if not isinstance(deadline, dict) or deadline.get("precision") != "date":
         return None
@@ -250,15 +279,19 @@ def sync_records(token, records, *, client_factory=Client):
         sent_at = str(record.get("sentAt") or "")
         source_text = str(record.get("sourceMessage") or "").strip()
         chat = str(record.get("chatLabel") or "已授权微信群")
-        content = "\n".join([
+        links = _safe_links(record.get("links"))
+        content_lines = [
             "状态：待 GPT 审核",
             "来源群聊：" + chat,
             "消息时间：" + sent_at,
             marker,
-            "【原始消息】",
+            "【脱敏后的消息摘要】",
             source_text[:3000] if source_text else title,
-            "【校序筛选】规则命中；请在 GPT 审核时核实任务性质和日期。",
-        ])
+        ]
+        if links:
+            content_lines.extend(["【已过滤敏感参数的消息链接】", *links])
+        content_lines.append("【校序筛选】规则命中；请在 GPT 审核时核实任务性质和日期。")
+        content = "\n".join(content_lines)
         task = {
             "title": title[:200],
             "content": content[:6000],
