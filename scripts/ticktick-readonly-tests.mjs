@@ -30,6 +30,6 @@ assert.equal(result.tasks.length,2);
 assert.equal(calls.includes('tools/list'),true);
 assert.equal(calls.filter(x=>x==='tools/call').length,3);
 assert.equal(calls.includes('tools/call')&&calls.includes('notifications/initialized'),true);
-assert.equal(calls.some(x=>x==='create_task'||x==='complete_task'),false);
+assert.equal(calls.some(x=>x==='create_task'||x==='complete_task'||x==='create_project'),false);
 await assert.rejects(()=>readTickTickBoard({}, {fetchImpl}),e=>e instanceof TickTickReadError&&e.code==='ticktick_not_configured');
 console.log('TickTick read-only MCP tests passed');
