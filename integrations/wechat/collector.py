@@ -1276,10 +1276,10 @@ def main(argv=None) -> int:
     records, next_state, notes = extract_groups(config, secret, cursors)
     for note in notes:
         print(note)
-    print(f"规则筛选得到 {len(records)} 条微信任务候选；未调用 GPT 或其他 AI。")
     if args.command == "preview":
         print_preview(records)
         return 0
+    print(f"规则筛选得到 {len(records)} 条微信任务候选；未调用 GPT 或其他 AI。")
     sync_to_ticktick(config, records, next_state)
     return 0
 
