@@ -323,7 +323,7 @@ private fun TickTickPanel(client: CloudClient, state: CloudUiState) {
                 color = if (message.contains("失败") || message.contains("冲突"))
                     XiaoxuPalette.Danger else XiaoxuPalette.Ink2)
         }
-        Text("手动同步；创建前核对未完成、已完成和关键词搜索。遇到同名日期冲突或远端结果不确定时暂停，不会盲目重复创建。断开连接不会删除滴答清单中的既有任务。",
+        Text("手动同步；创建前读取目标清单完整的未完成和已完成任务集合，按标题、日期和清单 ID 去重。遇到同名日期冲突或远端结果不确定时暂停，不会盲目重复创建。断开连接不会删除滴答清单中的既有任务。",
             style = MaterialTheme.typography.labelSmall, color = XiaoxuPalette.Ink3)
     }
 }
