@@ -332,7 +332,8 @@ test('WeChat task preserves its one due date and provenance without claiming ful
     sent_at: '2026-12-01T03:00:00.000Z',
     excerpt: '请在周四前提交作业'
   }, ['https://example.edu/homework']);
-  assert.equal(task.dueDate, '2026-12-03');
+  assert.equal(task.dueDate, '2026-12-03T12:00:00+08:00');
+  assert.equal(task.isAllDay, false);
   assert.match(task.content, /来源群：高数学习群/);
   assert.match(task.content, /【原始信息】/);
   assert.match(task.content, /并非完整微信原文/);
