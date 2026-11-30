@@ -113,6 +113,17 @@ data class PlatformConnection(
         get() = authorization == "verified_session" &&
             sessionState == "active" && status in setOf("connected", "partial")
 }
+data class TickTickProject(val id: String, val name: String)
+data class TickTickConnection(
+    val connected: Boolean = false,
+    val status: String? = null,
+    val lastVerifiedAt: String? = null,
+    val lastSyncAt: String? = null,
+    val lastSyncCreated: Int = 0,
+    val lastSyncLinked: Int = 0,
+    val lastSyncSkipped: Int = 0,
+    val lastErrorCode: String? = null
+)
 data class CloudUiState(
     val busy: Boolean = false, val signingIn: Boolean = false,
     val authenticated: Boolean = false,
@@ -129,6 +140,9 @@ data class CloudUiState(
     val connectionsFresh: Boolean = false,
     val platforms: List<PlatformConnection> = emptyList(),
     val pendingWechatCount: Int? = null, val lastSyncAt: String? = null,
+    val tickTick: TickTickConnection? = null, val tickTickFresh: Boolean = false,
+    val tickTickProjects: List<TickTickProject> = emptyList(),
+    val tickTickBusy: Boolean = false, val tickTickMessage: String? = null,
     val wechatCandidates: List<WechatCandidate> = emptyList(),
     val wechatError: String? = null, val wechatReviewingId: String? = null,
     val secondClass: SecondClassSnapshot? = null,
@@ -346,7 +360,9 @@ class CloudClient(context: Context) {
             state = clearAccountSnapshots().copy(authenticated = false, authMessage = "云端未连接",
                 tasks = emptyList(), platforms = emptyList(), pendingWechatCount = null,
                 privateError = null, lastSyncAt = null,
-                secondClass = null, secondClassError = null, secondClassBusy = false)
+                secondClass = null, secondClassError = null, secondClassBusy = false,
+            tickTick = null, tickTickFresh = false, tickTickProjects = emptyList(),
+            tickTickBusy = false, tickTickMessage = null)
             return
         }
         try {
@@ -474,6 +490,25 @@ class CloudClient(context: Context) {
                 }
             }
         } catch (_: Exception) { failed.add("连接状态") }
+        var tickTick: TickTickConnection? = null
+        try {
+            val r = withContext(Dispatchers.IO) {
+                request("/api/v1/ticktick", authenticated = true)
+            }
+            if (r.code != 200 || r.json.optString("schema") != "xiaoxu/ticktick-connection-v1")
+                throw IllegalStateException("invalid_ticktick_connection")
+            val sync = r.json.optJSONObject("lastSync")
+            tickTick = TickTickConnection(
+                connected = r.json.optBoolean("connected"),
+                status = r.json.optString("status").takeIf { it.isNotBlank() && it != "null" },
+                lastVerifiedAt = r.json.optString("lastVerifiedAt").takeIf { it.isNotBlank() && it != "null" },
+                lastSyncAt = r.json.optString("lastSyncAt").takeIf { it.isNotBlank() && it != "null" },
+                lastSyncCreated = sync?.optInt("created", 0) ?: 0,
+                lastSyncLinked = sync?.optInt("linked", 0) ?: 0,
+                lastSyncSkipped = sync?.optInt("skipped", 0) ?: 0,
+                lastErrorCode = r.json.optString("lastErrorCode").takeIf { it.isNotBlank() && it != "null" }
+            )
+        } catch (_: Exception) { failed.add("滴答清单连接状态") }
         // Local-first timetable: do not poll or hydrate a server timetable
         // during cloud refresh. Grades/tasks/connections keep their own remote flow.
         // Explicit local import is the only source of displayed lessons.
@@ -527,6 +562,8 @@ class CloudClient(context: Context) {
             tasksFresh = tasks != null,
             platforms = platforms ?: state.platforms,
             connectionsFresh = platforms != null,
+            tickTick = tickTick ?: state.tickTick,
+            tickTickFresh = tickTick != null,
             wechatCandidates = candidates ?: state.wechatCandidates,
             pendingWechatCount = candidates?.size ?: state.pendingWechatCount,
             wechatError = if (candidateLoadFailed) "微信候选读取失败，列表可能过期，请重试" else null,
@@ -721,7 +758,9 @@ class CloudClient(context: Context) {
                     authenticated = false,
                     authMessage = "校序会话已过期，请重新连接",
                     tasks = emptyList(), platforms = emptyList(), pendingWechatCount = null,
-                    secondClass = null, secondClassError = null, secondClassBusy = false
+                    secondClass = null, secondClassError = null, secondClassBusy = false,
+                    tickTick = null, tickTickFresh = false, tickTickProjects = emptyList(),
+                    tickTickBusy = false, tickTickMessage = null
                 )
                 return
             }
@@ -919,6 +958,206 @@ class CloudClient(context: Context) {
             throw cancelled
         } catch (_: Exception) {
             TaskBreakdownAiSuggestion(error = "网络连接失败，未生成或保存任何任务")
+        }
+    }
+
+    private fun clearTickTickSnapshots(): CloudUiState = state.copy(
+        tickTick = null, tickTickFresh = false, tickTickProjects = emptyList(),
+        tickTickBusy = false, tickTickMessage = null
+    )
+
+    suspend fun refreshTickTick(): Boolean {
+        if (!state.authenticated || state.tickTickBusy) return false
+        val epoch = sessionEpoch
+        state = state.copy(tickTickBusy = true, tickTickMessage = null)
+        return try {
+            val r = withContext(Dispatchers.IO) {
+                request("/api/v1/ticktick", authenticated = true)
+            }
+            if (epoch != sessionEpoch) return false
+            if (r.code != 200 || r.json.optString("schema") != "xiaoxu/ticktick-connection-v1")
+                throw IllegalStateException("ticktick_status_failed")
+            val sync = r.json.optJSONObject("lastSync")
+            state = state.copy(
+                tickTick = TickTickConnection(
+                    connected = r.json.optBoolean("connected"),
+                    status = r.json.optString("status").takeIf { it.isNotBlank() && it != "null" },
+                    lastVerifiedAt = r.json.optString("lastVerifiedAt").takeIf { it.isNotBlank() && it != "null" },
+                    lastSyncAt = r.json.optString("lastSyncAt").takeIf { it.isNotBlank() && it != "null" },
+                    lastSyncCreated = sync?.optInt("created", 0) ?: 0,
+                    lastSyncLinked = sync?.optInt("linked", 0) ?: 0,
+                    lastSyncSkipped = sync?.optInt("skipped", 0) ?: 0,
+                    lastErrorCode = r.json.optString("lastErrorCode").takeIf { it.isNotBlank() && it != "null" }
+                ),
+                tickTickFresh = true
+            )
+            true
+        } catch (_: Exception) {
+            if (epoch == sessionEpoch) state = state.copy(
+                tickTickFresh = false, tickTickMessage = "滴答清单连接状态读取失败；保留上次快照"
+            )
+            false
+        } finally {
+            if (epoch == sessionEpoch) state = state.copy(tickTickBusy = false)
+        }
+    }
+
+    suspend fun connectTickTick(token: String): Boolean {
+        if (!state.authenticated || state.tickTickBusy ||
+            token.trim().length !in 12..4096) return false
+        val epoch = sessionEpoch
+        state = state.copy(tickTickBusy = true, tickTickMessage = null)
+        return try {
+            val r = withContext(Dispatchers.IO) {
+                request("/api/v1/ticktick", "POST",
+                    JSONObject().put("token", token.trim()), authenticated = true)
+            }
+            if (epoch != sessionEpoch) return false
+            if (r.code != 201 ||
+                r.json.optString("schema") != "xiaoxu/ticktick-connection-v1" ||
+                !r.json.optBoolean("connected")) {
+                state = state.copy(tickTickMessage = when (r.code) {
+                    401 -> "校序登录已过期，请重新连接"
+                    409 -> "滴答清单 MCP 工具能力不完整，暂未保存连接"
+                    429 -> "滴答清单请求过于频繁，请稍后重试"
+                    else -> "滴答清单连接验证失败（HTTP " + r.code + "）"
+                })
+                return false
+            }
+            state = state.copy(
+                tickTick = TickTickConnection(
+                    connected = true,
+                    status = "connected",
+                    lastVerifiedAt = r.json.optString("lastVerifiedAt")
+                        .takeIf { it.isNotBlank() && it != "null" }
+                ),
+                tickTickFresh = true,
+                tickTickProjects = emptyList(),
+                tickTickMessage = "滴答清单连接已验证；正在读取清单"
+            )
+            loadTickTickProjects()
+            true
+        } catch (_: Exception) {
+            if (epoch == sessionEpoch) state = state.copy(
+                tickTickMessage = "连接请求失败；未确认令牌有效，请检查后重试"
+            )
+            false
+        } finally {
+            if (epoch == sessionEpoch) state = state.copy(tickTickBusy = false)
+        }
+    }
+
+    suspend fun loadTickTickProjects(): Boolean {
+        if (!state.authenticated || state.tickTickBusy ||
+            state.tickTick?.connected != true) return false
+        val epoch = sessionEpoch
+        state = state.copy(tickTickBusy = true, tickTickMessage = null)
+        return try {
+            val r = withContext(Dispatchers.IO) {
+                request("/api/v1/ticktick/projects", authenticated = true)
+            }
+            if (epoch != sessionEpoch) return false
+            if (r.code != 200 || r.json.optString("schema") != "xiaoxu/ticktick-projects-v1")
+                throw IllegalStateException("ticktick_projects_failed")
+            val rows = r.json.getJSONArray("projects")
+            if (rows.length() > 200) throw IllegalStateException("too_many_ticktick_projects")
+            val seen = mutableSetOf<String>()
+            val projects = buildList {
+                for (i in 0 until rows.length()) {
+                    val row = rows.getJSONObject(i)
+                    val id = row.optString("id")
+                    val name = row.optString("name")
+                    if (!Regex("^[A-Za-z0-9_-]{1,160}$").matches(id) ||
+                        name.isBlank() || name.length > 160 || !seen.add(id))
+                        throw IllegalStateException("invalid_ticktick_project")
+                    add(TickTickProject(id, name))
+                }
+            }
+            state = state.copy(tickTickProjects = projects,
+                tickTickMessage = if (projects.isEmpty()) "已连接，但没有读取到可用清单"
+                    else "已读取 " + projects.size + " 个滴答清单")
+            true
+        } catch (_: Exception) {
+            if (epoch == sessionEpoch) state = state.copy(
+                tickTickMessage = "清单读取失败；连接仍保留，可稍后重试"
+            )
+            false
+        } finally {
+            if (epoch == sessionEpoch) state = state.copy(tickTickBusy = false)
+        }
+    }
+
+    suspend fun syncWechatTasksToTickTick(projectId: String): Boolean {
+        if (!state.authenticated || state.tickTickBusy ||
+            state.tickTick?.connected != true ||
+            state.tickTickProjects.none { it.id == projectId }) return false
+        val epoch = sessionEpoch
+        state = state.copy(tickTickBusy = true, tickTickMessage = "正在核对滴答清单并同步已审核微信任务")
+        return try {
+            val r = withContext(Dispatchers.IO) {
+                request("/api/v1/ticktick/sync", "POST",
+                    JSONObject().put("projectId", projectId), authenticated = true)
+            }
+            if (epoch != sessionEpoch) return false
+            if (r.code != 200 || r.json.optString("schema") != "xiaoxu/ticktick-sync-v1") {
+                state = state.copy(tickTickMessage = "同步未完成（HTTP " + r.code + "）；请先刷新状态，不要重复提交")
+                return false
+            }
+            val created = r.json.optInt("created", 0).coerceAtLeast(0)
+            val linked = r.json.optInt("linked", 0).coerceAtLeast(0)
+            val completed = r.json.optInt("completed", 0).coerceAtLeast(0)
+            val conflicts = r.json.optInt("conflicts", 0).coerceAtLeast(0)
+            val uncertain = r.json.optInt("uncertain", 0).coerceAtLeast(0)
+            val skipped = r.json.optInt("skipped", 0).coerceAtLeast(0)
+            val suffix = if (conflicts + uncertain > 0)
+                "；" + conflicts + " 条冲突、" + uncertain + " 条结果待核对，未自动重试"
+                else ""
+            state = state.copy(
+                tickTick = state.tickTick?.copy(
+                    lastSyncAt = Instant.now().toString(),
+                    lastSyncCreated = created,
+                    lastSyncLinked = linked + completed,
+                    lastSyncSkipped = skipped
+                ),
+                tickTickMessage = "同步完成：新建 " + created + "、已关联 " + linked +
+                    "、已完成 " + completed + "、跳过 " + skipped + suffix
+            )
+            refreshTickTick()
+            true
+        } catch (_: Exception) {
+            if (epoch == sessionEpoch) state = state.copy(
+                tickTickMessage = "同步响应异常，结果可能未确认；刷新滴答清单核对后再操作"
+            )
+            false
+        } finally {
+            if (epoch == sessionEpoch) state = state.copy(tickTickBusy = false)
+        }
+    }
+
+    suspend fun disconnectTickTick(): Boolean {
+        if (!state.authenticated || state.tickTickBusy) return false
+        val epoch = sessionEpoch
+        state = state.copy(tickTickBusy = true, tickTickMessage = null)
+        return try {
+            val r = withContext(Dispatchers.IO) {
+                request("/api/v1/ticktick", "DELETE", authenticated = true)
+            }
+            if (epoch != sessionEpoch) return false
+            if (r.code != 200 || r.json.optBoolean("connected")) {
+                state = state.copy(tickTickMessage = "断开连接未确认，请刷新状态")
+                return false
+            }
+            state = clearTickTickSnapshots().copy(
+                tickTick = TickTickConnection(connected = false),
+                tickTickFresh = true,
+                tickTickMessage = "已断开滴答清单连接；滴答端已有任务不会删除"
+            )
+            true
+        } catch (_: Exception) {
+            if (epoch == sessionEpoch) state = state.copy(tickTickMessage = "断开连接失败，请重试")
+            false
+        } finally {
+            if (epoch == sessionEpoch) state = state.copy(tickTickBusy = false)
         }
     }
 
