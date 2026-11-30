@@ -358,7 +358,9 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                 "sentAt": datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
                 "deadline": task["deadline"],
                 "links": task.get("links", []),
-                "sourceMessage": contract_text(text, 3000),
+                # Never copy raw phone/email/URL/token-like text into TickTick.
+                # Validated public links are carried separately in the links field.
+                "sourceMessage": redact_message(text, 3000),
             })
         next_cursors[chat] = max_ts or now_ts
         summary.append(f"已选群：扫描 {total} 条文本记录")
