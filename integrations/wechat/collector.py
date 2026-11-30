@@ -320,13 +320,20 @@ def due_date(text: str, sent_ts: int) -> dict:
 
     # Prefer a date attached to the final change instruction, not an older
     # date mentioned later as context (for example: "改到下周一（原定11月6日）").
-    change_cues = list(re.finditer(
+    raw_change_cues = list(re.finditer(
         r"延期(?:到|至)|推迟(?:到|至)|延后(?:到|至)|顺延(?:到|至)|改期(?:到|至)|改到|"
         r"调整(?:到|至|为)|更改(?:到|至|为)|变更(?:到|至|为)|延长(?:到|至)|提前(?:到|至)|"
         r"更正(?:为|到)|修正(?:为|到)|纠正(?:为|到)|改为|新截止日期(?:为|是)?|"
         r"延期|推迟|延后|顺延|改期|提前|更正|修正|纠正",
         text,
     ))
+    change_cues = [
+        cue for cue in raw_change_cues
+        if not re.search(
+            r"(?:不要|请勿|禁止|未|并未|没有|无需|不必|不用|不再)\\s*$",
+            text[max(0, cue.start() - 8):cue.start()],
+        )
+    ]
 
     def is_original_date(position):
         prefix = text[max(0, position - 24):position]
@@ -434,6 +441,12 @@ def redact_message(text: str, max_units: int = 2000) -> str:
 
 
 def _event_action(text: str) -> str:
+    if re.search(
+        r"(?:不要|请勿|禁止|未|并未|没有|无需|不必|不用|不再)\s*"
+        r"(?:取消|作废|撤销|延期|推迟|延后|顺延|改期|改到|调整|更正|修正|纠正)",
+        text,
+    ):
+        return "create"
     if CORRECTION_ACTION.search(text):
         return "correct"
     if RESCHEDULE_ACTION.search(text):
