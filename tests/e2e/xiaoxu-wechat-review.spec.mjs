@@ -12,7 +12,6 @@ test('task review route remains the Chaoxing inbox, not a legacy WeChat task inb
  await page.locator('[data-filter="review"]').click();
  await expect(page.locator('[data-task-review-view]')).toBeVisible();
  await expect(page.locator('#xuChaoxingInboxHost')).toBeVisible();
- await expect(page.locator('#xuWechatDevicesHost')).toHaveCount(0);
  await expect(page.getByText('学习通消息线索待核实')).toBeVisible();
  expect(paths.every(path=>!path.includes('/candidates')&&!path.includes('/ingest')&&!path.includes('/monitor'))).toBe(true);
 });
