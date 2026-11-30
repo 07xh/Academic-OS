@@ -148,7 +148,7 @@ def _items(value):
     if isinstance(value, list):
         return value
     if isinstance(value, dict):
-        for key in ("result", "tasks", "items"):
+        for key in ("result", "tasks", "items", "tags"):
             if isinstance(value.get(key), list):
                 return value[key]
     return []
