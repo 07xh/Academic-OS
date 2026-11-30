@@ -7,9 +7,10 @@ class FakeClient:
     def __init__(self, token):
         self.token = token
         self.calls = []
+        self.projects = [{"id": "project-review", "name": ticktick_mcp.REVIEW_PROJECT}]
+        self.created_projects = []
         self.open_tasks = []
         self.completed_tasks = []
-        self.search_results = {}
         self.details = {}
         self.created = []
 
@@ -18,6 +19,13 @@ class FakeClient:
 
     def call(self, name, args):
         self.calls.append((name, args))
+        if name == "list_projects":
+            return {"result": list(self.projects)}
+        if name == "create_project":
+            self.created_projects.append(args["name"])
+            project = {"id": "project-created", "name": args["name"]}
+            self.projects.append(project)
+            return project
         if name == "list_tags":
             return {"result": [{"name": ticktick_mcp.REVIEW_TAG}]}
         if name == "create_tag":
@@ -26,10 +34,10 @@ class FakeClient:
             return {"result": list(self.open_tasks)}
         if name == "list_completed_tasks_by_date":
             return {"result": list(self.completed_tasks)}
-        if name == "search":
-            return {"result": list(self.search_results.get(args["query"], []))}
         if name == "get_task_by_id":
-            return self.details.get(args["task_id"], {})
+            if "id" not in args or "task_id" in args:
+                raise AssertionError("get_task_by_id must use the upstream id argument")
+            return self.details.get(args["id"], {})
         if name == "create_task":
             self.created.append(args["task"])
             return {"id": "task-" + str(len(self.created))}
@@ -75,11 +83,12 @@ class TickTickMcpTests(unittest.TestCase):
             "http://school.example/insecure",
         ]), ["https://school.example/report"])
 
-    def test_creates_task_with_source_and_review_tag(self):
+    def test_creates_task_in_dedicated_review_project(self):
         result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=self.factory)
         self.assertEqual(result, {"created": 1, "duplicates": 0, "total": 1})
         task = self.clients[0].created[0]
         self.assertEqual(task["title"], "提交高数作业")
+        self.assertEqual(task["projectId"], "project-review")
         self.assertEqual(task["tags"], [ticktick_mcp.REVIEW_TAG])
         self.assertIn("来源群聊：高数课程群", task["content"])
         self.assertIn("周五前提交高数作业", task["content"])
@@ -88,11 +97,27 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertNotIn("access_token=secret", task["content"])
         self.assertIn(ticktick_mcp._marker("stable-message-hash"), task["content"])
         self.assertEqual(task["dueDate"], "2026-12-04T23:59:00+08:00")
+        self.assertIn("状态：待人工确认", task["content"])
         names = [name for name, _ in self.clients[0].calls]
+        self.assertIn("list_projects", names)
         self.assertIn("filter_tasks", names)
         self.assertIn("list_completed_tasks_by_date", names)
-        self.assertIn("search", names)
         self.assertIn("create_task", names)
+        self.assertNotIn("search", names)
+
+    def test_creates_review_project_once_when_missing(self):
+        client_holder = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.projects = []
+            client_holder.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
+        self.assertEqual(result["created"], 1)
+        self.assertEqual(client_holder[0].created_projects, [ticktick_mcp.REVIEW_PROJECT])
+        self.assertEqual(client_holder[0].created[0]["projectId"], "project-created")
 
     def test_duplicate_in_active_or_completed_task_is_not_created(self):
         marker = ticktick_mcp._marker(self.record["messageKey"])
@@ -111,29 +136,37 @@ class TickTickMcpTests(unittest.TestCase):
                 self.assertEqual(result["duplicates"], 1)
                 self.assertEqual(client_holder[0].created, [])
 
-    def test_duplicate_found_by_search_is_expanded_and_verified(self):
-        marker = ticktick_mcp._marker(self.record["messageKey"])
+    def test_same_title_without_source_marker_is_not_suppressed(self):
+        client_holder = []
 
         def factory(token):
             client = FakeClient(token)
-            client.search_results[marker] = [{"id": "existing"}]
-            client.details["existing"] = {"id": "existing", "content": "metadata " + marker}
-            return client
-
-        result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
-        self.assertEqual(result["duplicates"], 1)
-        self.assertEqual(result["created"], 0)
-
-    def test_similar_title_without_source_marker_is_not_suppressed(self):
-        def factory(token):
-            client = FakeClient(token)
-            client.search_results[self.record["title"]] = [{"id": "other"}]
-            client.details["other"] = {"id": "other", "title": self.record["title"], "content": "different assignment"}
+            client.open_tasks = [{
+                "id": "other", "title": self.record["title"], "content": "different assignment"
+            }]
+            client_holder.append(client)
             return client
 
         result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
         self.assertEqual(result["created"], 1)
         self.assertEqual(result["duplicates"], 0)
+        self.assertEqual(client_holder[0].created[0]["projectId"], "project-review")
+
+    def test_missing_list_content_expands_exact_title_by_task_id(self):
+        marker = ticktick_mcp._marker(self.record["messageKey"])
+        client_holder = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.open_tasks = [{"id": "existing", "title": self.record["title"]}]
+            client.details["existing"] = {"id": "existing", "content": "metadata " + marker}
+            client_holder.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(result["created"], 0)
+        self.assertIn(("get_task_by_id", {"id": "existing"}), client_holder[0].calls)
 
     def test_missing_create_id_fails_closed(self):
         class BadClient(FakeClient):
