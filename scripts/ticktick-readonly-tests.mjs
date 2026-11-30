@@ -1,0 +1,34 @@
+import assert from 'node:assert/strict';
+import {readTickTickBoard,TickTickReadError} from '../lib/ticktick-readonly.mjs';
+const env={TICKTICK_MCP_TOKEN:'test-token-value-that-is-not-real'};
+let calls=[];
+const fetchImpl=async(_url,options)=>{
+ const body=JSON.parse(options.body);calls.push(body.method);
+ const json=(result,session='test-session')=>new Response(JSON.stringify({jsonrpc:'2.0',id:body.id,result}),{
+  headers:{'content-type':'application/json','mcp-session-id':session}
+ });
+ if(body.method==='initialize')return json({protocolVersion:'2025-03-26',capabilities:{},serverInfo:{name:'test',version:'1'}});
+ if(body.method==='notifications/initialized')return new Response(null,{status:202});
+ if(body.method==='tools/list')return json({tools:[
+  {name:'list_projects'},{name:'filter_tasks'},{name:'list_completed_tasks_by_date'},
+  {name:'create_task'},{name:'complete_task'}
+ ]});
+ if(body.method==='tools/call'){
+  const name=body.params.name;
+  if(name==='list_projects')return json({content:[{type:'text',text:JSON.stringify([{id:'p1',name:'学习'}])}]});
+  if(name==='filter_tasks')return json({content:[{type:'text',text:JSON.stringify([{id:'t1',projectId:'p1',title:'高数作业',status:0}])}]});
+  if(name==='list_completed_tasks_by_date')return json({content:[{type:'text',text:JSON.stringify([{id:'t2',projectId:'p1',title:'英语作业',status:2}])}]});
+ }
+ throw Error('unexpected RPC '+body.method);
+};
+const result=await readTickTickBoard(env,{fetchImpl,now:()=>new Date('2026-11-30T12:00:00Z')});
+assert.equal(result.readOnly,true);
+assert.equal(result.counts.open,1);
+assert.equal(result.counts.completed,1);
+assert.equal(result.tasks.length,2);
+assert.equal(calls.includes('tools/list'),true);
+assert.equal(calls.filter(x=>x==='tools/call').length,3);
+assert.equal(calls.includes('tools/call')&&calls.includes('notifications/initialized'),true);
+assert.equal(calls.some(x=>x==='create_task'||x==='complete_task'),false);
+await assert.rejects(()=>readTickTickBoard({}, {fetchImpl}),e=>e instanceof TickTickReadError&&e.code==='ticktick_not_configured');
+console.log('TickTick read-only MCP tests passed');
