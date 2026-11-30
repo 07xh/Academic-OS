@@ -1,0 +1,225 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  TickTickError,
+  encryptTickTickToken,
+  decryptTickTickToken,
+  connectTickTickMcp,
+  callTickTickRpc,
+  listTickTickTools,
+  buildTickTickBatchArgs,
+  normalizeTickTickProjects,
+  findTickTickDuplicate,
+  formatWechatTask,
+  unwrapTickTickToolResult
+} from '../lib/academic-ticktick.mjs';
+import {classifyTickTickSchema} from './ensure-ticktick-schema.mjs';
+
+const token = 'ticktick-personal-access-token-test';
+const env = {SCHOOL_SESSION_KEY: Buffer.alloc(32, 7).toString('base64url')};
+
+test('TickTick token is encrypted, owner-bound and decryptable only by the same owner', async () => {
+  const encrypted = await encryptTickTickToken(token, 'owner-a', env);
+  assert.notEqual(encrypted.ciphertext, token);
+  assert.equal(await decryptTickTickToken({
+    token_nonce: encrypted.nonce,
+    token_ciphertext: encrypted.ciphertext
+  }, 'owner-a', env), token);
+  await assert.rejects(
+    decryptTickTickToken({
+      token_nonce: encrypted.nonce,
+      token_ciphertext: encrypted.ciphertext
+    }, 'owner-b', env),
+    error => error instanceof TickTickError && error.code === 'vault_decryption_failed'
+  );
+});
+
+test('MCP client uses the standard Streamable HTTP initialize handshake', async () => {
+  const calls = [];
+  const fetcher = async (_url, init) => {
+    const headers = new Headers(init.headers);
+    const message = JSON.parse(init.body);
+    calls.push({headers, message});
+    if (message.method === 'initialize') {
+      return new Response(JSON.stringify({
+        jsonrpc: '2.0', id: message.id,
+        result: {
+          protocolVersion: '2025-11-25',
+          capabilities: {tools: {}},
+          serverInfo: {name: 'dida365', version: 'test'}
+        }
+      }), {
+        status: 200,
+        headers: {'content-type': 'application/json', 'Mcp-Session-Id': 'session-test'}
+      });
+    }
+    if (message.method === 'notifications/initialized') {
+      return new Response(null, {status: 202});
+    }
+    if (message.method === 'tools/list') {
+      return new Response(JSON.stringify({
+        jsonrpc: '2.0', id: message.id,
+        result: {tools: [{name: 'list_projects', inputSchema: {type: 'object', properties: {}}}]}
+      }), {status: 200, headers: {'content-type': 'application/json'}});
+    }
+    throw new Error('unexpected method');
+  };
+  const session = await connectTickTickMcp(token, {fetcher});
+  assert.equal(session.protocolVersion, '2025-11-25');
+  assert.equal(session.sessionId, 'session-test');
+  const initialize = calls.find(call => call.message.method === 'initialize');
+  assert.equal(initialize.headers.get('authorization'), 'Bearer ' + token);
+  assert.equal(initialize.headers.get('mcp-protocol-version'), null);
+  assert.equal(initialize.headers.get('mcp-method'), null);
+  assert.equal(initialize.headers.get('mcp-name'), null);
+  const initialized = calls.find(call => call.message.method === 'notifications/initialized');
+  assert.equal(initialized.headers.get('mcp-protocol-version'), '2025-11-25');
+  assert.equal(initialized.headers.get('mcp-session-id'), 'session-test');
+  const tools = await listTickTickTools(token, session, {fetcher});
+  assert.equal(tools[0].name, 'list_projects');
+  const listCall = calls.find(call => call.message.method === 'tools/list');
+  assert.equal(listCall.headers.get('mcp-session-id'), 'session-test');
+});
+
+test('MCP client falls back to an older protocol version when the server rejects the newest', async () => {
+  const offered = [];
+  const fetcher = async (_url, init) => {
+    const message = JSON.parse(init.body);
+    if (message.method === 'initialize') {
+      offered.push(message.params.protocolVersion);
+      if (message.params.protocolVersion === '2025-11-25') {
+        return new Response('', {status: 400});
+      }
+      return new Response(JSON.stringify({
+        jsonrpc: '2.0', id: message.id,
+        result: {
+          protocolVersion: message.params.protocolVersion,
+          capabilities: {tools: {}},
+          serverInfo: {name: 'dida365', version: 'test'}
+        }
+      }), {status: 200, headers: {'content-type': 'application/json'}});
+    }
+    if (message.method === 'notifications/initialized') return new Response(null, {status: 202});
+    throw new Error('unexpected method');
+  };
+  const session = await connectTickTickMcp(token, {fetcher});
+  assert.deepEqual(offered, ['2025-11-25', '2025-06-18']);
+  assert.equal(session.protocolVersion, '2025-06-18');
+});
+
+test('MCP tool calls use standard tools/call JSON-RPC parameters', async () => {
+  let captured;
+  const fetcher = async (_url, init) => {
+    captured = JSON.parse(init.body);
+    return new Response(JSON.stringify({
+      jsonrpc: '2.0', id: captured.id, result: {content: [{type: 'text', text: '{"ok":true}'}]}
+    }), {status: 200, headers: {'content-type': 'application/json'}});
+  };
+  const result = await callTickTickRpc(token, {
+    protocolVersion: '2025-11-25', sessionId: 'session-test'
+  }, 'tools/call', {name: 'list_projects', arguments: {}}, {fetcher, id: 9});
+  assert.equal(captured.method, 'tools/call');
+  assert.deepEqual(captured.params, {name: 'list_projects', arguments: {}});
+  assert.equal(result.content[0].text, '{"ok":true}');
+});
+
+test('batch_add arguments are built from the actual remote MCP input schema', () => {
+  const tool = {
+    name: 'batch_add',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: {type: 'string'},
+        tasks: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              title: {type: 'string'},
+              content: {type: 'string'},
+              dueDate: {type: 'string'},
+              priority: {type: 'integer'}
+            },
+            required: ['title']
+          }
+        }
+      },
+      required: ['projectId', 'tasks']
+    }
+  };
+  assert.deepEqual(buildTickTickBatchArgs(tool, 'inbox', [{
+    title: '提交高数作业',
+    content: '来源：校序微信任务',
+    dueDate: '2026-12-03'
+  }]), {
+    projectId: 'inbox',
+    tasks: [{
+      title: '提交高数作业',
+      content: '来源：校序微信任务',
+      dueDate: '2026-12-03',
+      priority: 0
+    }]
+  });
+});
+
+test('project and tool text results are normalized without trusting malformed rows', () => {
+  assert.deepEqual(normalizeTickTickProjects({
+    content: [{type: 'text', text: JSON.stringify({projects: [
+      {id: 'inbox', name: '收集箱'},
+      {id: '', name: 'bad'},
+      {id: 'school', name: '学习'}
+    ]})}]
+  }), [
+    {id: 'inbox', name: '收集箱'},
+    {id: 'school', name: '学习'}
+  ]);
+  assert.deepEqual(unwrapTickTickToolResult({
+    content: [{type: 'text', text: '{"items":[1,2]}'}]
+  }), {items: [1, 2]});
+});
+
+test('dedupe checks exact title and date, including completed tasks and ambiguous dates', () => {
+  const task = {title: '提交高数作业', dueDate: '2026-12-03'};
+  assert.deepEqual(findTickTickDuplicate(task, [[
+    {id: 't1', title: '提交高数作业', dueDate: '2026-12-03', status: '0'}
+  ]]), {kind: 'linked', taskId: 't1'});
+  assert.deepEqual(findTickTickDuplicate(task, [[
+    {id: 't2', title: '提交高数作业', dueDate: '2026-12-03', status: '2'}
+  ]]), {kind: 'completed', taskId: 't2'});
+  assert.deepEqual(findTickTickDuplicate(task, [[
+    {id: 't3', title: '提交高数作业', dueDate: '2026-12-04'}
+  ]]), {kind: 'conflict'});
+  assert.deepEqual(findTickTickDuplicate(task, [[
+    {title: '提交高数作业', dueDate: '2026-12-03'}
+  ]]), {kind: 'conflict'});
+  assert.deepEqual(findTickTickDuplicate(task, [[]]), {kind: 'none'});
+});
+
+test('WeChat task preserves its one due date and provenance without claiming full chat history', () => {
+  const task = formatWechatTask({
+    id: 'assignment-1',
+    title: '提交高数作业',
+    personal_target_at: '2026-12-03T12:00:00+08:00',
+    due_local_date: '2026-12-03',
+    due_at_utc: null,
+    chat_label: '高数学习群',
+    sent_at: '2026-12-01T03:00:00.000Z',
+    excerpt: '请在周四前提交作业'
+  }, ['https://example.edu/homework']);
+  assert.equal(task.dueDate, '2026-12-03');
+  assert.match(task.content, /来源群：高数学习群/);
+  assert.match(task.content, /【原始信息】/);
+  assert.match(task.content, /并非完整微信原文/);
+  assert.match(task.content, /https:\/\/example\.edu\/homework/);
+});
+
+test('TickTick schema classifier rejects partial migrations', () => {
+  assert.equal(classifyTickTickSchema([]), 'missing');
+  assert.equal(classifyTickTickSchema(['academic_ticktick_connections']), 'partial');
+  assert.equal(classifyTickTickSchema([
+    'academic_ticktick_connections', 'academic_ticktick_task_links'
+  ], {
+    academic_ticktick_connections: ['user_id'],
+    academic_ticktick_task_links: ['user_id']
+  }), 'partial');
+});
