@@ -652,7 +652,7 @@ class CollectorTests(TestCase):
                 "expected_kind": "activity",
             },
             {
-                "text": "请大家尽快提交",
+                "text": "提醒一下，别忘了",
                 "quotedText": "原定2026年12月7日前提交电气实验报告",
                 "expected_action": "create",
                 "expected_kind": "homework",
@@ -682,6 +682,8 @@ class CollectorTests(TestCase):
                 self.assertEqual(len(records), 1)
                 self.assertEqual(records[0]["action"], case["expected_action"])
                 self.assertEqual(records[0]["kind"], case["expected_kind"])
+                if case["text"].startswith("提醒"):
+                    self.assertEqual(records[0]["deadline"], {"precision": "date", "date": "2026-12-07"})
                 self.assertIn("电气实验报告" if case["expected_kind"] == "homework" else "学院活动",
                               records[0]["taskSubject"])
 
