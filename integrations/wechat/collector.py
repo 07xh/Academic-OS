@@ -460,7 +460,6 @@ def _task_subject(text: str) -> str:
     ):
         value = re.sub(pattern, " ", value)
     value = SUBJECT_STOP_WORDS.sub(" ", value)
-    value = re.sub(r"第\s*\d+\s*(?:章|节|次)", " ", value)
     value = re.sub(r"[\W_]+", "", value, flags=re.UNICODE)
     return value[:80]
 
