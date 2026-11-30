@@ -8,6 +8,8 @@ import {
   callTickTickRpc,
   listTickTickTools,
   buildTickTickBatchArgs,
+  buildTickTickCreateArgs,
+  buildTickTickQueryArgs,
   normalizeTickTickProjects,
   findTickTickDuplicate,
   formatWechatTask,
@@ -123,28 +125,29 @@ test('MCP tool calls use standard tools/call JSON-RPC parameters', async () => {
   assert.equal(result.content[0].text, '{"ok":true}');
 });
 
-test('batch_add arguments are built from the actual remote MCP input schema', () => {
+test('official batch_add_tasks arguments include projectId in each task', () => {
   const tool = {
-    name: 'batch_add',
+    name: 'batch_add_tasks',
     inputSchema: {
       type: 'object',
       properties: {
-        projectId: {type: 'string'},
         tasks: {
           type: 'array',
+          minItems: 1,
           items: {
             type: 'object',
             properties: {
               title: {type: 'string'},
+              projectId: {type: 'string'},
               content: {type: 'string'},
               dueDate: {type: 'string'},
               priority: {type: 'integer'}
             },
-            required: ['title']
+            required: ['title', 'projectId']
           }
         }
       },
-      required: ['projectId', 'tasks']
+      required: ['tasks']
     }
   };
   assert.deepEqual(buildTickTickBatchArgs(tool, 'inbox', [{
@@ -152,14 +155,110 @@ test('batch_add arguments are built from the actual remote MCP input schema', ()
     content: '来源：校序微信任务',
     dueDate: '2026-12-03'
   }]), {
-    projectId: 'inbox',
     tasks: [{
       title: '提交高数作业',
+      projectId: 'inbox',
       content: '来源：校序微信任务',
       dueDate: '2026-12-03',
       priority: 0
     }]
   });
+});
+
+test('official create_task schema supports one or two pending tasks', () => {
+  const tool = {
+    name: 'create_task',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        task: {
+          type: 'object',
+          properties: {
+            title: {type: 'string'},
+            projectId: {type: 'string'},
+            content: {type: 'string'},
+            dueDate: {type: 'string'}
+          },
+          required: ['title', 'projectId']
+        }
+      },
+      required: ['task']
+    }
+  };
+  assert.deepEqual(buildTickTickCreateArgs(tool, 'inbox', {
+    title: '提交高数作业',
+    content: '来源：校序微信任务',
+    dueDate: '2026-12-03'
+  }), {
+    task: {
+      title: '提交高数作业',
+      projectId: 'inbox',
+      content: '来源：校序微信任务',
+      dueDate: '2026-12-03'
+    }
+  });
+});
+
+test('official filter and completed query arguments use nested filter/search objects', () => {
+  const filterTool = {
+    name: 'filter_tasks',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        filter: {
+          type: 'object',
+          properties: {
+            projectIds: {type: 'array', items: {type: 'string'}},
+            status: {type: 'array', items: {type: 'integer', enum: [0, 1, 2]}}
+          }
+        }
+      },
+      required: ['filter']
+    }
+  };
+  assert.deepEqual(buildTickTickQueryArgs(filterTool, {
+    projectId: 'inbox', undone: true
+  }), {filter: {projectIds: ['inbox'], status: [0]}});
+
+  const completedTool = {
+    name: 'list_completed_tasks_by_date',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        search: {
+          type: 'object',
+          properties: {
+            startDate: {type: 'string'},
+            endDate: {type: 'string'},
+            projectIds: {type: 'array', items: {type: 'string'}}
+          },
+          required: ['startDate', 'endDate']
+        }
+      },
+      required: ['search']
+    }
+  };
+  assert.deepEqual(buildTickTickQueryArgs(completedTool, {
+    projectId: 'inbox', startDate: '2026-11-01', endDate: '2026-11-30'
+  }), {
+    search: {
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+      projectIds: ['inbox']
+    }
+  });
+
+  const searchTool = {
+    name: 'search_task',
+    inputSchema: {
+      type: 'object',
+      properties: {query: {type: 'string'}},
+      required: ['query']
+    }
+  };
+  assert.deepEqual(buildTickTickQueryArgs(searchTool, {
+    projectId: 'inbox', keyword: '提交高数作业'
+  }), {query: '提交高数作业'});
 });
 
 test('project and tool text results are normalized without trusting malformed rows', () => {
@@ -178,21 +277,27 @@ test('project and tool text results are normalized without trusting malformed ro
   }), {items: [1, 2]});
 });
 
-test('dedupe checks exact title and date, including completed tasks and ambiguous dates', () => {
+test('dedupe is project-scoped, date-aware and merges repeated results by task ID', () => {
   const task = {title: '提交高数作业', dueDate: '2026-12-03'};
-  assert.deepEqual(findTickTickDuplicate(task, [[
-    {id: 't1', title: '提交高数作业', dueDate: '2026-12-03', status: '0'}
-  ]]), {kind: 'linked', taskId: 't1'});
-  assert.deepEqual(findTickTickDuplicate(task, [[
-    {id: 't2', title: '提交高数作业', dueDate: '2026-12-03', status: '2'}
-  ]]), {kind: 'completed', taskId: 't2'});
-  assert.deepEqual(findTickTickDuplicate(task, [[
-    {id: 't3', title: '提交高数作业', dueDate: '2026-12-04'}
-  ]]), {kind: 'conflict'});
-  assert.deepEqual(findTickTickDuplicate(task, [[
-    {title: '提交高数作业', dueDate: '2026-12-03'}
-  ]]), {kind: 'conflict'});
-  assert.deepEqual(findTickTickDuplicate(task, [[]]), {kind: 'none'});
+  const open = {id: 't1', title: '提交高数作业', dueDate: '2026-12-03', status: '0',
+    __tickTickScoped: true};
+  const searchCopy = {taskId: 't1', title: '提交高数作业', dueDate: '2026-12-03'};
+  assert.deepEqual(findTickTickDuplicate(task, [[open], [], [searchCopy]], 'inbox'),
+    {kind: 'linked', taskId: 't1'});
+  assert.deepEqual(findTickTickDuplicate(task, [[], [{
+    id: 't2', title: '提交高数作业', dueDate: '2026-12-03', __tickTickScoped: true,
+    __tickTickCompleted: true
+  }], []], 'inbox'), {kind: 'completed', taskId: 't2'});
+  assert.deepEqual(findTickTickDuplicate(task, [[{
+    id: 't3', title: '提交高数作业', dueDate: '2026-12-04', __tickTickScoped: true
+  }]], 'inbox'), {kind: 'conflict'});
+  assert.deepEqual(findTickTickDuplicate(task, [[], [], [{
+    id: 'other-project', title: '提交高数作业', dueDate: '2026-12-03'
+  }]], 'inbox'), {kind: 'conflict'});
+  assert.deepEqual(findTickTickDuplicate(task, [[], [], [{
+    title: '提交高数作业', dueDate: '2026-12-03'
+  }]], 'inbox'), {kind: 'conflict'});
+  assert.deepEqual(findTickTickDuplicate(task, [[], [], []], 'inbox'), {kind: 'none'});
 });
 
 test('WeChat task preserves its one due date and provenance without claiming full chat history', () => {
