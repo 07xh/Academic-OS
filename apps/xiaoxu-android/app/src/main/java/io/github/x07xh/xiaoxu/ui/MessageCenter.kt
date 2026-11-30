@@ -98,8 +98,8 @@ import kotlinx.coroutines.launch
  *   notices（华水官方教务公告，CloudClient 已做 https/host/路径白名单）。
  * - 公告只有标题 / 分类 / 日期标签 / 原文链接，没有正文。因此"全文"sheet 不编造正文，
  *   只展示完整标题与来源信息，并提供跳转学校官网原文的入口。
- * - 微信候选审核统一在网站管理台处理；Android 消息中心不再维护第二套收件箱。
- * - 使用统一原生蓝白视觉：紧凑标题、来源 Tab、搜索、四枚 pill、
+ * - 微信候选审核统一在网站管理台处理；Android 消息中心只展示官方公告。
+ * - 使用统一原生蓝白视觉：紧凑标题、搜索、官方公告分类 pill、
  *   图标 + 短句 + 右侧箭头；海报里的演示消息、角标与智能总结一律不落地。
  */
 
@@ -113,7 +113,7 @@ const val MSG_FILTER_EXAM = "exam"
 
 data class MessageFilterOption(val key: String, val label: String)
 
-/** Official notice subfilters; WeChat is a separate source tab, not a notice category. */
+/** Official notice subfilters. */
 val MESSAGE_FILTERS = listOf(
     MessageFilterOption(MSG_FILTER_ALL, "全部公告"),
     MessageFilterOption(MSG_FILTER_NOTICE, "通知公告"),
@@ -130,11 +130,7 @@ private fun messageFilterIcon(key: String): ImageVector = when (key) {
 fun noticeCategoryLabel(category: String): String =
     if (category == "exam") "考试安排" else "通知公告"
 
-/**
- * 搜索 + 来源筛选。
- * 微信待审核走独立数据源（只有计数），因此在该筛选项下公告列表恒为空，
- * 由界面单独渲染待审核卡片，而不是拿公告冒充微信消息。
- */
+/** Search and filter the official notice feed. */
 fun filterNotices(
     notices: List<AcademicNotice>,
     query: String,
@@ -295,22 +291,22 @@ fun MessageCenterPanel(
                         onSettings = onOpenReminderSettings
                     )
                 }
-                    item {
-                        MessageSearchField(
-                            query = query,
-                            onQueryChange = { query = it.take(60) }
-                        )
-                    }
-                    item { FilterRow(selected = filterKey, onSelect = { filterKey = it }) }
-                    // 默认数量已经在来源选择器显示；仅筛选/搜索时补充命中数。
-                    if (query.isNotBlank() || filterKey != MSG_FILTER_ALL) item {
-                        MessageCountLine(
-                            filterKey = filterKey,
-                            matched = filtered.size,
-                            query = query,
-                            total = state.notices.size
-                        )
-                    }                if (state.publicError != null && state.notices.isNotEmpty()) {
+                item {
+                    MessageSearchField(
+                        query = query,
+                        onQueryChange = { query = it.take(60) }
+                    )
+                }
+                item { FilterRow(selected = filterKey, onSelect = { filterKey = it }) }
+                if (query.isNotBlank() || filterKey != MSG_FILTER_ALL) item {
+                    MessageCountLine(
+                        filterKey = filterKey,
+                        matched = filtered.size,
+                        query = query,
+                        total = state.notices.size
+                    )
+                }
+                if (state.publicError != null && state.notices.isNotEmpty()) {
                     item {
                         MessageBanner(
                             icon = Icons.Outlined.Warning,
@@ -330,33 +326,32 @@ fun MessageCenterPanel(
                         )
                     }
                 }
-
-                    when (phase) {
-                        MessagePhase.Loading -> items(count = 3) { MessageSkeleton() }
-                        MessagePhase.NotConnected -> item {
-                            MessageBanner(
-                                icon = Icons.Outlined.Info,
-                                text = "尚未成功读取官方公告。可以点击右上角“刷新”；学校公开公告无需登录校序云端。",
-                                container = XiaoxuPalette.GlassCard,
-                                ink = XiaoxuPalette.Ink2
-                            )
-                        }
-                        is MessagePhase.Failed -> item {
-                            MessageErrorCard(phase.message, refresh, openWebsite)
-                        }
-                        else -> Unit
-                    }                    // Source tab shows the total; each notice retains its official-source
-                    // identity. Avoid a second full-width header before the first row.
-                    items(count = filtered.size, key = { index -> noticeKeys[index] }) { index ->
-                        val notice = filtered[index]
-                        NoticeCard(
-                            notice = notice,
-                            onClick = { openedId = notice.id.ifBlank { notice.url } }
+                when (phase) {
+                    MessagePhase.Loading -> items(count = 3) { MessageSkeleton() }
+                    MessagePhase.NotConnected -> item {
+                        MessageBanner(
+                            icon = Icons.Outlined.Info,
+                            text = "尚未成功读取官方公告。可以点击右上角“刷新”；学校公开公告无需登录校序云端。",
+                            container = XiaoxuPalette.GlassCard,
+                            ink = XiaoxuPalette.Ink2
                         )
                     }
-                    if (filtered.isEmpty()) {
-                        item { MessageEmptyHint(query = query.takeIf { it.isNotBlank() }) }
+                    is MessagePhase.Failed -> item {
+                        MessageErrorCard(phase.message, refresh, openWebsite)
                     }
+                    else -> Unit
+                }
+                // Official notice rows retain their source identity and stable keys.
+                items(count = filtered.size, key = { index -> noticeKeys[index] }) { index ->
+                    val notice = filtered[index]
+                    NoticeCard(
+                        notice = notice,
+                        onClick = { openedId = notice.id.ifBlank { notice.url } }
+                    )
+                }
+                if (filtered.isEmpty()) {
+                    item { MessageEmptyHint(query = query.takeIf { it.isNotBlank() }) }
+                }
 
             }
         }
@@ -514,14 +509,14 @@ private fun MessageHeader(onRefresh: () -> Unit, onBack: (() -> Unit)?) {
         )
         XiaoxuToolbarAction(
             icon = Icons.Outlined.Refresh,
-            label = "刷新官方公告与待审核数量",
+            label = "刷新官方公告",
             onClick = onRefresh
         )
     }
 }
 
 /**
- * 来源分区标题：把"哪一份数据"写在列表前面，避免混合页面被当成同一个来源。
+ * 官方公告的来源分区标题。
  */
 @Composable
 private fun SourceSectionHeader(
@@ -552,7 +547,7 @@ private fun SourceSectionHeader(
         )
         SourceBadge(
             text = badge,
-            tone = if (title == "微信候选") XiaoxuTone.Warning else XiaoxuTone.Brand
+            tone = XiaoxuTone.Brand
         )
         Spacer(Modifier.width(8.dp))
         Text(
