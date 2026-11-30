@@ -143,10 +143,10 @@ def run(config, secret, mode):
             report("read_error")
             raise bridge.BridgeError("本地采集失败；请在电脑核查微信登录和授权群。") from None
         try:
-            bridge.upload_candidates(scan_config, secret, records, next_state)
+            bridge.sync_to_ticktick(scan_config, records, next_state)
         except Exception:
             report("upload_error")
-            raise bridge.BridgeError("候选上传没有完成；请在电脑核查网络及设备绑定。") from None
+            raise bridge.BridgeError("滴答清单同步没有完成；本轮读取游标未推进，可安全重试。") from None
         counts = dict.fromkeys(selected, 0)
         for item in records:
             counts[item["chatKey"]] += 1
