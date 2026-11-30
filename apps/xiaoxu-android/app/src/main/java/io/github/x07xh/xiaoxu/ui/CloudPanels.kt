@@ -41,6 +41,8 @@ import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -169,6 +171,7 @@ fun ConnectionsPanel(
             cloudAdvanced = cloudAdvanced,
             onToggleAdvanced = { cloudAdvanced = !cloudAdvanced }
         )
+        TickTickPanel(client = client, state = state)
     }
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -198,6 +201,124 @@ fun ConnectionsPanel(
                 cloudConnections()
             }
         }
+    }
+}
+
+@Composable
+private fun TickTickPanel(client: CloudClient, state: CloudUiState) {
+    val scope = rememberCoroutineScope()
+    var token by remember { mutableStateOf("") }
+    var menuExpanded by rememberSaveable { mutableStateOf(false) }
+    var selectedProjectId by rememberSaveable { mutableStateOf("") }
+    val selectedProject = state.tickTickProjects.firstOrNull { it.id == selectedProjectId }
+        ?: state.tickTickProjects.firstOrNull()
+
+    XiaoxuCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("滴答清单", modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold, color = XiaoxuPalette.Ink)
+            SourceBadge(
+                text = when {
+                    !state.authenticated -> "需先连接校序"
+                    state.tickTick?.connected == true -> "已连接"
+                    state.tickTickFresh -> "未连接"
+                    else -> "待核验"
+                },
+                tone = when {
+                    state.tickTick?.connected == true -> XiaoxuTone.Success
+                    state.tickTickFresh -> XiaoxuTone.Neutral
+                    else -> XiaoxuTone.Warning
+                }
+            )
+        }
+        if (!state.authenticated) {
+            Text("先连接校序云端，再绑定滴答清单个人访问令牌。令牌只发送到校序服务端加密保存，不写入本机设置。",
+                style = MaterialTheme.typography.bodySmall, color = XiaoxuPalette.Ink2)
+        } else if (state.tickTick?.connected != true) {
+            OutlinedTextField(
+                value = token,
+                onValueChange = { token = it.take(4096) },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("滴答清单个人访问令牌") },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true
+            )
+            PrimaryAction(
+                label = if (state.tickTickBusy) "正在验证" else "验证并连接",
+                enabled = token.trim().length in 12..4096 && !state.tickTickBusy
+            ) {
+                val submitted = token
+                token = ""
+                scope.launch { client.connectTickTick(submitted) }
+            }
+            Text("从滴答清单开发者平台获取个人访问令牌。校序不会读取或保存你的滴答账号密码。",
+                style = MaterialTheme.typography.labelSmall, color = XiaoxuPalette.Ink3)
+        } else {
+            Text("已通过官方 MCP 连接。同步范围仅限校序中人工审核通过的微信任务。",
+                style = MaterialTheme.typography.bodySmall, color = XiaoxuPalette.Ink2)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryAction(
+                    label = "刷新清单",
+                    enabled = !state.tickTickBusy,
+                    modifier = Modifier.weight(1f)
+                ) { scope.launch { client.loadTickTickProjects() } }
+                SecondaryAction(
+                    label = "断开连接",
+                    enabled = !state.tickTickBusy,
+                    modifier = Modifier.weight(1f)
+                ) { scope.launch { client.disconnectTickTick() } }
+            }
+            if (state.tickTickProjects.isEmpty()) {
+                Text("尚未读取到滴答清单。可点击「刷新清单」重试。",
+                    style = MaterialTheme.typography.bodySmall, color = XiaoxuPalette.Ink2)
+            } else {
+                Box {
+                    Button(
+                        onClick = { menuExpanded = true },
+                        enabled = !state.tickTickBusy,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text(selectedProject?.name ?: "选择滴答清单") }
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        state.tickTickProjects.forEach { project ->
+                            DropdownMenuItem(
+                                text = { Text(project.name) },
+                                onClick = {
+                                    selectedProjectId = project.id
+                                    menuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+                PrimaryAction(
+                    label = if (state.tickTickBusy) "正在同步" else "同步已审核微信任务",
+                    enabled = selectedProject != null && !state.tickTickBusy
+                ) {
+                    selectedProject?.let { project ->
+                        scope.launch { client.syncWechatTasksToTickTick(project.id) }
+                    }
+                }
+            }
+            state.tickTick?.lastSyncAt?.let { at ->
+                Text(
+                    "最近同步：" + at + " · 新建 " + state.tickTick.lastSyncCreated +
+                        " · 已关联 " + state.tickTick.lastSyncLinked +
+                        " · 跳过 " + state.tickTick.lastSyncSkipped,
+                    style = MaterialTheme.typography.labelSmall, color = XiaoxuPalette.Ink3
+                )
+            }
+        }
+        state.tickTickMessage?.let { message ->
+            Text(message, style = MaterialTheme.typography.bodySmall,
+                color = if (message.contains("失败") || message.contains("冲突"))
+                    XiaoxuPalette.Danger else XiaoxuPalette.Ink2)
+        }
+        Text("手动同步；创建前核对未完成、已完成和关键词搜索。遇到同名日期冲突或远端结果不确定时暂停，不会盲目重复创建。断开连接不会删除滴答清单中的既有任务。",
+            style = MaterialTheme.typography.labelSmall, color = XiaoxuPalette.Ink3)
     }
 }
 
