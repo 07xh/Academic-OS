@@ -508,7 +508,14 @@ class CloudClient(context: Context) {
                 lastSyncSkipped = sync?.optInt("skipped", 0) ?: 0,
                 lastErrorCode = r.json.optString("lastErrorCode").takeIf { it.isNotBlank() && it != "null" }
             )
-        } catch (_: Exception) { failed.add("滴答清单连接状态") }
+        } catch (_: Exception) {
+            // Optional TickTick is isolated: a missing manual D1 migration or
+            // an upstream outage must not mark unrelated school data as failed.
+            state = state.copy(
+                tickTickFresh = false,
+                tickTickMessage = "滴答清单服务尚未启用或暂不可用；其他校序功能不受影响"
+            )
+        }
         // Local-first timetable: do not poll or hydrate a server timetable
         // during cloud refresh. Grades/tasks/connections keep their own remote flow.
         // Explicit local import is the only source of displayed lessons.
