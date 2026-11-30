@@ -240,7 +240,7 @@ private fun TickTickPanel(client: CloudClient, state: CloudUiState) {
                 value = token,
                 onValueChange = { token = it.take(4096) },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("滴答清单个人访问令牌") },
+                label = { Text("滴答清单 API 口令") },
                 visualTransformation = PasswordVisualTransformation(),
                 singleLine = true
             )
@@ -252,7 +252,7 @@ private fun TickTickPanel(client: CloudClient, state: CloudUiState) {
                 token = ""
                 scope.launch { client.connectTickTick(submitted) }
             }
-            Text("从滴答清单开发者平台获取个人访问令牌。校序不会读取或保存你的滴答账号密码。",
+            Text("在滴答清单网页版：头像 → 设置 → 账户与安全 → API 口令。ChatGPT 已连接的账号授权不能直接转交给校序；校序需要独立授权。校序不会读取或保存你的滴答账号密码。",
                 style = MaterialTheme.typography.labelSmall, color = XiaoxuPalette.Ink3)
         } else {
             Text("已通过官方 MCP 连接。同步范围仅限校序中人工审核通过的微信任务。",
