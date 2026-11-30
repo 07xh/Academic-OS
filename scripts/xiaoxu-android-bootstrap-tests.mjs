@@ -1271,8 +1271,8 @@ assert.ok(workspace.indexOf('title = "其他云端待办"') <
   '任务按课程、审核通过微信、本机三个来源独立排序');
 assert.doesNotMatch(workspace, /WechatReviewPanel\(/,
   '任务中心不能重复承载群消息候选审核；必须归属消息中心');
-assert.match(messageCenter, /WechatReviewPanel\(/,
-  '消息中心继续保留原生微信候选审核');
+assert.doesNotMatch(messageCenter, /WechatReviewPanel\(|pendingWechatCount/,
+  'Android 消息中心不再维护微信候选审核');
 assert.doesNotMatch(workspace, /PosterDemo/, '真实任务中心不可嵌入海报版演示');
 
 assert.match(workspace, /private fun TaskRow\(/, '任务行须是独立展示组件');
