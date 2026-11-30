@@ -184,6 +184,61 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             self.assertEqual(next_cursors[chat], sent)
             self.assertTrue(any("文字 1" in item for item in summary))
 
+    def test_upstream_query_cap_ignores_non_text_message_rows(self):
+        self.assertEqual(upstream_main._VERSION, "0.2.4")
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            db_storage = root / "account" / "db_storage"
+            db_storage.mkdir(parents=True)
+            db_path = root / "message_1.db"
+            chat = "活跃年级大群"
+            username = "grade@chatroom"
+            table = "Msg_" + hashlib.md5(username.encode("utf-8")).hexdigest()
+            sent = int(datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc).timestamp())
+
+            with closing(sqlite3.connect(db_path)) as con, con:
+                con.execute("CREATE TABLE Name2Id (user_name TEXT)")
+                con.execute("INSERT INTO Name2Id(rowid, user_name) VALUES (1, ?)", ("wxid_teacher",))
+                con.execute(
+                    f"CREATE TABLE [{table}] (local_id INTEGER, local_type INTEGER, "
+                    "create_time INTEGER, real_sender_id INTEGER, message_content TEXT, "
+                    "WCDB_CT_message_content INTEGER)"
+                )
+                rows = [
+                    (index + 1, 3, sent + 100, 1, "ignored media row", 0)
+                    for index in range(1501)
+                ]
+                rows.append((2000, 1, sent + 200, 1,
+                             "wxid_teacher:\\n请于12月4日前提交电气实验报告", 0))
+                con.executemany(f"INSERT INTO [{table}] VALUES (?, ?, ?, ?, ?, ?)", rows)
+
+            class SyntheticCache:
+                def get(self, relative_path):
+                    return str(db_path) if relative_path == "message/message_1.db" else None
+
+            app = SimpleNamespace(
+                msg_db_keys=["message/message_1.db"],
+                cache=SyntheticCache(),
+                decrypted_dir=str(root / "decrypted"),
+                db_dir=str(db_storage),
+                display_name_fn=lambda value, names: names.get(value, value),
+            )
+            names = {"wxid_teacher": "张老师", username: chat}
+            with (
+                patch.object(context, "AppContext", return_value=app),
+                patch.object(contacts, "get_contact_names", return_value=names),
+                patch.object(contacts, "resolve_username", return_value=username),
+            ):
+                records, next_cursors, summary = bridge.extract_groups(
+                    {"chats": [chat]}, b"synthetic-large-chat-key", {},
+                    now_ts=sent + 3600,
+                )
+
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0]["senderName"], "张老师")
+            self.assertEqual(next_cursors[chat], sent + 200)
+            self.assertTrue(any("文字 1" in item for item in summary))
+
     def test_runtime_rejects_unpinned_wechat_cli_plus_version(self):
         with patch.object(upstream_main, "_VERSION", "0.2.5"):
             with self.assertRaisesRegex(bridge.BridgeError, "需要 0.2.4"):
