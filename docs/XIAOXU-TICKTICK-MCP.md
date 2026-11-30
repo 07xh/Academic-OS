@@ -5,11 +5,15 @@
 本集成复用 syskuku/wechat-todo 安装器使用的官方远程 MCP 地址：
 
 - Endpoint: https://mcp.dida365.com
-- Authentication: Authorization: Bearer <personal access token>
+- Authentication: Authorization: Bearer <API 口令>
 - Transport: MCP Streamable HTTP
 - Upstream project: https://github.com/syskuku/wechat-todo
 
 上游安装器本身只负责把远程 MCP 地址和个人访问令牌写入 AI 客户端配置；真正的任务能力由远程 MCP 服务提供。校序在此基础上实现服务端 MCP 客户端和原生 Android 连接界面，不复制微信 CLI、不另建任务数据库。
+
+## 凭据获取
+
+滴答清单官方文档给出的 Bearer Token 获取路径：网页版头像 → 设置 → 账户与安全 → API 口令。该口令是敏感凭据，只在校序 Android 连接卡片中粘贴，不要发送到聊天或提交到 Git 仓库。
 
 ## 当前同步方向
 
@@ -25,6 +29,8 @@
 - 不删除滴答清单已有任务。
 
 ## 去重和异常处理
+
+客户端按官方工具目录调用 list_projects、filter_tasks、list_completed_tasks_by_date、search_task、create_task 和 batch_add_tasks。少量任务走 create_task，达到远端批量工具的最小数量后按工具 schema 的 minItems/maxItems 分批调用 batch_add_tasks。日期任务以 Asia/Shanghai 全天任务提交，使用带时区的 ISO 8601 dueDate。
 
 每条待同步任务均核对：
 
