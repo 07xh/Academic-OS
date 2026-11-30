@@ -184,6 +184,64 @@ class CollectorTests(TestCase):
         self.assertEqual([row["sentAtTs"] for row in records], [ts, ts + 1])
         self.assertEqual(len({row["messageKey"] for row in records}), 2)
 
+
+    def test_sender_and_file_link_events_are_associated_with_candidate(self):
+        ts = 1793764800
+        sender = "wxid_teacher_01"
+        rows = [
+            {"shard": "db/Msg_a", "localId": 1, "sentTs": ts, "kind": "text",
+             "text": "周五前提交电气实验报告", "senderName": "张老师", "senderIdentity": sender},
+            {"shard": "db/Msg_a", "localId": 2, "sentTs": ts + 35, "kind": "file",
+             "senderName": "张老师", "senderIdentity": sender,
+             "attachment": {"kind": "file", "name": "实验报告模板.docx", "extension": "docx",
+                            "sizeBytes": 2048, "localAvailable": True}},
+            {"shard": "db/Msg_a", "localId": 3, "sentTs": ts + 50, "kind": "link",
+             "senderName": "张老师", "senderIdentity": sender,
+             "linkCard": {"kind": "link", "title": "报告提交入口",
+                          "description": "在线提交", "url": "https://school.example/submit"}},
+            {"shard": "db/Msg_a", "localId": 4, "sentTs": ts + 55, "kind": "file",
+             "senderName": "李同学", "senderIdentity": "wxid_student_02",
+             "attachment": {"kind": "file", "name": "无关文件.pdf", "extension": "pdf",
+                            "sizeBytes": 512, "localAvailable": True}},
+        ]
+
+        def reader(name, cutoff):
+            yield from rows
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["电气专业学习群"]}, b"sender-attachment-test", {},
+            reader=reader, now_ts=ts + 90
+        )
+        self.assertEqual(len(records), 1)
+        record = records[0]
+        self.assertEqual(record["senderName"], "张老师")
+        self.assertEqual(record["attachments"][0]["name"], "实验报告模板.docx")
+        self.assertEqual(record["linkCards"][0]["title"], "报告提交入口")
+        self.assertIn("https://school.example/submit", record["links"])
+        self.assertNotIn("无关文件.pdf", str(record["attachments"]))
+
+    def test_followup_text_is_merged_but_different_sender_is_not(self):
+        ts = 1793764800
+        rows = [
+            {"shard": "db/Msg_a", "localId": 1, "sentTs": ts, "kind": "text",
+             "text": "周五前提交电气实验报告", "senderName": "张老师", "senderIdentity": "teacher"},
+            {"shard": "db/Msg_a", "localId": 2, "sentTs": ts + 40, "kind": "text",
+             "text": "补充：实验报告使用指定模板提交", "senderName": "张老师", "senderIdentity": "teacher"},
+            {"shard": "db/Msg_a", "localId": 3, "sentTs": ts + 50, "kind": "text",
+             "text": "周五前提交英语作业", "senderName": "李同学", "senderIdentity": "student"},
+        ]
+
+        def reader(name, cutoff):
+            yield from rows
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["课程群"]}, b"followup-test", {}, reader=reader, now_ts=ts + 90
+        )
+        self.assertEqual(len(records), 2)
+        teacher = next(item for item in records if item["senderName"] == "张老师")
+        self.assertEqual(len(teacher["sourceMessages"]), 2)
+        self.assertIn("补充", teacher["sourceMessage"])
+
     def test_watermark_overlap(self):
         ts = 1793764800
         def reader(name, cutoff):
