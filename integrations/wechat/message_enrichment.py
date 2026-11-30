@@ -123,3 +123,7 @@ def parse_app_message(
             "url": safe_url,
         }
     return None
+
+def resolve_exact_local_file(db_path: str, sent_ts: int, filename: str) -> Path | None:
+    """Expose the same exact-path resolver for local-only text extraction."""
+    return _exact_local_file(db_path, sent_ts, filename)
