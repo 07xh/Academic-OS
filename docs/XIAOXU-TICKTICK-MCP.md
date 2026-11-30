@@ -32,15 +32,14 @@
 
 ## 去重和异常处理
 
-客户端按官方工具目录调用 list_projects、filter_tasks、list_completed_tasks_by_date、search_task、create_task 和 batch_add_tasks。少量任务走 create_task，达到远端批量工具的最小数量后按工具 schema 的 minItems/maxItems 分批调用 batch_add_tasks。日期任务以 Asia/Shanghai 全天任务提交，使用带时区的 ISO 8601 dueDate。
+客户端按官方工具目录调用 list_projects、filter_tasks、list_completed_tasks_by_date、create_task 和 batch_add_tasks。少量任务走 create_task；达到远端批量工具的最小数量（默认 3 条，若服务端 schema 明确声明则按其约束）后，按 schema 分批调用 batch_add_tasks。日期任务以 Asia/Shanghai 全天任务提交，使用带时区的 ISO 8601 dueDate。
 
 每条待同步任务均核对：
 
 1. 目标项目未完成任务。
 2. 目标项目已完成任务。
-3. 按标题关键词搜索结果。
 
-标题与日期唯一匹配时关联现有任务；已完成任务标记为已完成；同名但日期不同或结果含糊时标记冲突，不自动创建。批量创建响应超时、缺少远端任务 ID 等情况标记为待核对，下次同步先重新搜索，不盲目重试。
+去重只依赖目标项目内完整的未完成和已完成任务集合，并在本地按标题、日期和项目 ID 比对；不把远端关键词搜索作为正确性依据。标题与日期唯一匹配时关联现有任务；已完成任务标记为已完成；同名但日期不同或结果含糊时标记冲突，不自动创建。批量创建响应超时、缺少远端任务 ID 等情况标记为待核对，下次同步先重新搜索，不盲目重试。
 
 每次最多处理 50 条已审核任务。超过上限时返回 truncated=true，用户可再次手动同步。
 
