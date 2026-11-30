@@ -237,7 +237,7 @@ def run(config, secret, mode):
         scan_config = {**config, "chats": list(selected.values()), "senderRoles": policy["senderRoles"], "rules": policy["rules"], "scope": policy["scope"]}
         if mode == "preview":
             records, _, _ = bridge.extract_groups(scan_config, secret, bridge.read_state())
-            print(f"本机预览：{len(records)} 条候选；未上传候选或推进游标。")
+            bridge.print_preview(records)
             return 0
         report("running", pending)
         try:
