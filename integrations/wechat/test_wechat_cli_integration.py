@@ -130,20 +130,20 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             sent = int(datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc).timestamp())
 
             shard_rows = [
-                ("message/message_1.db", "message_1.db", 1, sent,
+                ("message/message_1.db", "message_1.db", 1, sent, 1,
                  "wxid_teacher:\n请于12月5日前提交电气实验报告"),
-                ("message/message_2.db", "message_2.db", 2, sent + 30,
+                ("message/message_2.db", "message_2.db", 2, sent + 30, 2,
                  "wxid_teacher:\n请于12月6日前提交高数作业"),
             ]
             paths = {}
-            for relative_key, filename, local_id, timestamp, content in shard_rows:
+            for relative_key, filename, local_id, timestamp, sender_id, content in shard_rows:
                 db_path = root / filename
                 paths[relative_key] = str(db_path)
                 with sqlite3.connect(db_path) as con:
                     con.execute("CREATE TABLE Name2Id (user_name TEXT)")
                     con.execute(
-                        "INSERT INTO Name2Id(rowid, user_name) VALUES (1, ?)",
-                        ("wxid_teacher",),
+                        "INSERT INTO Name2Id(rowid, user_name) VALUES (?, ?)",
+                        (sender_id, "wxid_teacher"),
                     )
                     con.execute(
                         f"CREATE TABLE [{table}] (local_id INTEGER, local_type INTEGER, "
@@ -152,7 +152,7 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
                     )
                     con.execute(
                         f"INSERT INTO [{table}] VALUES (?, ?, ?, ?, ?, ?)",
-                        (local_id, 1, timestamp, 1, content, 0),
+                        (local_id, 1, timestamp, sender_id, content, 0),
                     )
 
             class SyntheticCache:
@@ -169,7 +169,7 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             names = {"wxid_teacher": "张老师", username: chat}
 
             # Keep the upstream database discovery, table enumeration, SQL
-            # paging, Name2Id mapping and sender resolution live across both
+            # paging, per-shard Name2Id mapping and sender resolution live across both
             # message_*.db shards. Only OS AppContext and contact lookup are
             # replaced with deterministic synthetic fixtures.
             with (
