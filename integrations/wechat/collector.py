@@ -1037,7 +1037,7 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                             if not parsed:
                                 continue
                             if parsed.get("title"):
-                                title_limit = 160 if parsed["kind"] == "text" else 180
+                                title_limit = 180
                                 parsed["title"] = redact_message(parsed["title"], title_limit)
                             if parsed.get("description"):
                                 parsed["description"] = redact_message(parsed["description"], 300)
@@ -1129,7 +1129,7 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
             candidates.extend(_merge_candidate_events(text_events, resource_events, secret, config_rules))
             next_cursors[chat] = max_ts or now_ts
             summary.append(f"已选群：扫描 {total} 条消息（文字 {text_total}，资料 {resource_total}，范围排除 {scope_excluded}）")
-        except Exception as exc:
+        except BridgeError as exc:
             # A failed chat keeps its previous cursor; other authorized chats
             # continue and can still be synchronized in this run.
             summary.append(
