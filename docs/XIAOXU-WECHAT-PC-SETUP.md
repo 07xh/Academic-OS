@@ -20,7 +20,7 @@
 ```powershell
 $cliHome = Join-Path $env:USERPROFILE ".wechat-cli"
 py -3.12 -m venv (Join-Path $cliHome "py312-venv")
-$python = Join-Path $cliHome "py312-venv\\Scripts\\python.exe"
+$python = Join-Path $cliHome "py312-venv\Scripts\python.exe"
 & $python -m pip install --upgrade pip
 & $python -m pip install "click>=8.1,<9" "pycryptodome>=3.19,<4" "zstandard>=0.22,<1"
 ```
