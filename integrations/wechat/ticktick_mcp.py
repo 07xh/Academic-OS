@@ -18,6 +18,7 @@ ENDPOINT = "https://mcp.dida365.com"
 PROTOCOL = "2025-03-26"
 CLIENT_TZ = "Asia/Shanghai"
 REVIEW_TAG = "微信待审核"
+SOURCE_TAG = "微信来源"
 REVIEW_PROJECT = "微信待确认"
 SOURCE_MARKER = "【校序微信消息ID:"
 MAX_RESPONSE = 2_000_000
@@ -176,12 +177,17 @@ def _task_detail(client, result):
     return value if isinstance(value, dict) else None
 
 
-def _ensure_review_tag(client):
+def _ensure_review_tags(client):
     tags = _items(client.call("list_tags", {}))
-    if any((row.get("name") == REVIEW_TAG or row.get("label") == REVIEW_TAG)
-           for row in tags if isinstance(row, dict)):
-        return
-    client.call("create_tag", {"tag": {"name": REVIEW_TAG, "label": REVIEW_TAG, "type": 1}})
+    existing = {
+        row.get("name") or row.get("label")
+        for row in tags if isinstance(row, dict)
+    }
+    for name in (SOURCE_TAG, REVIEW_TAG):
+        if name not in existing:
+            client.call("create_tag", {
+                "tag": {"name": name, "label": name, "type": 1}
+            })
 
 
 def _project_id(value):
@@ -479,7 +485,7 @@ def sync_records(token, records, *, client_factory=Client):
     """Create candidates directly in TickTick; caller advances cursor only on success."""
     client = client_factory(token).connect()
     project_id = _ensure_review_project(client)
-    _ensure_review_tag(client)
+    _ensure_review_tags(client)
     now = datetime.now(timezone.utc)
     start = (now - timedelta(days=365)).isoformat(timespec="seconds")
     end = (now + timedelta(days=1)).isoformat(timespec="seconds")
@@ -511,7 +517,7 @@ def sync_records(token, records, *, client_factory=Client):
             "content": content[:6000],
             "timeZone": CLIENT_TZ,
             "isAllDay": True,
-            "tags": [REVIEW_TAG],
+            "tags": [SOURCE_TAG, REVIEW_TAG],
             "kind": "TEXT",
         }
         due = _due_date(record.get("deadline"))
