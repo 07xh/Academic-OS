@@ -58,7 +58,7 @@ IGNORE_TASK_WORDS = re.compile(r"已收齐", re.I)
 CANCEL_ACTION = re.compile(r"取消|作废|撤销|终止|不再举行|不再开展|无需提交|不需要提交|不用提交|不必提交|无需报名|不需要报名|不用报名|不再收取", re.I)
 CORRECTION_ACTION = re.compile(r"更正|修正|纠正|以.{1,12}为准|原定.{0,12}(?:有误|错误)", re.I)
 RESCHEDULE_ACTION = re.compile(r"延期|推迟|延后|顺延|改期|改到|调整到|调整为|更改为|变更为|截止(?:时间|日期)?(?:改为|改到|调整为|调整到)|延长(?:至|到)|提前(?:至|到)", re.I)
-SUBJECT_STOP_WORDS = re.compile(r"请(?:大家|同学们|各位)?|各位|同学们|大家|务必|记得|尽快|及时|按时|完成|提交|上交|截止(?:时间|日期)?|原定|现|现在|改为|改到|延期|推迟|延后|顺延|提前|调整|变更|取消|作废|撤销|更正|修正|补充|通知|提醒|安排|要求|之前|此前|本次|此次|请看|如下|截止前|之前|\bddl\b|\bdeadline\b", re.I)
+SUBJECT_STOP_WORDS = re.compile(r"请于|请(?:大家|同学们|各位)?|各位|同学们|大家|务必|记得|尽快|及时|按时|完成|提交|上交|截止(?:时间|日期)?|前|原定|现|现在|改为|改到|延期|推迟|延后|顺延|提前|调整|变更|取消|作废|撤销|更正|修正|补充|通知|提醒|安排|要求|之前|此前|本次|此次|请看|如下|截止前|之前|\bddl\b|\bdeadline\b", re.I)
 # Link extraction keeps the URL body away from adjacent Chinese text: real
 # chat links percent-encode non-ASCII, so raw CJK/full-width characters mark
 # the boundary between the URL and the surrounding sentence.
@@ -691,10 +691,21 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
         sender_name = next((item["senderName"] for item in all_text_events if item["senderName"]), "")
         subject = _task_subject(primary["text"])
         task_key = fingerprint(secret, "task", group["chatKey"], primary["task"]["kind"], subject) if len(subject) >= 4 else ""
+        if task_key:
+            if deadline.get("precision") == "date":
+                notice_scope = "date:" + str(deadline.get("date") or "")
+            elif deadline.get("precision") == "ambiguous":
+                notice_scope = "ambiguous:" + str(deadline.get("expression") or "")
+            else:
+                notice_scope = "day:" + datetime.fromtimestamp(primary["sentTs"], CHINA).date().isoformat()
+            notice_key = fingerprint(secret, "notice", task_key, notice_scope)
+        else:
+            notice_key = ""
         records.append({
             "messageKey": primary_key,
             "sourceMessageKeys": source_message_keys[:20],
             "taskKey": task_key,
+            "noticeKey": notice_key,
             "action": action,
             "candidateKey": fingerprint(secret, "candidate", primary_key, 0),
             "chatKey": group["chatKey"],
