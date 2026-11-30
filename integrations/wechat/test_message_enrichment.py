@@ -1,0 +1,81 @@
+"""纯合成数据测试微信链接卡片和文件元数据解析。"""
+from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from message_enrichment import parse_app_message
+
+
+class MessageEnrichmentTests(unittest.TestCase):
+    def setUp(self):
+        self.ts = int(datetime(2026, 11, 30, 12, 0, 0).timestamp())
+
+    def safe_links(self, value):
+        if value == "https://school.example/submit":
+            return [value]
+        return []
+
+    def test_parse_web_link_card(self):
+        xml = (
+            "<msg><appmsg><title>实验报告提交入口</title>"
+            "<des>请在截止前提交</des><type>5</type>"
+            "<url>https://school.example/submit</url></appmsg></msg>"
+        )
+        result = parse_app_message(xml, 49, self.ts, link_extractor=self.safe_links)
+        self.assertEqual(result, {
+            "kind": "link", "title": "实验报告提交入口",
+            "description": "请在截止前提交",
+            "url": "https://school.example/submit",
+        })
+
+    def test_parse_file_metadata_and_exact_local_path(self):
+        with TemporaryDirectory() as temp:
+            db_path = Path(temp) / "db_storage" / "message_0.db"
+            db_path.parent.mkdir(parents=True)
+            month = datetime.fromtimestamp(self.ts).strftime("%Y-%m")
+            file_dir = db_path.parent / "msg" / "file" / month
+            file_dir.mkdir(parents=True)
+            local_file = file_dir / "实验报告模板.docx"
+            local_file.write_bytes(b"synthetic-docx")
+            xml = (
+                "<msg><appmsg><title>实验报告模板.docx</title><type>6</type>"
+                "<appattach><fileext>docx</fileext><totallen>14</totallen>"
+                "</appattach></appmsg></msg>"
+            )
+            result = parse_app_message(xml, 49, self.ts, str(db_path), self.safe_links)
+            self.assertEqual(result["name"], "实验报告模板.docx")
+            self.assertEqual(result["extension"], "docx")
+            self.assertEqual(result["sizeBytes"], 14)
+            self.assertTrue(result["localAvailable"])
+            self.assertNotIn("localPath", result)
+            self.assertNotIn(str(temp), str(result))
+
+    def test_reject_file_path_traversal(self):
+        with TemporaryDirectory() as temp:
+            db_path = Path(temp) / "db_storage" / "message_0.db"
+            db_path.parent.mkdir(parents=True)
+            xml = (
+                "<msg><appmsg><title>../private.pdf</title><type>6</type>"
+                "<appattach><fileext>pdf</fileext></appattach></appmsg></msg>"
+            )
+            result = parse_app_message(xml, 49, self.ts, str(db_path), self.safe_links)
+            self.assertFalse(result["localAvailable"])
+            self.assertEqual(result["name"], "../private.pdf")
+
+    def test_reject_unsafe_xml_and_unknown_types(self):
+        self.assertIsNone(parse_app_message(
+            "<!DOCTYPE x [<!ENTITY y 'z'>]><msg/>", 49, self.ts, link_extractor=self.safe_links
+        ))
+        self.assertIsNone(parse_app_message(
+            "<msg><appmsg><title>x</title><type>99</type></appmsg></msg>",
+            49, self.ts, link_extractor=self.safe_links
+        ))
+        self.assertIsNone(parse_app_message(
+            "<msg><appmsg><title>x</title><type>5</type></appmsg></msg>",
+            1, self.ts, link_extractor=self.safe_links
+        ))
+
+
+if __name__ == "__main__":
+    unittest.main()
