@@ -2,7 +2,7 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-11-29T22:42:16.487Z",
+  "lastSuccessAt": "2026-11-30T11:42:34.021Z",
   "sources": [
     {
       "id": "jwc",
@@ -29,28 +29,28 @@
       "id": "jwc-api",
       "name": "教务处公开公告（代理兜底）",
       "status": "ok",
-      "lastSuccessAt": "2026-11-29T22:42:16.487Z",
-      "count": 27
+      "lastSuccessAt": "2026-11-30T11:42:34.021Z",
+      "count": 28
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-11-29T22:42:16.487Z",
+      "lastSuccessAt": "2026-11-30T11:42:34.021Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-11-29T22:42:16.487Z",
+      "lastSuccessAt": "2026-11-30T11:42:34.021Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-11-29T22:42:16.487Z",
+      "lastSuccessAt": "2026-11-30T11:42:34.021Z",
       "count": 10
     }
   ],
@@ -599,6 +599,24 @@
       "id": "ncwu-bbda0f26f7f2c21b",
       "title": "关于举办校级教师教学创新大赛选拔赛现场赛的通知 11-27",
       "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3032.htm",
+      "date": null,
+      "sourceId": "jwc-api",
+      "sourceName": "教务处公开公告（校序官方网页代理）",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-b7d0b3eb1350503e",
+      "title": "关于开展一流本科专业建设项目期满评价工作的通知 11-30",
+      "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3033.htm",
+      "date": null,
+      "sourceId": "jwc-api",
+      "sourceName": "教务处公开公告（校序官方网页代理）",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-3505145dfe3d44dd",
+      "title": "关于开展2026年度教师教学竞赛奖励申报工作的通知 11-30",
+      "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3034.htm",
       "date": null,
       "sourceId": "jwc-api",
       "sourceName": "教务处公开公告（校序官方网页代理）",
