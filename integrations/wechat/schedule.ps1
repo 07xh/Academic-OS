@@ -20,7 +20,7 @@ if ($Command -eq "status") {
     Write-Output "未启用自动同步；现有手动同步功能不受影响。"
   } else {
     $actionText=($existing.Actions | Select-Object -First 1).Arguments
-    $scope=if ($actionText -like "*scheduled-run.ps1*") { "北京时间 07:00–23:00" } else { "旧版全天时段或外部任务（需要核对）" }
+    $scope=if ($actionText -like "*scheduled-run.ps1*") { "默认 07:00–23:00；启用网页管理后由电脑执行网页设置" } else { "旧版全天时段或外部任务（需要核对）" }
     Write-Output ("定时任务状态：" + $existing.State + "。每 15 分钟触发；采集时段：" + $scope + "。仅本人登录且电脑运行时生效。")
     $info=Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction SilentlyContinue
     if ($null -ne $info) {
@@ -83,6 +83,6 @@ $registerArgs=@{
   Force=$true
 }
 Register-ScheduledTask @registerArgs | Out-Null
-Write-Output "已安装北京时间 07:00–23:00 每 15 分钟同步守卫。计划任务按本机时间每15分钟触发，窗口外不读取微信。"
+Write-Output "已安装每 15 分钟的采集检查。默认按北京时间 07:00–23:00；启用网页管理后执行网页设置。"
 Write-Output "只在当前 Windows 用户登录且电脑运行时读取；电脑关机/休眠期间不采集，醒来会按游标尝试补读。"
 Write-Output "停止命令：.\integrations\wechat\schedule.ps1 remove"

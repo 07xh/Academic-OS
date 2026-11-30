@@ -1,0 +1,154 @@
+"""Opt-in control of the existing collector. The remote protocol cannot add groups or run commands."""
+from contextlib import contextmanager
+from datetime import datetime
+import json
+import re
+import sys
+import urllib.error
+import urllib.request
+
+import collector as bridge
+
+CONTROL = bridge.CONFIG.with_name("xiaoxu-management.json")
+LOCK = bridge.CONFIG.with_name("xiaoxu-management.lock")
+KEY = re.compile(r"^[A-Za-z0-9_-]{43}$")
+INTERVALS = {15, 30, 45, 60, 90, 120}
+
+
+def local_settings():
+    try:
+        data = json.loads(CONTROL.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        raise bridge.BridgeError("网页管理本地设置无法读取；本轮未采集。") from exc
+    if not isinstance(data, dict) or type(data.get("active")) is not bool:
+        raise bridge.BridgeError("网页管理本地设置无效；本轮未采集。")
+    return data
+
+
+@contextmanager
+def managed_lock():
+    if sys.platform != "win32":
+        raise bridge.BridgeError("网页管理的设备执行仅支持 Windows。")
+    import msvcrt
+    LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with LOCK.open("a+b") as stream:
+        stream.seek(0)
+        try:
+            msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            raise bridge.BridgeError("本机已有校序微信采集正在运行。") from None
+        try:
+            yield
+        finally:
+            stream.seek(0)
+            msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def configure(active):
+    with managed_lock():
+        previous = local_settings() or {}
+        bridge.save_json(CONTROL, {**previous, "active": active})
+    print("已启用网页管理；下次采集检查会同步已授权群。" if active else
+          "已在电脑端停止微信采集；网页无法覆盖此设置。")
+
+
+def request(config, token, payload):
+    url = bridge.validate_site(config["site"]) + "/api/v1/wechat/control"
+    req = urllib.request.Request(
+        url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"), method="POST",
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
+                 "Accept": "application/json", "User-Agent": "Xiaoxu-Desktop-Connector/1.0"})
+    try:
+        with urllib.request.build_opener(bridge.NoRedirect()).open(req, timeout=12) as response:
+            if response.status != 200 or "application/json" not in response.headers.get("Content-Type", ""):
+                raise bridge.BridgeError("云端管理接口尚不可用；本轮未继续。")
+            value = json.loads(response.read(24000))
+    except (ValueError, OSError, urllib.error.URLError):
+        raise bridge.BridgeError("无法核验云端采集设置；本轮未继续。") from None
+    if not isinstance(value, dict):
+        raise bridge.BridgeError("云端管理回执格式无效；本轮未继续。")
+    return value
+
+
+def verify_policy(value):
+    policy = value.get("policy")
+    rev, pending = value.get("revision"), value.get("request")
+    if not isinstance(policy, dict) or type(rev) is not int or rev < 1 or type(pending) is not int or pending < 0:
+        raise bridge.BridgeError("云端采集策略无效。")
+    days, disabled = policy.get("days"), policy.get("disabledGroups")
+    start, end, interval = policy.get("start"), policy.get("end"), policy.get("interval")
+    if (type(policy.get("enabled")) is not bool or not isinstance(days, list) or not 1 <= len(days) <= 7
+            or not all(type(day) is int and 0 <= day <= 6 for day in days)
+            or type(start) is not int or type(end) is not int or not 0 <= start <= end <= 1425
+            or start % 15 or end % 15 or type(interval) is not int or interval not in INTERVALS
+            or not isinstance(disabled, list) or len(disabled) > 36
+            or not all(isinstance(key, str) and KEY.fullmatch(key) for key in disabled)):
+        raise bridge.BridgeError("云端采集策略无效。")
+    return policy
+
+
+def schedule_slot(policy, now):
+    now = now.astimezone(bridge.CHINA)
+    minute = now.hour * 60 + now.minute
+    if now.weekday() not in policy["days"] or not policy["start"] <= minute <= policy["end"]:
+        return None
+    index = (minute - policy["start"]) // policy["interval"]
+    return now.date().isoformat(), index, (minute - policy["start"]) % policy["interval"] < 15
+
+
+def run(config, secret, mode):
+    with managed_lock():
+        local = local_settings()
+        if local is None:
+            raise bridge.BridgeError("网页管理尚未在此电脑开启。")
+        token = bridge.opened(config["tokenDpapi"]).decode("utf-8")
+        if not bridge.TOKEN.fullmatch(token):
+            raise bridge.BridgeError("本地设备凭据无效。")
+        groups = {bridge.fingerprint(secret, "chat", name): name for name in config["chats"]}
+        roster = [{"key": key, "label": bridge.contract_text(bridge.redact_message(name), 80) or "已授权群"}
+                  for key, name in groups.items()]
+        info = request(config, token, {"op": "poll", "groups": roster})
+        policy = verify_policy(info)
+
+        def report(state, pending=0, counts=None):
+            response = request(config, token, {"op": "report", "revision": info["revision"],
+                                                "state": state, "request": pending, "counts": counts or {}})
+            if response.get("acknowledged") is not True:
+                raise bridge.BridgeError("未收到云端状态确认。")
+
+        selected = {key: name for key, name in groups.items() if key not in policy["disabledGroups"]}
+        if not local["active"] or not policy["enabled"] or not selected:
+            report("local_off" if not local["active"] else "paused")
+            print("采集已暂停；本轮未读取群聊。")
+            return 0
+        slot = schedule_slot(policy, datetime.now(bridge.CHINA))
+        slot_key = list(slot[:2]) + [info["revision"]] if slot else None
+        pending = info["request"] if slot else 0
+        if mode == "scheduled" and (not slot or not pending and (not slot[2] or local.get("slot") == slot_key)):
+            report("waiting")
+            return 0
+        scan_config = {**config, "chats": list(selected.values())}
+        if mode == "preview":
+            records, _, _ = bridge.extract_groups(scan_config, secret, bridge.read_state())
+            print(f"本机预览：{len(records)} 条候选；未上传候选或推进游标。")
+            return 0
+        report("running", pending)
+        if slot_key:
+            bridge.save_json(CONTROL, {**local, "slot": slot_key})
+        try:
+            records, next_state, _ = bridge.extract_groups(scan_config, secret, bridge.read_state())
+        except Exception:
+            report("read_error")
+            raise bridge.BridgeError("本地采集失败；请在电脑核查微信登录和授权群。") from None
+        try:
+            bridge.upload_candidates(scan_config, secret, records, next_state)
+        except Exception:
+            report("upload_error")
+            raise bridge.BridgeError("候选上传没有完成；请在电脑核查网络及设备绑定。") from None
+        counts = dict.fromkeys(selected, 0)
+        for item in records:
+            counts[item["chatKey"]] += 1
+        report("complete", counts=counts)
+        return 0

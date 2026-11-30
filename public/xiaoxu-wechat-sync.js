@@ -30,7 +30,10 @@
     database_unavailable:'云端数据表尚未就绪',device_not_found:'设备不存在或已撤销',
     candidate_already_reviewed:'此消息已被审核，请刷新',
     candidate_not_found:'这条消息已不可用',
-    forbidden_origin_or_format:'页面授权检查失败，请从校序网址操作'};
+    forbidden_origin_or_format:'页面授权检查失败，请从校序网址操作',
+    policy_changed:'设置已变化，请刷新后重试',device_paused:'设备或全部群聊已暂停',
+    device_not_managed:'请先在 Windows 端启用网页管理',invalid_policy:'请检查同步时间、间隔和日期',
+    invalid_groups:'授权群列表已更新，请刷新',invalid_query:'筛选条件无效'};
    const ex=Error(codes[data.error]||'操作失败，请检查登录及云端数据库');
    ex.status=res.status;throw ex;
   }
@@ -231,5 +234,5 @@
   if(event.target.matches?.('.xu-wc-details'))opened=event.target.open;
   if(event.target.matches?.('.xu-wc-devices'))devicesOpen=event.target.open;
  },true);
- root.XiaoxuWechat=Object.freeze({panel,disconnect,refresh,refreshIfStale});
+ root.XiaoxuWechat=Object.freeze({panel,disconnect,refresh,refreshIfStale,request,deviceText,when,deadline});
 })(globalThis);
