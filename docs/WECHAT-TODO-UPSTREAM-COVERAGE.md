@@ -15,7 +15,7 @@
 | 版本固定与依赖安装 | CI 安装固定的 0.2.4，并断言运行时版本 | CI 安装步骤；test_wechat_cli_integration.py | 已覆盖 |
 | AppContext、微信进程发现、密钥提取、解密缓存初始化 | 运行时调用上游 AppContext；合成测试用临时 AppContext / Cache 替身，不触碰真实微信进程 | test_wechat_cli_integration.py | 部分覆盖：未做真机解密验收 |
 | 会话名称到 username 的解析 | 调用 resolve_chat_context；合成测试替身化 resolve_username | test_wechat_cli_integration.py | 部分覆盖 |
-| 数据库 / 消息表枚举 | 调用 _iter_table_contexts；合成 SQLite 覆盖单库、单群表 | test_wechat_cli_integration.py | 部分覆盖：多库 / 多分片尚未覆盖 |
+| 数据库 / 消息表枚举 | 调用 _iter_table_contexts；合成 SQLite 覆盖两个 message_*.db 分片中同一群聊表的发现与遍历 | test_wechat_cli_integration.py | 已覆盖（合成多分片；真机仍待验收） |
 | 消息 SQL 查询与 offset 分页 | 调用 _query_messages；测试把 PAGE 临时设为 2，强制 3 条记录跨两页读取 | test_wechat_cli_integration.py | 已覆盖 |
 | zstd 压缩消息解压（WCDB_CT_message_content=4） | 调用上游 decompress_content；测试将压缩后的 BLOB 写入合成 SQLite，再走 collector 全链路 | test_wechat_cli_integration.py | 已覆盖 |
 | Name2Id rowid → wxid 映射 | 使用上游 _load_name2id_maps 和真实合成 Name2Id 表 | test_wechat_cli_integration.py | 已覆盖 |
@@ -29,7 +29,7 @@
 
 合成集成测试会真实执行上游 0.2.4 的聊天上下文解析、消息表枚举、SQL 查询、分页、Name2Id 映射、压缩解压和群消息内容解析；只替换操作系统相关的 AppContext / 缓存发现，以及联系人名称和群 username 的外部发现边界。测试不读取个人微信账号、真实密钥或真实聊天库。
 
-当前测试没有覆盖：真实 Windows 进程密钥提取、真实解密缓存重建、多账号选择、多消息数据库 / 多分片、非文本与 appmsg 之外的媒体类型。以上不得标记为“真实接口全功能已验收”。
+当前测试没有覆盖：真实 Windows 进程密钥提取、真实解密缓存重建、多账号选择、非文本与 appmsg 之外的媒体类型。以上不得标记为“真实接口全功能已验收”。
 
 ## 2. 原作者 wechat-local Skill 功能覆盖
 
@@ -89,8 +89,8 @@
 ## 5. 本轮集成测试验收边界
 
 - 测试文件：integrations/wechat/test_wechat_cli_integration.py
-- 数据：临时目录、合成 SQLite、合成 Name2Id、合成 DOCX；不连接真实微信。
+- 数据：临时目录、两个合成 SQLite 消息分片、合成 Name2Id、合成 DOCX；不连接真实微信。
 - 真实调用：上游 0.2.4 的 resolve_chat_context、_iter_table_contexts、_query_messages、decompress_content、_load_name2id_maps、_parse_message_content、_resolve_sender_label。
 - 替身边界：AppContext / 解密缓存定位、联系人名称数据和 username 解析。
-- 测试强制 PAGE=2，使 3 条合成消息跨两页；第一条消息使用 ct=4 的 zstd 压缩 BLOB。
+- 第一项测试强制 PAGE=2，使 3 条合成消息跨两页；第一条消息使用 ct=4 的 zstd 压缩 BLOB。第二项测试强制 PAGE=1，在两个 message_*.db 分片中各放入同一群聊的一条消息，验证上游数据库发现、表枚举、逐分片查询、发言人映射和最大时间游标。
 - CI 仍需通过完整 DORM OS CI 与 Android JVM Regression；本地合成测试通过不等于 Windows 真机微信解密 / TickTick 真实账户写入验收。
