@@ -586,6 +586,9 @@ def _normalise_reader_event(row) -> dict:
                 "senderIdentity": str(row.get("senderIdentity") or row.get("sender_identity") or ""),
                 "attachment": row.get("attachment") if isinstance(row.get("attachment"), dict) else None,
                 "linkCard": row.get("linkCard") if isinstance(row.get("linkCard"), dict) else None,
+                "quotedText": str(row.get("quotedText") or ""),
+                "quotedSenderName": str(row.get("quotedSenderName") or ""),
+                "displayText": str(row.get("displayText") or ""),
             }
         except (TypeError, ValueError) as exc:
             raise BridgeError("微信读取器返回了无效消息记录") from exc
@@ -596,6 +599,7 @@ def _normalise_reader_event(row) -> dict:
                 "shard": str(shard), "localId": int(local_id), "sentTs": int(sent_ts),
                 "kind": "text", "text": str(text or ""), "senderName": "",
                 "senderIdentity": "", "attachment": None, "linkCard": None,
+                "quotedText": "", "quotedSenderName": "", "displayText": "",
             }
         except (TypeError, ValueError) as exc:
             raise BridgeError("微信读取器返回了无效消息记录") from exc
@@ -796,7 +800,15 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
     task_events, context_events = [], []
     for event in text_events:
         action = _event_action(event["text"])
-        task = classify(event["text"], event["sentTs"], rules)
+        quoted_text = str(event.get("quotedText") or "").strip()
+        classification_text = event["text"]
+        if quoted_text and action != "create":
+            classification_text = quoted_text + "\\n" + event["text"]
+        task = classify(classification_text, event["sentTs"], rules)
+        if task is not None and quoted_text and action != "create":
+            task["action"] = action
+            task["deadline"] = due_date(event["text"], event["sentTs"])
+            task["title"] = contract_text(redact_message(classification_text), 120)
         if task is None:
             event["changeAction"] = action if action != "create" else ""
             context_events.append(event)
@@ -866,7 +878,8 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
         for event in all_text_events:
             if event["messageKey"] not in source_message_keys:
                 source_message_keys.append(event["messageKey"])
-            clean = redact_message(event["text"], 1200)
+            source_text = event.get("displayText") or event["text"]
+            clean = redact_message(source_text, 1200)
             if clean and clean not in seen_messages:
                 source_messages.append(clean)
                 seen_messages.add(clean)
@@ -899,7 +912,10 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
 
         primary_key = primary["messageKey"]
         sender_name = next((item["senderName"] for item in all_text_events if item["senderName"]), "")
-        subject = _task_subject(primary["text"])
+        subject_source = primary["text"]
+        if primary.get("quotedText"):
+            subject_source = str(primary.get("quotedText")) + "\\n" + subject_source
+        subject = _task_subject(subject_source)
         task_key = fingerprint(secret, "task", group["chatKey"], primary["task"]["kind"], subject) if len(subject) >= 4 else ""
         if task_key:
             if deadline.get("precision") == "date":
@@ -958,10 +974,15 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
         # 读取全部新增文字消息和支持的文件/链接卡片，之后才执行本地任务规则。
         from wechat_cli.core.context import AppContext
         from wechat_cli.core.contacts import get_contact_names
+        from wechat_cli.main import _VERSION as WECHAT_CLI_VERSION
+        if WECHAT_CLI_VERSION != "0.2.4":
+            raise BridgeError(
+                f"微信读取器版本不兼容：需要 0.2.4，当前为 {WECHAT_CLI_VERSION}"
+            )
         from wechat_cli.core.messages import (
             _iter_table_contexts, _query_messages, _load_name2id_maps,
             _resolve_sender_label, decompress_content, _parse_message_content,
-            resolve_chat_context,
+            _format_app_message_text, resolve_chat_context,
         )
         app = AppContext()
         names = get_contact_names(app.cache, app.decrypted_dir)
@@ -1013,10 +1034,31 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                             if not parsed:
                                 continue
                             if parsed.get("title"):
-                                parsed["title"] = redact_message(parsed["title"], 180)
+                                title_limit = 1200 if parsed["kind"] == "reference" else 180
+                                parsed["title"] = redact_message(parsed["title"], title_limit)
                             if parsed.get("description"):
                                 parsed["description"] = redact_message(parsed["description"], 300)
-                            if parsed["kind"] == "file":
+                            if parsed["kind"] == "reference":
+                                quoted_text = redact_message(parsed.get("quotedText") or "", 1200)
+                                quoted_sender = _public_sender_name(parsed.get("quotedSenderName") or "")
+                                # Reuse the pinned upstream formatter for the human-readable
+                                # quote representation. Keep current reply text separate so
+                                # quoted dates cannot override the reply's deadline.
+                                rendered = _format_app_message_text(
+                                    body, local_type, True, ctx["username"], ctx["display_name"],
+                                    names, app.display_name_fn,
+                                )
+                                yield {
+                                    **common,
+                                    "kind": "reference",
+                                    "text": parsed.get("title") or "",
+                                    "quotedText": quoted_text,
+                                    "quotedSenderName": quoted_sender,
+                                    "displayText": redact_message(
+                                        rendered or parsed.get("title") or "", 1600
+                                    ),
+                                }
+                            elif parsed["kind"] == "file":
                                 raw_filename = parsed.get("name", "")
                                 local_file = resolve_exact_local_file(
                                     app.db_dir, int(ts), raw_filename
@@ -1065,9 +1107,12 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
             event["messageKey"] = fingerprint(
                 secret, "msg", chat, event["shard"], event["localId"], ts
             )
-            if event["kind"] == "text":
+            if event["kind"] in ("text", "reference"):
                 text_total += 1
-                scope_status, scope_reason = evaluate_scope(event["text"], scope)
+                scope_text = event["text"]
+                if event.get("quotedText"):
+                    scope_text = str(event["quotedText"]) + "\\n" + scope_text
+                scope_status, scope_reason = evaluate_scope(scope_text, scope)
                 if scope_status == "out_of_scope":
                     scope_excluded += 1
                     continue
