@@ -162,7 +162,9 @@ test('official batch_add_tasks arguments include projectId in each task', () => 
       title: '提交高数作业',
       projectId: 'inbox',
       content: '来源：校序微信任务',
-      dueDate: '2026-12-03',
+      dueDate: '2026-12-03T00:00:00+08:00',
+      isAllDay: true,
+      timeZone: 'Asia/Shanghai',
       priority: 0
     }]
   });
@@ -211,7 +213,9 @@ test('official create_task schema supports one or two pending tasks', () => {
       title: '提交高数作业',
       projectId: 'inbox',
       content: '来源：校序微信任务',
-      dueDate: '2026-12-03'
+      dueDate: '2026-12-03T00:00:00+08:00',
+      isAllDay: true,
+      timeZone: 'Asia/Shanghai'
     }
   });
 });
