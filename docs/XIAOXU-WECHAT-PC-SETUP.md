@@ -11,7 +11,21 @@
 
 ## 电脑准备
 
-用户已安装 PC 微信、wechat-cli-plus 和 Python 3.12 虚拟环境。运行桥接程序时沿用原有虚拟环境及读取器，不安装第二套微信读取工具。
+用户已安装 PC 微信、wechat-cli-plus（由 syskuku/wechat-todo 安装器铺设到 `%USERPROFILE%\\.wechat-cli\\tool`）和 Python 3.12。运行桥接程序时沿用这份上游源码，不安装第二套微信读取工具。
+
+### 首次准备 Python 3.12 运行环境
+
+上游安装器提供的是 `tool/` 源码和架构依赖目录；校序桥接器使用隔离的 Python 3.12 虚拟环境，避免把预编译依赖目录混入其他 Python 环境。只需执行一次：
+
+```powershell
+$cliHome = Join-Path $env:USERPROFILE ".wechat-cli"
+py -3.12 -m venv (Join-Path $cliHome "py312-venv")
+$python = Join-Path $cliHome "py312-venv\\Scripts\\python.exe"
+& $python -m pip install --upgrade pip
+& $python -m pip install "click>=8.1,<9" "pycryptodome>=3.19,<4" "zstandard>=0.22,<1"
+```
+
+若 `py -3.12` 不可用，先安装 Python 3.12 并启用 Python Launcher。此步骤只安装上游 CLI 所需 Python 依赖，不会重新提取密钥、覆盖 `all_keys.json` 或重置同步游标。
 
 `run.ps1` 的命令：
 
