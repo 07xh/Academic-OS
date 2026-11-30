@@ -1,61 +1,90 @@
-# 校序微信任务：上游 wechat-todo 直连滴答清单
+# 校序微信 → 滴答清单直连方案
 
-## 架构决定
-
-微信任务链路必须绕过校序：
+## 最终架构
 
 ```text
-本机微信 → 上游 wechat-cli → 上游 wechat-todo Skill / AI Agent
-          → 滴答清单 MCP（https://mcp.dida365.com）
-          → 滴答清单（唯一任务库）
+Windows 微信客户端
+  → 校序现有 collector.py（复用已安装 wechat-cli-plus 读取器）
+  → 校序本机规则筛选、提取日期和来源
+  → 本机 ticktick_mcp.py（MCP over HTTP，不运行 AI）
+  → https://mcp.dida365.com
+  → 滴答清单（唯一任务库）
+
+ChatGPT（独立定时任务）
+  → 读取已连接的滴答清单
+  → 审核带「微信待审核」标签的任务
+  → 输出重复、日期、改期、取消和信息缺失报告
+  → 用户确认后在滴答清单管理
+
+校序网站（旁路）
+  → 管理 Windows 采集设备、群聊范围、运行日期/时间、暂停/恢复
+  → 通过服务端只读 MCP 展示滴答清单
 ```
 
-校序网站是旁路管理端，不是消息中转站、任务写入代理或第二任务库：
+## 明确不做
 
-- 不接收微信消息正文作为待办候选。
-- 不创建 academic_assignments 任务副本。
-- 不审核、确认、完成或删除微信待办。
-- 不实现第二套去重、改期和任务状态机。
-- 不把 AI Agent 的任务操作转发到滴答清单。
-
-网站后续只允许提供两类能力：
-1. 微信自动化运行配置与运行健康状态（本机 Agent/运行器主动读取配置；网站不处理任务内容）。
-2. 通过**只读**滴答 MCP 工具展示任务、截止日期和完成状态。网站不得调用 create/update/complete/delete 工具。
+- Windows 电脑不安装、不运行 GPT、Claude、AI Agent 或 Skills。
+- 不替换校序现有微信读取器，不再安装第二套微信读取工具。
+- 微信任务正文不上传校序 Cloudflare Functions / D1。
+- 不在校序建立微信候选表、审核队列或第二份任务数据库。
+- 不由校序网站创建、修改、完成或删除滴答任务。
+- 不运行本机 AI handoff（ai-prepare / ai-check / ai-submit）。
+- 不使用原版 wechat-todo Skill 作为本机运行时；它依赖 AI Agent，与本项目「电脑无 AI」的决定冲突。
 
 ## 复用范围
 
-此目录下的 `upstream/skills` 是从 `syskuku/wechat-todo` 原样引入的上游文件：
-- `wechat-todo`：全量会话扫描、增量断点、任务分类、日期/改期处理、Markdown 工作区和滴答 MCP 工作流。
-- `wechat-local`：本机微信查询、导出、压缩消息检索脚本及命令参考。
+保留校序原有读取器：
+- `collector.py` 继续调用已安装 `wechat-cli-plus` 的 `AppContext`、`resolve_chat_context`、`_query_messages` 和解压/解析逻辑。
+- 保留用户显式选择的群聊、增量游标、24 小时重叠读取、消息类型筛选、关键词规则、日期提取和链接安全过滤。
+- 规则筛选是保守候选提取，不等于 AI 语义理解；复杂改期/取消仍交给 ChatGPT 后续审核。
 
-上游项目本身通过 MCP over HTTP 连接滴答清单：
-- Endpoint: `https://mcp.dida365.com`
-- Authorization: `Bearer <Personal Access Token>`
-- 工具由本机 AI Agent 调用；不是 Cloudflare Functions 代理。
-- 上游 Skill 要求创建前同时检查未完成列表、已完成列表和关键词搜索，避免重复创建。
+复用 wechat-todo 的滴答 MCP 接入约定和去重原则：
+- Endpoint：`https://mcp.dida365.com`
+- MCP over HTTP，`Authorization: Bearer <Personal Access Token>`
+- 先检查未完成任务、已完成任务和关键词搜索，再决定是否创建。
+- 不安装原版 AI Skill；由本机 Python 采集器直接调用 MCP 工具。
 
-上游源仓库： https://github.com/syskuku/wechat-todo
+## 本机凭据
 
-## 本机安装
+- 微信设备管理凭据仍由 Windows DPAPI 保护，仅用于网站下发群聊/时段策略和回报运行状态。
+- 滴答 MCP PAT 单独由 Windows DPAPI 保护，保存在本机 `~/.wechat-cli/xiaoxu-bridge.json`。
+- 已完成旧版 setup 的电脑可运行 `run.ps1 ticktick-token` 录入一次 PAT，不需要重新绑定设备或重选群。
+- ChatGPT 的滴答清单连接凭据与本机 PAT 是两套独立授权；ChatGPT 连接器的内部凭据不能导出给 Windows。可在本机和 Cloudflare Secret 中使用同一个滴答 PAT，不需要再创建 OAuth 应用。
+- 不得把 PAT 提交 Git、放进前端或上传到校序 D1。
 
-在仓库根目录的 PowerShell 执行：
+## 任务格式与去重
 
-```powershell
-& .\integrations\wechat\install-upstream-skills.ps1
-```
+每条创建到滴答清单的任务：
+- 标签：`微信待审核`
+- 正文包含来源群聊、消息时间、原始消息、稳定消息标识。
+- 规则提取到明确日期时设置截止日期；不明确时不臆造日期。
+- 稳定消息标识只写在滴答任务正文中，用于重试幂等性；校序本机只保存每个群的读取游标，不保存任务副本。
 
-该脚本只安装上游 Skill 文件，不替换已安装的 `~/.wechat-cli` 工具链，不覆盖微信密钥、数据库配置、Python 环境或现有 MCP 凭据。完成后在支持 Skills 与 MCP 的本机 AI Agent 中重载 Skills，并从专用工作区运行“更新待办”。
+每轮同步：
+1. 查询滴答未完成任务。
+2. 查询最近 365 天已完成任务。
+3. 对消息标识和标题执行关键词搜索，按任务 ID 读取详情核对正文标识。
+4. 已存在则跳过；不存在才创建。
+5. 所有任务均确认创建/已存在后才推进本机群聊游标。若中途失败，游标不推进；重试会先按稳定消息标识查重。
 
-如果 AI Agent 尚未连接滴答 MCP，按上游 `SKILL.md` 的首次使用说明配置一次。复用现有 Personal Access Token；不得把令牌写入 Git、校序 D1 或前端代码。
+## 网站能力边界
 
-## 旧校序候选系统处置
+- 微信管理页只管理已绑定 Windows 设备、群聊白名单、运行星期/时段、间隔、暂停/恢复和健康回报。
+- 本机运行器主动轮询网站配置；网站不能远程启动电脑或保证电脑关机时运行。
+- 滴答清单看板是只读的，只能 list/search/get，不提供创建、编辑、完成或删除按钮。
+- 网站只读看板使用 Cloudflare Secret `TICKTICK_MCP_TOKEN`；令牌仅在 Pages Functions 服务端读取。
+- 微信任务内容、标题、消息标识、截止日期不进入校序 D1。设备控制仅上传群聊标签、设备状态和按群统计数量。
 
-本分支首先移除网页任务页、数据连接页和采集管理页的微信候选审核和定时查询。数据连接页保留电脑绑定与撤销，采集管理页保留已授权群、运行时段、暂停和设备回执。学习通的待核实消息仍走原来的入口。
+## GPT 定时审核
 
-生产切换依赖 Windows 上的上游流程完成真实数据验收。届时停用旧采集器向 `/api/v1/wechat/ingest` 上传，以及 App 和旧客户端对 `/api/v1/wechat/candidates` 的审核调用，再移除对应服务端逻辑。历史 D1 记录与既有迁移保持可追溯，旧候选不批量复制到滴答清单。
+ChatGPT 的定时任务独立运行，不依赖 Windows 在线：
+- 读取滴答清单中带 `微信待审核` 标签的任务。
+- 核对任务是否重复、日期是否明确、是否疑似改期/取消、内容是否属于用户本人。
+- 只生成审核报告和建议，不擅自删除或修改任务。
+- 该定时任务的执行时间需另行确定；不能把它描述成已配置。
 
-## 只读展示的边界与未完成项
+## 旧链路停用
 
-Cloudflare Pages 无法直接读取本机 AI Agent 的 MCP 会话。网站只读任务视图需要在服务端建立一个**受限 MCP 只读客户端**，或使用已存在的安全只读连接；它必须只允许 list/search/get 类工具。此功能需要把同一个现有滴答 Personal Access Token 作为 Cloudflare Secret 配置，不能复用 ChatGPT 连接状态，也不能把令牌下发浏览器。
-
-在只读 MCP 客户端和真实接口验收完成前，网站不得显示“已连接”或伪造任务列表。此项与微信→滴答的直接同步链路相互独立。
+- 旧 `/api/v1/wechat/ingest`、`/candidates` 和候选审核接口停用，不再接收或写入候选。
+- 历史 D1 迁移和记录保留用于审计，不批量迁移旧候选，避免重复创建。
+- Android/网页中的旧微信候选审核入口移除或显示停用提示。
