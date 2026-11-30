@@ -64,6 +64,7 @@ test('TickTick dashboard is read-only and renders escaped project task snapshots
   assert.match(h.host.innerHTML, /已完成任务/);
   assert.doesNotMatch(h.host.innerHTML, /alert\(1\)/);
   assert.equal(calls.length, 1, 'switching dashboard filters never calls a write API');
+  h.auth.value = false;
   h.api.disconnect();
   assert.match(h.host.innerHTML, /打开数据连接/);
 });
