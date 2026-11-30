@@ -305,6 +305,12 @@ test('dedupe is project-scoped, date-aware and merges repeated results by task I
   const searchCopy = {taskId: 't1', title: '提交高数作业', dueDate: '2026-12-03'};
   assert.deepEqual(findTickTickDuplicate(task, [[open], [], [searchCopy]], 'inbox'),
     {kind: 'linked', taskId: 't1'});
+  assert.deepEqual(findTickTickDuplicate({
+    title: '提交高数作业', dueDate: '2026-12-03T12:00:00+08:00'
+  }, [[{
+    id: 'tz1', title: '提交高数作业', dueDate: '2026-12-02T16:00:00.000Z',
+    __tickTickScoped: true
+  }]], 'inbox'), {kind: 'linked', taskId: 'tz1'});
   assert.deepEqual(findTickTickDuplicate(task, [[], [{
     id: 't2', title: '提交高数作业', dueDate: '2026-12-03', __tickTickScoped: true,
     __tickTickCompleted: true
