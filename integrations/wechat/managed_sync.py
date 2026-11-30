@@ -79,12 +79,32 @@ def verify_policy(value):
         raise bridge.BridgeError("云端采集策略无效。")
     days, disabled = policy.get("days"), policy.get("disabledGroups")
     start, end, interval = policy.get("start"), policy.get("end"), policy.get("interval")
+    sender_roles, rules = policy.get("senderRoles"), policy.get("rules")
+    role_values = {"teacher", "class_rep", "monitor", "student", "other"}
+    rule_keys = {"extraHomework", "extraExam", "extraSignup", "extraActivity",
+                 "ignorePhrases", "associationSeconds", "duplicateWindowDays"}
+    def valid_list(value, limit, length):
+        return (isinstance(value, list) and len(value) <= limit and
+                all(isinstance(item, str) and item and item == item.strip() and len(item) <= length
+                    and not any(ord(ch) < 32 or ord(ch) == 127 for ch in item) for item in value) and
+                len({item.casefold() for item in value}) == len(value))
     if (type(policy.get("enabled")) is not bool or not isinstance(days, list) or not 1 <= len(days) <= 7
             or not all(type(day) is int and 0 <= day <= 6 for day in days)
             or type(start) is not int or type(end) is not int or not 0 <= start <= end <= 1425
             or start % 15 or end % 15 or type(interval) is not int or interval not in INTERVALS
             or not isinstance(disabled, list) or len(disabled) > 36
-            or not all(isinstance(key, str) and KEY.fullmatch(key) for key in disabled)):
+            or not all(isinstance(key, str) and KEY.fullmatch(key) for key in disabled)
+            or not isinstance(sender_roles, list) or len(sender_roles) > 100
+            or not all(isinstance(item, dict) and set(item) == {"groupKey", "senderName", "role"}
+                       and isinstance(item.get("groupKey"), str) and KEY.fullmatch(item["groupKey"])
+                       and isinstance(item.get("senderName"), str) and item["senderName"]
+                       and len(item["senderName"]) <= 80 and item["senderName"] == item["senderName"].strip()
+                       and item["role"] in role_values for item in sender_roles)
+            or not isinstance(rules, dict) or set(rules) != rule_keys
+            or any(not valid_list(rules.get(key), 40, 80 if key == "ignorePhrases" else 48)
+                   for key in rule_keys if key in {"extraHomework", "extraExam", "extraSignup", "extraActivity", "ignorePhrases"})
+            or type(rules.get("associationSeconds")) is not int or rules["associationSeconds"] not in (60, 120, 180, 300)
+            or type(rules.get("duplicateWindowDays")) is not int or rules["duplicateWindowDays"] not in (3, 7, 14)):
         raise bridge.BridgeError("云端采集策略无效。")
     return policy
 
@@ -129,7 +149,7 @@ def run(config, secret, mode):
         if mode == "scheduled" and (not slot or not pending and (not slot[2] or local.get("slot") == slot_key)):
             report("waiting")
             return 0
-        scan_config = {**config, "chats": list(selected.values())}
+        scan_config = {**config, "chats": list(selected.values()), "senderRoles": policy["senderRoles"], "rules": policy["rules"]}
         if mode == "preview":
             records, _, _ = bridge.extract_groups(scan_config, secret, bridge.read_state())
             print(f"本机预览：{len(records)} 条候选；未上传候选或推进游标。")
