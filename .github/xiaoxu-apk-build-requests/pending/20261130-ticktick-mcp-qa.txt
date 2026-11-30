@@ -1,0 +1,1 @@
+QA-only APK build request for the official TickTick MCP connection panel and existing task-center integration. This is not a formal release or signing request.
