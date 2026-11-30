@@ -1112,9 +1112,10 @@ class CloudClient(context: Context) {
             val conflicts = r.json.optInt("conflicts", 0).coerceAtLeast(0)
             val uncertain = r.json.optInt("uncertain", 0).coerceAtLeast(0)
             val skipped = r.json.optInt("skipped", 0).coerceAtLeast(0)
-            val suffix = if (conflicts + uncertain > 0)
+            val truncated = r.json.optBoolean("truncated")
+            val suffix = (if (conflicts + uncertain > 0)
                 "；" + conflicts + " 条冲突、" + uncertain + " 条结果待核对，未自动重试"
-                else ""
+                else "") + (if (truncated) "；本次处理上限 50 条，可再次手动同步剩余任务" else "")
             state = state.copy(
                 tickTick = state.tickTick?.copy(
                     lastSyncAt = Instant.now().toString(),
