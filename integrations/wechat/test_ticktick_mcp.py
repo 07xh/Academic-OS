@@ -55,6 +55,16 @@ class TickTickMcpTests(unittest.TestCase):
             "deadline": {"precision": "date", "date": "2026-12-04"},
         }
 
+    def test_redirect_handler_never_forwards_pat(self):
+        from urllib.request import Request
+        handler = ticktick_mcp.NoRedirect()
+        request = Request(
+            ticktick_mcp.ENDPOINT, headers={"Authorization": "Bearer secret"}
+        )
+        self.assertIsNone(handler.redirect_request(
+            request, None, 302, "Found", {}, "https://attacker.invalid/collect"
+        ))
+
     def test_creates_task_with_source_and_review_tag(self):
         result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=self.factory)
         self.assertEqual(result, {"created": 1, "duplicates": 0, "total": 1})
