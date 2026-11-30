@@ -36,7 +36,8 @@ from attachment_text import extract_attachment_text
 from message_enrichment import parse_app_message, resolve_exact_local_file
 
 CHINA = timezone(timedelta(hours=8))
-DEFAULT_SITE = "https://dorm-os-dk9.pages.dev"
+DEFAULT_SITE = "https://dorm.0701000.xyz"
+ALLOWED_SITE_HOSTS = frozenset({"dorm.0701000.xyz", "dorm-os-dk9.pages.dev"})
 CONFIG = Path.home() / ".wechat-cli" / "xiaoxu-bridge.json"
 STATE = Path.home() / ".wechat-cli" / "xiaoxu-sync-state.json"
 MAX_CHAT = 36
@@ -146,12 +147,18 @@ def save_json(path: Path, value: dict) -> None:
 
 
 def validate_site(raw: str) -> str:
-    u = urllib.parse.urlsplit(raw.rstrip("/"))
-    if u.scheme != "https" or not u.hostname or u.username or u.password or u.port not in (None, 443) or u.path or u.query or u.fragment:
+    try:
+        u = urllib.parse.urlsplit(raw.rstrip("/"))
+        port = u.port
+    except ValueError as exc:
+        raise BridgeError("校序网址格式无效") from exc
+    host = (u.hostname or "").lower()
+    if (u.scheme != "https" or not host or u.username or u.password or
+            port not in (None, 443) or u.path or u.query or u.fragment):
         raise BridgeError("校序网址必须是 HTTPS 站点根地址")
-    if u.hostname.lower() != "dorm-os-dk9.pages.dev":
-        raise BridgeError("仅允许连接校序正式域名，拒绝向未知站点发送设备凭据")
-    return "https://dorm-os-dk9.pages.dev"
+    if host not in ALLOWED_SITE_HOSTS:
+        raise BridgeError("仅允许连接校序正式域名或受控 Pages 备用域名，拒绝向未知站点发送设备凭据")
+    return "https://" + host
 
 
 def load_config(path: Path = CONFIG) -> dict:
@@ -838,7 +845,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
             group["allEvents"].append(event)
 
     for event in resource_events:
-        group = _nearest_candidate_group(groups, event)
+        group = _nearest_candidate_group(groups, event, window_seconds)
         if group is None:
             continue
         if event["kind"] == "file" and event.get("attachment"):
@@ -875,12 +882,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
                 action_ts = int(event["sentTs"])
 
         link_cards, seen_cards = [], set()
-        for event in resource_events:
-            if event["kind"] != "link" or not event.get("linkCard"):
-                continue
-            if _nearest_candidate_group([group], event) is None:
-                continue
-            card = event["linkCard"]
+        for card in group["linkCards"]:
             key = (card.get("kind"), card.get("title"), card.get("url"))
             if key not in seen_cards:
                 link_cards.append(card)
@@ -1141,6 +1143,11 @@ def ticktick_token(config: dict) -> str:
 
 
 def sync_to_ticktick(config: dict, records: list[dict], next_state: dict) -> dict:
+    if not records:
+        result = {"created": 0, "updated": 0, "duplicates": 0, "total": 0}
+        save_json(STATE, next_state)
+        print("本轮没有新的微信任务候选；已更新本机读取游标，未连接滴答清单。")
+        return result
     from ticktick_mcp import sync_records, TickTickError
     token = ticktick_token(config)
     try:
