@@ -56,7 +56,7 @@ def parse_app_message(
     db_storage_dir: str = "",
     link_extractor=None,
 ) -> dict | None:
-    """解析微信网页卡片(type 5)、文件(type 6)和小程序卡片(type 33/36/44)。"""
+    """解析微信网页/文件/小程序卡片及引用回复(type 57)。"""
     try:
         numeric_type = int(local_type)
     except (TypeError, ValueError):
@@ -87,6 +87,24 @@ def parse_app_message(
             size_bytes = None
     except ValueError:
         size_bytes = None
+
+    if app_type == 57:
+        reference = appmsg.find(".//refermsg")
+        quoted_text = _clean(
+            reference.findtext("content") if reference is not None else "", 1200
+        )
+        quoted_sender = _clean(
+            reference.findtext("displayname") if reference is not None else "", 80
+        )
+        reference_title = _clean(appmsg.findtext("title"), 1200)
+        if not reference_title and not quoted_text:
+            return None
+        return {
+            "kind": "reference",
+            "title": reference_title,
+            "quotedText": quoted_text,
+            "quotedSenderName": quoted_sender,
+        }
 
     if app_type == 6:
         if not title:
