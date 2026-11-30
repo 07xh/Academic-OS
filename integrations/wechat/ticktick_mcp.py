@@ -336,9 +336,12 @@ def _safe_attachments(value):
         if key in seen:
             continue
         seen.add(key)
+        preview = _markdown_text(row.get("textPreview"), 320)
+        text_status = str(row.get("textStatus") or "")[:40]
         result.append({
             "name": name, "extension": extension,
             "sizeBytes": size, "localAvailable": available,
+            "textPreview": preview, "textStatus": text_status,
         })
     return result
 
@@ -384,6 +387,23 @@ def _resource_lines(record):
         size = _format_size(item["sizeBytes"])
         detail = " · ".join(part for part in (label, status, size) if part)
         lines.append("- " + chr(96) + item["name"] + chr(96) + "（" + detail + "）")
+        if item["textPreview"]:
+            lines.append("  摘要：" + item["textPreview"])
+        else:
+            status_labels = {
+                "dependency_missing": "PDF 解析组件未安装",
+                "no_text": "未提取到可搜索文字（扫描件需 OCR）",
+                "encrypted": "文件受密码保护",
+                "too_large": "超过本机读取上限",
+                "unsupported": "暂不支持内容提取",
+                "read_error": "本机读取失败",
+                "invalid_archive": "文件结构无法解析",
+                "archive_too_large": "压缩包内容超过读取上限",
+                "too_many_entries": "压缩包文件数量超过读取上限",
+            }
+            status_label = status_labels.get(item["textStatus"])
+            if status_label and item["localAvailable"]:
+                lines.append("  文本：" + status_label)
     return list(dict.fromkeys(lines))
 
 
