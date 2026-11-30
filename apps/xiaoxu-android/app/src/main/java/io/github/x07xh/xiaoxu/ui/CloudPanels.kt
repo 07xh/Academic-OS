@@ -233,7 +233,7 @@ private fun TickTickPanel(client: CloudClient, state: CloudUiState) {
             )
         }
         if (!state.authenticated) {
-            Text("先连接校序云端，再绑定滴答清单个人访问令牌。令牌只发送到校序服务端加密保存，不写入本机设置。",
+            Text("先连接校序云端，再单独绑定滴答清单个人访问令牌。ChatGPT 中已连接的滴答账号不会自动授权给校序；令牌只发送到校序服务端加密保存，不写入本机设置。",
                 style = MaterialTheme.typography.bodySmall, color = XiaoxuPalette.Ink2)
         } else if (state.tickTick?.connected != true) {
             OutlinedTextField(
