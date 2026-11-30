@@ -36,8 +36,6 @@ data class TaskBreakdownAiSuggestion(
 data class CloudTask(
     val id: String, val title: String, val status: String,
     val kind: String, val provider: String?, val due: String?,
-    val revision: Int = -1,
-    val links: List<String> = emptyList(),
     /** Stable source tuple from the trusted school assignment ledger. */
     val sourceExternalId: String? = null,
     /** Last trusted platform state, independent of the user's local done flag. */
@@ -382,8 +380,6 @@ class CloudClient(context: Context) {
                             .takeIf { it.isNotBlank() && it != "null" }
                             ?: o.optString("due_local_date")
                                 .takeIf { it.isNotBlank() && it != "null" }
-                        val revision = o.optLong("revision", -1L)
-                            .takeIf { it in 0..Int.MAX_VALUE.toLong() }?.toInt() ?: -1
                         val sourceId = o.optString("source_external_id")
                             .takeIf { provider == "chaoxing" &&
                                 (ChaoxingWorkSourceId.matches(it) ||
@@ -396,7 +392,7 @@ class CloudClient(context: Context) {
                             ?.take(80)
                         add(CloudTask(o.getString("id"), o.optString("title").take(120),
                             o.optString("local_status"), o.optString("kind"), provider, due,
-                            revision, emptyList(), sourceId, official, sourceCourse))
+                            sourceId, official, sourceCourse))
                     }
                 }
                 pages.append(rows, r.json.getInt("limit"), r.json.getInt("offset"))
