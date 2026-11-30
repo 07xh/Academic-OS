@@ -374,6 +374,7 @@ class TickTickMcpTests(unittest.TestCase):
             client.open_tasks = [{
                 "id": "existing-task", "projectId": "project-review", "status": 0,
                 "title": "提交高数作业", "dueDate": "2026-12-04T23:59:00+08:00",
+                "tags": [ticktick_mcp.SOURCE_TAG, ticktick_mcp.REVIEW_TAG],
                 "content": "来源：高数课程群\\n内容：周五前提交高数作业\\n截止：2026-12-04\\n"
                            + old_message + "\\n" + old_notice + "\\n" + task_marker + "\\n" + chat_marker,
             }]
@@ -384,6 +385,7 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(result, {"created": 0, "updated": 1, "duplicates": 1, "total": 1})
         update = next(args["task"] for name, args in clients[0].calls if name == "update_task")
         self.assertEqual(update["dueDate"], "2026-12-07T23:59:00+08:00")
+        self.assertIn(ticktick_mcp.CHANGE_TAG, update["tags"])
         self.assertIn("变更记录（延期/改期）", update["content"])
         self.assertIn("截止日期调整：2026-12-04 → 2026-12-07", update["content"])
         self.assertIn("更正：高数作业截止日期改为2026年12月7日", update["content"])
@@ -430,6 +432,7 @@ class TickTickMcpTests(unittest.TestCase):
         update = next(args["task"] for name, args in clients[0].calls if name == "update_task")
         self.assertIn("变更记录（取消）", update["content"])
         self.assertIn("原任务未自动删除或标记完成", update["content"])
+        self.assertIn(ticktick_mcp.CHANGE_TAG, update["tags"])
         self.assertNotIn("dueDate", update)
         self.assertNotIn("status", update)
         self.assertFalse(any(name in ("delete_task", "complete_task") for name, _ in clients[0].calls))
