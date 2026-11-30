@@ -210,8 +210,8 @@ private fun TickTickPanel(client: CloudClient, state: CloudUiState) {
     var token by remember { mutableStateOf("") }
     var menuExpanded by rememberSaveable { mutableStateOf(false) }
     var selectedProjectId by rememberSaveable { mutableStateOf("") }
+    // Never default to the first remote list: that could send school tasks to Inbox/Welcome.
     val selectedProject = state.tickTickProjects.firstOrNull { it.id == selectedProjectId }
-        ?: state.tickTickProjects.firstOrNull()
 
     XiaoxuCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -293,6 +293,10 @@ private fun TickTickPanel(client: CloudClient, state: CloudUiState) {
                             )
                         }
                     }
+                }
+                if (selectedProject == null) {
+                    Text("请先手动选择目标清单；校序不会默认把任务写入第一个清单。",
+                        style = MaterialTheme.typography.labelSmall, color = XiaoxuPalette.Ink3)
                 }
                 PrimaryAction(
                     label = if (state.tickTickBusy) "正在同步" else "同步已审核微信任务",
