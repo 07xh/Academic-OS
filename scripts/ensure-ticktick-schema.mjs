@@ -36,14 +36,18 @@ export function classifyTickTickSchema(tableNames, columnNames = {}) {
     const found = new Set(columns.map(item => typeof item === 'string' ? item : item?.name));
     if (COLUMNS[name].some(column => !found.has(column))) return 'partial';
   }
-  let upgradeNeeded = false;
+  let missingAutoColumns = 0;
+  let totalAutoColumns = 0;
   for (const [name, required] of Object.entries(AUTO_COLUMNS)) {
     const columns = columnNames[name];
     if (!Array.isArray(columns)) return 'partial';
     const found = new Set(columns.map(item => typeof item === 'string' ? item : item?.name));
-    if (required.some(column => !found.has(column))) upgradeNeeded = true;
+    totalAutoColumns += required.length;
+    missingAutoColumns += required.filter(column => !found.has(column)).length;
   }
-  return upgradeNeeded ? 'upgrade_required' : 'ready';
+  if (missingAutoColumns === totalAutoColumns) return 'upgrade_required';
+  if (missingAutoColumns > 0) return 'partial';
+  return 'ready';
 }
 function audit(db) {
   const names = remoteRows(db,
