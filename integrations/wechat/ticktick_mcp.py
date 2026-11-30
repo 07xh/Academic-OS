@@ -659,6 +659,9 @@ def _append_missing_resources(client, existing, record, marker, notice_marker=""
         if due and old_due[:10] != due[:10]:
             task["dueDate"] = due
 
+    existing["content"] = updated_content
+    if "dueDate" in task:
+        existing["dueDate"] = task["dueDate"]
     client.call("update_task", {
         "task_id": str(task_id), "task": task, "client_timezone": CLIENT_TZ
     })
@@ -712,6 +715,12 @@ def sync_records(token, records, *, client_factory=Client):
             duplicates += 1
             if _append_missing_resources(client, existing, record, marker, notice_marker, task_marker):
                 updated += 1
+                task_id = existing.get("id") or existing.get("taskId")
+                for row in open_tasks:
+                    if (row.get("id") or row.get("taskId")) == task_id:
+                        row["content"] = existing.get("content", row.get("content", ""))
+                        if "dueDate" in existing:
+                            row["dueDate"] = existing["dueDate"]
             continue
         content = _format_markdown_content(record, marker, notice_marker)
         action = record.get("action") if record.get("action") in ("create", "cancel", "reschedule", "correct") else "create"
