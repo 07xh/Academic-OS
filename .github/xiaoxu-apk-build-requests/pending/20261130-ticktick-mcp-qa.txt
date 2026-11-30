@@ -1,2 +1,3 @@
 QA-only APK build request for the official TickTick MCP connection panel and existing task-center integration. This is not a formal release or signing request.
 Latest QA build request refresh: include the same-origin CSRF guard and bodyless DELETE Origin header fix from the current PR head. QA-only; no release signing.
+Latest QA build request refresh: include the corrected official TickTick API password instructions in the Android connection card. QA-only; no release signing.
