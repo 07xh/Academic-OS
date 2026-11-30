@@ -117,7 +117,7 @@ class Client:
         listed = self.rpc("tools/list", {})
         rows = listed.get("tools", []) if isinstance(listed, dict) else []
         self.tools = {row.get("name"): row for row in rows if isinstance(row, dict) and isinstance(row.get("name"), str)}
-        required = {"list_tags", "create_tag", "search", "get_task_by_id", "create_task"}
+        required = {"list_tags", "create_tag", "filter_tasks", "list_completed_tasks_by_date", "search", "get_task_by_id", "create_task"}
         missing = required - set(self.tools)
         if missing:
             raise TickTickError("滴答 MCP 缺少必要工具：" + ", ".join(sorted(missing)))
@@ -176,12 +176,18 @@ def _marker(message_key):
     return SOURCE_MARKER + str(message_key) + "】"
 
 
-def _already_exists(client, record, marker):
-    # Original wechat-todo's three-way check: active tasks, completed tasks,
-    # and keyword search. Search results are expanded to full task records so
-    # we only skip an exact source marker, not a merely similar title.
-    found = {}
+def _already_exists(client, record, marker, open_tasks, completed_tasks):
+    # Match the upstream three-way check: active tasks, completed tasks,
+    # and keyword search. Compare the stable source marker, never only a
+    # fuzzy title, so separate assignments with the same title survive.
+    for row in [*open_tasks, *completed_tasks]:
+        if not isinstance(row, dict):
+            continue
+        content = str(row.get("content") or row.get("desc") or "")
+        if marker in content:
+            return True
     title = str(record.get("title") or "").strip()
+    found = {}
     for query in (marker, title):
         if not query:
             continue
@@ -216,6 +222,15 @@ def sync_records(token, records, *, client_factory=Client):
     """Create candidates directly in TickTick; caller advances cursor only on success."""
     client = client_factory(token).connect()
     _ensure_review_tag(client)
+    now = datetime.now(timezone.utc)
+    start = (now - timedelta(days=365)).isoformat(timespec="seconds")
+    end = (now + timedelta(days=1)).isoformat(timespec="seconds")
+    open_tasks = _items(client.call("filter_tasks", {
+        "filter": {"status": [0]}, "client_timezone": CLIENT_TZ
+    }))
+    completed_tasks = _items(client.call("list_completed_tasks_by_date", {
+        "search": {"startDate": start, "endDate": end}, "client_timezone": CLIENT_TZ
+    }))
     created = duplicates = 0
     for record in records:
         message_key = record.get("messageKey")
@@ -223,7 +238,7 @@ def sync_records(token, records, *, client_factory=Client):
         if not isinstance(message_key, str) or not message_key or not title:
             raise TickTickError("微信候选缺少稳定消息标识或标题；本轮未推进游标")
         marker = _marker(message_key)
-        if _already_exists(client, record, marker):
+        if _already_exists(client, record, marker, open_tasks, completed_tasks):
             duplicates += 1
             continue
         sent_at = str(record.get("sentAt") or "")
@@ -257,6 +272,8 @@ def sync_records(token, records, *, client_factory=Client):
             # marker is searched on the next run before another create.
             raise TickTickError("滴答清单未返回任务 ID；本轮游标不推进，重试前会先按消息标识查重")
         created += 1
+        open_tasks.append({"id": result.get("id") or result.get("taskId"),
+                           "title": title, "content": content, "status": 0})
     return {"created": created, "duplicates": duplicates, "total": len(records)}
 
 
