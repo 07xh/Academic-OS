@@ -178,3 +178,30 @@
 }
 .xu-task-find label { font-weight:600; }
 .xu-task-find input { width:min(100%,320px); min-height:44px; }
+
+#app .xu-audit-entry {
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:12px;
+  margin-bottom:16px;
+  padding:14px 18px;
+}
+.xu-audit-entry p { margin:4px 0 0; }
+.xu-audit-entry .primary { display:inline-flex; align-items:center; }
+.xu-audit-panel > p { margin:0 0 12px; }
+.xu-audit-toolbar,.xu-audit-actions { display:flex; flex-wrap:wrap; align-items:end; gap:12px; }
+.xu-audit-toolbar label { display:grid; gap:4px; min-width:125px; font-weight:600; }
+.xu-audit-toolbar label input,.xu-audit-toolbar label select { min-height:44px; }
+.xu-audit-actions { margin:12px 0; align-items:center; }
+.xu-audit-actions [role="status"] { margin-inline-end:auto; color:var(--xu-muted); }
+.xu-audit-table { overflow:auto; border:1px solid var(--xu-line); border-radius:8px; }
+.xu-audit-table:focus-visible { outline:3px solid var(--xu-ring); outline-offset:2px; }
+.xu-audit-table table { width:100%; min-width:760px; border-collapse:collapse; text-align:start; }
+.xu-audit-table th,.xu-audit-table td { border-bottom:1px solid var(--xu-line); padding:12px; text-align:start; }
+.xu-audit-table thead { background:var(--xu-soft); }
+.xu-audit-table tbody tr:last-child > * { border-bottom:0; }
+.xu-audit-table tbody th { min-width:150px; max-width:300px; overflow-wrap:anywhere; }
+.xu-audit-table th small { display:block; font-weight:400; color:var(--xu-muted); }
+.xu-audit-table td:nth-child(3) { min-width:130px; }
