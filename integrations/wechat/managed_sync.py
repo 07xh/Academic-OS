@@ -236,15 +236,19 @@ def run(config, secret, mode):
             return 0
         scan_config = {**config, "chats": list(selected.values()), "senderRoles": policy["senderRoles"], "rules": policy["rules"], "scope": policy["scope"]}
         if mode == "preview":
-            records, _, _ = bridge.extract_groups(scan_config, secret, bridge.read_state())
+            records, _, notes = bridge.extract_groups(scan_config, secret, bridge.read_state())
+            for note in notes:
+                print(note)
             bridge.print_preview(records)
             return 0
         report("running", pending)
         try:
-            records, next_state, _ = bridge.extract_groups(scan_config, secret, bridge.read_state())
+            records, next_state, notes = bridge.extract_groups(scan_config, secret, bridge.read_state())
         except Exception:
             report("read_error")
             raise bridge.BridgeError("本地采集失败；请在电脑核查微信登录和授权群。") from None
+        for note in notes:
+            print(note)
         try:
             bridge.sync_to_ticktick(scan_config, records, next_state)
         except Exception:
@@ -255,8 +259,9 @@ def run(config, secret, mode):
             counts[item["chatKey"]] += 1
         if slot_key:
             bridge.save_json(CONTROL, {**local, "slot": slot_key})
+        read_failed = any(str(note).startswith("群读取失败：") for note in notes)
         try:
-            report("complete", counts=counts)
+            report("read_error" if read_failed else "complete", counts=counts)
         except bridge.BridgeError as exc:
             print(f"滴答同步和游标保存已成功，校序状态回执失败：{exc}", file=sys.stderr)
         return 0
