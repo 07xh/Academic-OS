@@ -122,8 +122,34 @@ data class TickTickConnection(
     val lastSyncCreated: Int = 0,
     val lastSyncLinked: Int = 0,
     val lastSyncSkipped: Int = 0,
-    val lastErrorCode: String? = null
+    val lastErrorCode: String? = null,
+    val targetProjectId: String? = null,
+    val autoSyncEnabled: Boolean = false,
+    val lastAutoSyncAt: String? = null,
+    val lastAutoSyncResult: String? = null,
+    val lastAutoSyncError: String? = null
 )
+
+private fun parseTickTickConnection(json: JSONObject): TickTickConnection {
+    val sync = json.optJSONObject("lastSync")
+    return TickTickConnection(
+        connected = json.optBoolean("connected"),
+        status = json.optString("status").takeIf { it.isNotBlank() && it != "null" },
+        lastVerifiedAt = json.optString("lastVerifiedAt").takeIf { it.isNotBlank() && it != "null" },
+        lastSyncAt = json.optString("lastSyncAt").takeIf { it.isNotBlank() && it != "null" },
+        lastSyncCreated = sync?.optInt("created", 0) ?: 0,
+        lastSyncLinked = sync?.optInt("linked", 0) ?: 0,
+        lastSyncSkipped = sync?.optInt("skipped", 0) ?: 0,
+        lastErrorCode = json.optString("lastErrorCode").takeIf { it.isNotBlank() && it != "null" },
+        targetProjectId = json.optString("targetProjectId").takeIf { it.isNotBlank() && it != "null" },
+        autoSyncEnabled = json.optBoolean("autoSyncEnabled", false),
+        lastAutoSyncAt = json.optString("lastAutoSyncAt").takeIf { it.isNotBlank() && it != "null" },
+        lastAutoSyncResult = json.optString("lastAutoSyncResult")
+            .takeIf { it in setOf("success", "partial", "failed") },
+        lastAutoSyncError = json.optString("lastAutoSyncError")
+            .takeIf { it.isNotBlank() && it != "null" }
+    )
+}
 data class CloudUiState(
     val busy: Boolean = false, val signingIn: Boolean = false,
     val authenticated: Boolean = false,
@@ -497,17 +523,7 @@ class CloudClient(context: Context) {
             }
             if (r.code != 200 || r.json.optString("schema") != "xiaoxu/ticktick-connection-v1")
                 throw IllegalStateException("invalid_ticktick_connection")
-            val sync = r.json.optJSONObject("lastSync")
-            tickTick = TickTickConnection(
-                connected = r.json.optBoolean("connected"),
-                status = r.json.optString("status").takeIf { it.isNotBlank() && it != "null" },
-                lastVerifiedAt = r.json.optString("lastVerifiedAt").takeIf { it.isNotBlank() && it != "null" },
-                lastSyncAt = r.json.optString("lastSyncAt").takeIf { it.isNotBlank() && it != "null" },
-                lastSyncCreated = sync?.optInt("created", 0) ?: 0,
-                lastSyncLinked = sync?.optInt("linked", 0) ?: 0,
-                lastSyncSkipped = sync?.optInt("skipped", 0) ?: 0,
-                lastErrorCode = r.json.optString("lastErrorCode").takeIf { it.isNotBlank() && it != "null" }
-            )
+            tickTick = parseTickTickConnection(r.json)
         } catch (_: Exception) {
             // Optional TickTick is isolated: a missing manual D1 migration or
             // an upstream outage must not mark unrelated school data as failed.
@@ -986,18 +1002,8 @@ class CloudClient(context: Context) {
             if (epoch != sessionEpoch) return false
             if (r.code != 200 || r.json.optString("schema") != "xiaoxu/ticktick-connection-v1")
                 throw IllegalStateException("ticktick_status_failed")
-            val sync = r.json.optJSONObject("lastSync")
             state = state.copy(
-                tickTick = TickTickConnection(
-                    connected = r.json.optBoolean("connected"),
-                    status = r.json.optString("status").takeIf { it.isNotBlank() && it != "null" },
-                    lastVerifiedAt = r.json.optString("lastVerifiedAt").takeIf { it.isNotBlank() && it != "null" },
-                    lastSyncAt = r.json.optString("lastSyncAt").takeIf { it.isNotBlank() && it != "null" },
-                    lastSyncCreated = sync?.optInt("created", 0) ?: 0,
-                    lastSyncLinked = sync?.optInt("linked", 0) ?: 0,
-                    lastSyncSkipped = sync?.optInt("skipped", 0) ?: 0,
-                    lastErrorCode = r.json.optString("lastErrorCode").takeIf { it.isNotBlank() && it != "null" }
-                ),
+                tickTick = parseTickTickConnection(r.json),
                 tickTickFresh = true
             )
             true
@@ -1090,6 +1096,49 @@ class CloudClient(context: Context) {
         } catch (_: Exception) {
             if (epoch == sessionEpoch) state = state.copy(
                 tickTickMessage = "清单读取失败；连接仍保留，可稍后重试"
+            )
+            false
+        } finally {
+            if (epoch == sessionEpoch) state = state.copy(tickTickBusy = false)
+        }
+    }
+
+    suspend fun saveTickTickAutomationSettings(
+        targetProjectId: String?, autoSyncEnabled: Boolean
+    ): Boolean {
+        if (!state.authenticated || state.tickTickBusy ||
+            state.tickTick?.connected != true ||
+            (autoSyncEnabled && targetProjectId.isNullOrBlank())) return false
+        val epoch = sessionEpoch
+        state = state.copy(tickTickBusy = true, tickTickMessage = null)
+        return try {
+            val body = JSONObject()
+                .put("targetProjectId", targetProjectId ?: JSONObject.NULL)
+                .put("autoSyncEnabled", autoSyncEnabled)
+            val r = withContext(Dispatchers.IO) {
+                request("/api/v1/ticktick/settings", "POST", body, authenticated = true)
+            }
+            if (epoch != sessionEpoch) return false
+            if (r.code != 200 ||
+                r.json.optString("schema") != "xiaoxu/ticktick-connection-v1") {
+                state = state.copy(tickTickMessage = when (r.code) {
+                    404 -> "目标清单不存在，请刷新清单后重新选择"
+                    409 -> "滴答清单连接状态已变化，请刷新后重试"
+                    else -> "自动接入设置未保存（HTTP " + r.code + "）"
+                })
+                return false
+            }
+            state = state.copy(
+                tickTick = parseTickTickConnection(r.json),
+                tickTickFresh = true,
+                tickTickMessage = if (autoSyncEnabled)
+                    "已开启：新识别的明确微信任务将自动进入校序并同步到目标清单"
+                else "自动接入已暂停；已存在的任务和手动同步不受影响"
+            )
+            true
+        } catch (_: Exception) {
+            if (epoch == sessionEpoch) state = state.copy(
+                tickTickMessage = "自动接入设置保存失败；原设置保持不变"
             )
             false
         } finally {
