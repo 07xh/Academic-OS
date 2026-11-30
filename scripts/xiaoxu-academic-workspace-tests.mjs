@@ -110,6 +110,13 @@ assert.equal(rows.find(x=>x.id==='manual-1').revision,2);
 const currentAndroidRows=await listAssignments(db,'me',{excludeLegacyWechat:true});
 assert.equal(currentAndroidRows.length,2,'Android can exclude legacy WeChat copies at the SQL source');
 assert.equal(currentAndroidRows.some(x=>x.id==='wechat-legacy'),false);
+assert.equal(Object.hasOwn(currentAndroidRows[0], 'links'), false,
+ 'current task readers no longer hydrate obsolete D1 WeChat links');
+assert.equal(Object.hasOwn(currentAndroidRows[1], 'links'), false,
+ 'current task readers do not expose historical WeChat link payloads');
+const websiteTaskClient=readFileSync(new URL('../public/xiaoxu-cloud-tasks.js',import.meta.url),'utf8');
+assert.match(websiteTaskClient, /excludeLegacyWechat=1/,
+ 'website cloud task reader must exclude retained WeChat history just like Android');
 assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM academic_assignments WHERE id='wechat-legacy'").get().n,1,
  'excluding a legacy row must not delete historical data');
 assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM academic_wechat_candidates WHERE id='wechat-candidate'").get().n,1,
