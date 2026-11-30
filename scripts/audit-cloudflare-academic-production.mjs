@@ -30,6 +30,7 @@ export function inspectAcademicPagesProject(project){
   d1Bound:own(d1,'ACADEMIC_DB')&&typeof d1.ACADEMIC_DB?.id==='string'&&d1.ACADEMIC_DB.id.length>0,
   authMode,authSettingsReady,ownerSecretConfigured,schoolVaultConfigured,accessIssuerConfigured,
   accessAudienceConfigured,
+  ticktickMcpSecretConfigured:own(vars,'TICKTICK_MCP_TOKEN'),
   productionBranchMain:project.production_branch==='main',
   pagesFunctionsPresent:project.uses_functions===true
  };
@@ -59,9 +60,11 @@ if(invoked){
    d1Bound:'Pages 生产 ACADEMIC_DB 已绑定',
    authSettingsReady:'当前认证模式所需的环境变量已配置（不检查秘密值）',
    productionBranchMain:'Pages 生产分支为 main',
-   pagesFunctionsPresent:'Pages Functions 已启用'
+   pagesFunctionsPresent:'Pages Functions 已启用',
+   ticktickMcpSecretConfigured:'滴答清单只读 MCP Secret 已配置名称'
   };
   for(const key of required)report.push('- '+(inspection[key]?'✅':'⚠️')+' '+labels[key]);
+  report.push('- '+(inspection.ticktickMcpSecretConfigured?'✅':'⚠️')+' '+labels.ticktickMcpSecretConfigured+'（只核对 Secret 名称，不读取或输出令牌）');
   if(inspection.authMode==='owner_password')
    report.push('- ℹ️ 单人口令模式不要求 ACCESS_TEAM_DOMAIN 或 ACCESS_AUD');
   else if(inspection.authMode==='access')
