@@ -171,21 +171,16 @@ class TaskCenterSearchTest {
     }
 
     @Test
-    fun approvedWechatTasksStayInSeparateGroupWhileUsingExistingCloudStorage() {
+    fun legacyWechatCopiesAreNotHydratedIntoAndroidWorkspace() {
         val cloud = listOf(
-            CloudTask("wx-accepted", "群通知实验任务", "todo", "manual", "wechat", "2026-11-08", revision = 7),
+            CloudTask("wx-accepted", "历史群通知任务", "todo", "manual", "wechat", "2026-11-08"),
             CloudTask("course-1", "课程待办", "todo", "manual", "chaoxing", null),
             CloudTask("manual-1", "普通云端待办", "done", "manual", null, null)
         )
         val combined = combineWorkspaceTasks(emptyList(), cloud)
-        assertEquals(3, combined.size)
-        val wechat = combined.single { it.key == "cloud:wx-accepted" }
-        assertEquals("wechat", wechat.category)
-        assertEquals("cloud", wechat.storage)
-        assertEquals(7, wechat.revision)
-        assertEquals("微信任务", wechat.origin)
-        assertEquals(listOf("cloud:wx-accepted"),
-            facetWorkspaceTasks(combined, "wechat", false, today).map { it.key })
+        assertEquals(2, combined.size)
+        assertTrue(combined.none { it.provider == "wechat" || it.category == "wechat" })
+        assertEquals(setOf("cloud:manual-1", "cloud:course-1"), combined.map { it.key }.toSet())
         assertEquals(setOf("cloud:manual-1"),
             facetWorkspaceTasks(combined, "cloud", false, today).map { it.key }.toSet())
         assertEquals(listOf("cloud:course-1"),
@@ -194,11 +189,6 @@ class TaskCenterSearchTest {
         assertEquals(listOf("cloud:course-1"),
             searchWorkspaceTasks(combined, "verify", "", today).map { it.key })
         assertEquals(1, searchWorkspaceTasks(combined, "done", "", today).size)
-        // WeChat's extracted date is not a confirmed personal due date.
-        assertTrue(facetWorkspaceTasks(
-            searchWorkspaceTasks(combined, "pending", "", today),
-            "wechat", true, today
-        ).isEmpty())
     }
 
     @Test
