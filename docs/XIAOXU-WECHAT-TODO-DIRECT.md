@@ -40,7 +40,7 @@ ChatGPT（独立定时任务）
 
 复用成熟源码与上游约定：
 - [校序原有读取器](https://github.com/07xh/dorm-os)：保留 `collector.py`，直接调用已安装的 `wechat-cli-plus`，不重写微信数据库读取和解压逻辑。
-- [maomao3334/wechat-cli-plus](https://github.com/maomao3334/wechat-cli-plus)：固定兼容上游 `0.2.4`，许可证 Apache-2.0。运行时复用其 `AppContext`、联系人映射、`resolve_chat_context`、`_iter_table_contexts`、`_query_messages`、`Name2Id` 发言人解析、消息解压与群消息解析；不复制或维护第二套解密/数据库读取实现。
+- [maomao3334/wechat-cli-plus](https://github.com/maomao3334/wechat-cli-plus)：固定兼容上游 `0.2.4`（源码提交 `75a322dd09c7c498536d10ff6935c5d52fd5fd2b`），许可证 Apache-2.0。运行时复用其 `AppContext`、联系人映射、`resolve_chat_context`、`_iter_table_contexts`、`_query_messages`、`Name2Id` 发言人解析、消息解压与群消息解析；不复制或维护第二套解密/数据库读取实现。
 - [syskuku/wechat-todo](https://github.com/syskuku/wechat-todo)：复用其微信→待办→滴答的工作流规则、MCP Endpoint/PAT 接入约定和去重思路；不把依赖 AI Agent 的 Skill 安装到 Windows。该项目的安装器/Skill 为 MIT，上游捆绑的 wechat-cli-plus 为 Apache-2.0；本仓库不复制其安装器或 Skill 源码。
 - CI 安装上游 `wechat-cli-plus` 并校验运行时版本为 `0.2.4`；合成 SQLite 集成测试调用真实上游 SQL 查询、聊天上下文、Name2Id 和消息解析 API，不连接真实微信或读取真实账号。
 - 滴答 Endpoint：`https://mcp.dida365.com`；协议为 MCP over HTTP，使用 `Authorization: Bearer <Personal Access Token>`。
