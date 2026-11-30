@@ -568,14 +568,18 @@ test('read-only dashboard normalizes safe task fields and separates completed re
   ], [
     {id:'done-1',title:'已完成高数作业',completedTime:'2026-11-29T12:00:00+08:00',
       content:'private notes must not be returned'},
-    {id:'done-duplicate',title:'同一任务已完成',completedTime:'2026-11-28T12:00:00+08:00'}
+    {id:'done-duplicate',title:'同一任务已完成',completedTime:'2026-11-28T12:00:00+08:00'},
+    {id:'done-date-only',title:'仅有完成日期',completedDate:'2026-11-27'}
   ]);
   assert.deepEqual(result.openTasks.map(row=>row.id),['open-1','open-2']);
-  assert.deepEqual(result.completedTasks.map(row=>row.id),['done-1','done-duplicate']);
+  assert.deepEqual(result.completedTasks.map(row=>row.id),['done-1','done-duplicate','done-date-only']);
   assert.equal(result.openTasks[0].dueDate,'2026-12-02');
   assert.equal(result.openTasks[1].dueDate,null);
   assert.equal(result.completedTasks[0].status,'completed');
   assert.equal(result.completedTasks[0].completedAt,'2026-11-29T12:00:00+08:00');
+  assert.equal(result.completedTasks[2].completedAt,null);
+  assert.equal(result.completedTasks[2].completedDate,'2026-11-27',
+    'date-only completion must not be converted into a guessed clock time');
   assert.equal(Object.hasOwn(result.completedTasks[0],'content'),false,
     'the read-only dashboard never exposes task descriptions or notes');
 });
