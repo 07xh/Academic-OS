@@ -6,7 +6,7 @@
  'use strict';
  const names=Object.freeze({
   dashboard:'总览',study:'学习',timetable:'课表',academic:'教务',
-  campus:'校园服务',tasks:'任务',reconcile:'任务对账','wechat-admin':'微信采集管理',scenes:'场景',profile:'我的',
+  campus:'校园服务',tasks:'任务',reconcile:'任务对账','wechat-admin':'微信采集管理',ticktick:'滴答清单',scenes:'场景',profile:'我的',
   settings:'数据连接',nfc:'NFC 标签',life:'生活'
  });
  const navOwners=Object.freeze({
