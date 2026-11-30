@@ -68,7 +68,7 @@ jobs:
           python-version: '3.12'
       - name: Install upstream WeChat CLI Plus 0.2.4 for synthetic integration tests
         run: |
-          python -m pip install "git+https://github.com/maomao3334/wechat-cli-plus.git"
+          python -m pip install "git+https://github.com/maomao3334/wechat-cli-plus.git@75a322dd09c7c498536d10ff6935c5d52fd5fd2b"
           python -c "from wechat_cli.main import _VERSION; assert _VERSION == '0.2.4', _VERSION"
       - uses: actions/setup-node@v4
         with:
