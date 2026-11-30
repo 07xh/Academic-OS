@@ -591,7 +591,7 @@ class CloudClient(context: Context) {
             state = state.copy(schoolSyncMessage = "$label 已返回只读刷新成功；正在核对可信快照")
             refreshPrivate()
             if (epoch != sessionEpoch) return false
-            // Do not let an unrelated WeChat/task API outage reject a fresh
+            // Do not let an unrelated task API outage reject a fresh
             // trusted school read, or let old cached school rows prove success.
             val verified = state.connectionsFresh &&
                 state.platforms.firstOrNull { it.id == provider }?.verified == true &&
