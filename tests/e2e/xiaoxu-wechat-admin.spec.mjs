@@ -18,6 +18,7 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
   if(endpoint==='control'&&req.method()==='GET')return route.fulfill({json:{devices:[device]}});
   if(endpoint==='control'&&req.method()==='PATCH'){
    const input=req.postDataJSON();
+   patchRevisions.push({revision:input.revision,run:Boolean(input.run)});
    expect(input.id).toBe(id);
    expect(input.revision).toBe(device.revision);
    if(input.run)device={...device,waitingForRun:true};
