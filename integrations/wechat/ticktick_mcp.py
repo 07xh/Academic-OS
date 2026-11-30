@@ -424,7 +424,14 @@ def _format_markdown_content(record, marker, notice_marker=""):
     source_messages = [
         _markdown_text(item, 500) for item in source_messages[:4] if str(item or "").strip()
     ]
-    lines = [f"来源：{chat} · {sender} · {sent_at}"]
+    action = record.get("action") if record.get("action") in ("create", "cancel", "reschedule", "correct") else "create"
+    action_labels = {
+        "create": "任务通知",
+        "cancel": "取消通知",
+        "reschedule": "改期通知",
+        "correct": "更正通知",
+    }
+    lines = [f"通知性质：{action_labels[action]}（待审核）", f"来源：{chat} · {sender} · {sent_at}"]
     if source_messages:
         lines.extend(["", "内容：" + "；".join(source_messages)])
     deadline = record.get("deadline")
@@ -559,8 +566,16 @@ def sync_records(token, records, *, client_factory=Client):
                 updated += 1
             continue
         content = _format_markdown_content(record, marker, notice_marker)
+        action = record.get("action") if record.get("action") in ("create", "cancel", "reschedule", "correct") else "create"
+        action_prefixes = {
+            "cancel": "【取消通知待审核】",
+            "reschedule": "【改期通知待审核】",
+            "correct": "【更正通知待审核】",
+        }
+        action_prefix = action_prefixes.get(action, "")
+        task_title = action_prefix + title[:max(0, 200 - len(action_prefix))]
         task = {
-            "title": title[:200],
+            "title": task_title,
             "projectId": project_id,
             "content": content[:6000],
             "timeZone": CLIENT_TZ,
@@ -568,7 +583,7 @@ def sync_records(token, records, *, client_factory=Client):
             "tags": [SOURCE_TAG, REVIEW_TAG],
             "kind": "TEXT",
         }
-        due = _due_date(record.get("deadline"))
+        due = _due_date(record.get("deadline")) if action != "cancel" else None
         if due:
             task["dueDate"] = due
         result = client.call("create_task", {"task": task, "client_timezone": CLIENT_TZ})
