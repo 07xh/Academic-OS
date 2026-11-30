@@ -134,6 +134,22 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertIn("原任务不会被自动删除或标记完成。", task["content"])
         self.assertNotIn("dueDate", task)
 
+    def test_ambiguous_deadline_is_visible_but_never_written_as_due_date(self):
+        record = {
+            **self.record,
+            "taskKey": "t" * 43,
+            "chatKey": "c" * 43,
+            "taskSubject": "高数作业",
+            "deadline": {"precision": "ambiguous", "expression": "下周"},
+        }
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=self.factory)
+        self.assertEqual(result["created"], 1)
+        task = self.clients[0].created[0]
+        self.assertIn("日期待确认：下周", task["content"])
+        self.assertNotIn("dueDate", task)
+        self.assertIn(ticktick_mcp._task_marker(record["taskKey"]), task["content"])
+        self.assertIn(ticktick_mcp._chat_marker(record["chatKey"]), task["content"])
+
     def test_creates_permanent_source_tag_when_missing(self):
         clients = []
 
