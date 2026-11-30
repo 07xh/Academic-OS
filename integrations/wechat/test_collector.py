@@ -65,6 +65,10 @@ class CollectorTests(TestCase):
         self.assertEqual(bridge.classify("考试已取消", ts)["action"], "cancel")
         self.assertEqual(bridge.classify("电工实验报告延期到下周一", ts)["action"], "reschedule")
         self.assertEqual(bridge.classify("更正：电工实验报告截止日期改为下周二", ts)["action"], "correct")
+        self.assertEqual(bridge.classify("不要取消高数作业", ts)["action"], "create")
+        self.assertEqual(bridge.classify("未延期电工实验报告", ts)["action"], "create")
+        self.assertEqual(bridge.due_date("不要延期，原定11月6日", ts),
+                         {"precision": "date", "date": "2026-11-06"})
 
     def test_privacy_redaction(self):
         ts = 1793764800
