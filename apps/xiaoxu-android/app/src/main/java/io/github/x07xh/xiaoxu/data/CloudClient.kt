@@ -971,7 +971,7 @@ class CloudClient(context: Context) {
     suspend fun refreshTickTick(): Boolean {
         if (!state.authenticated || state.tickTickBusy) return false
         val epoch = sessionEpoch
-        state = state.copy(tickTickBusy = true, tickTickMessage = null)
+        state = state.copy(tickTickBusy = true)
         return try {
             val r = withContext(Dispatchers.IO) {
                 request("/api/v1/ticktick", authenticated = true)
