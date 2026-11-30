@@ -281,6 +281,7 @@ class CollectorTests(TestCase):
         rows = [
             ("db/Msg_a", 101, ts, "2026-11-06前提交电气实验报告"),
             ("db/Msg_a", 205, ts + 86400, "2026-11-06前提交电气实验报告"),
+            ("db/Msg_a", 306, ts + 172800, "取消：2026-11-06前提交电气实验报告"),
         ]
 
         def reader(name, cutoff):
@@ -292,7 +293,9 @@ class CollectorTests(TestCase):
         )
         self.assertEqual(len(records), 1)
         self.assertEqual(len(records[0]["sourceMessages"]), 2)
+        self.assertEqual(len(records[0]["sourceMessageKeys"]), 3)
         self.assertTrue(records[0]["noticeKey"])
+        self.assertEqual(records[0]["action"], "cancel")
         self.assertIn("电气实验报告", records[0]["sourceMessage"])
 
     def test_watermark_overlap(self):
