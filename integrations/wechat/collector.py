@@ -927,7 +927,7 @@ def sync_to_ticktick(config: dict, records: list[dict], next_state: dict) -> dic
     # Only per-chat read cursors remain locally. No task copy, title, content,
     # TickTick task ID, or task status is written to the Academic OS database.
     save_json(STATE, next_state)
-    print("滴答清单同步完成：新建 {created} 条，补充资料 {updated} 条，已存在/重复 {duplicates} 条，共处理 {total} 条。".format(created=result.get("created", 0), updated=result.get("updated", 0), duplicates=result.get("duplicates", 0), total=result.get("total", 0)))
+    print("滴答清单同步完成：新建 {created} 条，更新/补充 {updated} 条，已存在/重复 {duplicates} 条，共处理 {total} 条。".format(created=result.get("created", 0), updated=result.get("updated", 0), duplicates=result.get("duplicates", 0), total=result.get("total", 0)))
     return result
 
 
@@ -978,8 +978,17 @@ def main(argv=None) -> int:
         print(note)
     print(f"规则筛选得到 {len(records)} 条微信任务候选；未调用 GPT 或其他 AI。")
     if args.command == "preview":
+        action_labels = {"create": "新任务", "reschedule": "延期/改期", "cancel": "取消", "correct": "更正"}
         for item in records[:10]:
-            print("· " + item["title"] + " [" + item["deadline"]["precision"] + "]")
+            deadline = item.get("deadline") or {}
+            if deadline.get("precision") == "date":
+                deadline_label = str(deadline.get("date") or "")
+            elif deadline.get("precision") == "ambiguous":
+                deadline_label = "日期待确认：" + str(deadline.get("expression") or "时间范围不明确")
+            else:
+                deadline_label = "日期未识别"
+            action_label = action_labels.get(item.get("action") or "create", "新任务")
+            print("· " + item["title"] + " [" + deadline_label + "] [" + action_label + "]")
         print("仅在本机预览，没有创建滴答任务或推进游标。")
         return 0
     sync_to_ticktick(config, records, next_state)
