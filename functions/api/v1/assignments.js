@@ -26,7 +26,15 @@ export async function onRequestGet(context) {
     const limit = query.has('limit') ? Number(query.get('limit')) : 50;
     const offset = query.has('offset') ? Number(query.get('offset')) : 0;
     const status = query.has('status') ? query.get('status') : null;
-    const items = await listAssignments(auth.db,auth.userId,{limit,offset,status});
+    const excludeLegacyWechat = query.has('excludeLegacyWechat')
+      ? query.get('excludeLegacyWechat') === '1' : false;
+    if (query.has('excludeLegacyWechat') &&
+        !['0','1'].includes(query.get('excludeLegacyWechat'))) {
+      return json({error:'invalid_query'},400);
+    }
+    const items = await listAssignments(auth.db,auth.userId,{
+      limit,offset,status,excludeLegacyWechat
+    });
     return json({items,limit,offset});
   } catch (error) {
     if (error instanceof AcademicInputError) return json({error:'invalid_query'},400);
