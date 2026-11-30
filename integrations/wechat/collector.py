@@ -32,13 +32,11 @@ import urllib.parse
 import urllib.request
 
 CHINA = timezone(timedelta(hours=8))
-VERSION = "xiaoxu/wechat-candidates-v1"
 DEFAULT_SITE = "https://dorm-os-dk9.pages.dev"
 CONFIG = Path.home() / ".wechat-cli" / "xiaoxu-bridge.json"
 STATE = Path.home() / ".wechat-cli" / "xiaoxu-sync-state.json"
 MAX_CHAT = 36
 MAX_ROWS_PER_CHAT = 1500
-AI_MAX_MESSAGES = 5000  # Local-only bounded agent handoff; fail closed if exceeded.
 PAGE = 250
 OVERLAP_SECONDS = 24 * 3600
 BOOTSTRAP_SECONDS = 72 * 3600
@@ -290,7 +288,7 @@ def classify(text: str, sent_ts: int) -> dict | None:
 
 
 def extract_groups(config: dict, secret: bytes, cursors: dict, *,
-                   reader=None, now_ts=None, ai_messages=None) -> tuple[list[dict], dict, list[str]]:
+                   reader=None, now_ts=None) -> tuple[list[dict], dict, list[str]]:
     now_ts = int(time.time()) if now_ts is None else int(now_ts)
     if reader is None:
         # Reuse wechat-cli-plus ONLY. It has already been installed and tested
@@ -343,16 +341,6 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
             max_ts = max(max_ts, ts)
             group_key = fingerprint(secret, "chat", chat)
             msg_key = fingerprint(secret, "msg", chat, table_name, local_id, ts)
-            if ai_messages is not None:
-                if len(ai_messages) >= AI_MAX_MESSAGES:
-                    raise BridgeError("本次 AI 候选消息超过本地安全上限；未上传或推进游标")
-                ai_messages.append({
-                    "messageKey": msg_key, "chatKey": group_key,
-                    "chatLabel": contract_text(chat, 80),
-                    "sentAt": datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-                    "text": redact_message(text),
-                    "links": extract_https_links(text),
-                })
             task = classify(text, ts)
             if task is None:
                 continue
@@ -364,98 +352,13 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                 "sentAt": datetime.fromtimestamp(ts, timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
                 "deadline": task["deadline"],
                 "links": task.get("links", []),
+                "sourceMessage": contract_text(text, 3000),
             })
         next_cursors[chat] = max_ts or now_ts
         summary.append(f"已选群：扫描 {total} 条文本记录")
     # Dedup when the upstream reader references the same logical message twice.
     unique = {item["candidateKey"]: item for item in candidates}
     return sorted(unique.values(), key=lambda v: (v["sentAt"], v["candidateKey"])), next_cursors, summary
-
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        raise BridgeError("校序服务器返回跳转；为防止泄漏设备凭据，已停止同步")
-
-
-def submit(site: str, token: str, payload: dict) -> dict:
-    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    if len(body) > 60000:
-        raise BridgeError("候选批次过大；请减少单批任务数量")
-    opener = urllib.request.build_opener(NoRedirect())
-    req = urllib.request.Request(
-        validate_site(site) + "/api/v1/wechat/ingest", data=body, method="POST",
-        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
-                 "Accept": "application/json",
-                 "User-Agent": "Xiaoxu-Desktop-Connector/1.0"},
-    )
-    try:
-        with opener.open(req, timeout=20) as response:
-            if response.status != 202:
-                raise BridgeError("云端尚未接受本批数据")
-            result = json.load(response)
-    except urllib.error.HTTPError as exc:
-        # The Cloudflare edge and the private Academic OS API can both reply
-        # HTTP 403. Only read a bounded, allowlisted machine error code;
-        # never print raw response HTML, chat contents or device credentials.
-        known = {
-            "device_mismatch": "设备 ID 与授权凭证不属于同一台设备；请在校序撤销旧设备并重新绑定。",
-            "forbidden_origin_or_format": "校序接口拒绝上传格式；请更新校序电脑同步脚本，无需重配群聊。",
-            "device_unauthorized": "设备凭证无效或已撤销；请重新绑定电脑。",
-            "database_unavailable": "校序云端数据服务暂不可用；无需重新配置群聊。",
-        }
-        code = None
-        try:
-            content_type = (exc.headers.get("Content-Type", "") if exc.headers else "").lower()
-            if "application/json" in content_type:
-                response_data = json.loads(exc.read(1024))
-                if isinstance(response_data, dict) and isinstance(response_data.get("error"), str):
-                    code = response_data["error"]
-        except (ValueError, UnicodeError, OSError):
-            pass
-        if code in known:
-            raise BridgeError(f"云端拒绝批次（HTTP {exc.code}，{code}）：{known[code]}") from None
-        if exc.code == 422:
-            # Never show raw server content; only expose allowlisted schema codes.
-            schema_errors = {
-                "batch_invalid", "schema_unsupported", "device_id_invalid",
-                "batch_id_invalid", "captured_at_invalid", "batch_size_invalid",
-                "record_invalid", "message_key_invalid", "candidate_key_invalid",
-                "chat_key_invalid", "duplicate_candidate", "kind_invalid",
-                "title_invalid", "chat_label_invalid", "excerpt_invalid",
-                "sent_at_invalid", "sent_at_future", "deadline_invalid",
-                "links_invalid",
-            }
-            detail = code if code in schema_errors else "unknown_schema_error"
-            raise BridgeError(
-                f"云端字段校验失败（HTTP 422，{detail}）；"
-                "保留原同步进度，请更新采集器后再试。"
-            ) from None
-        if exc.code == 403:
-            raise BridgeError("云端拒绝批次（HTTP 403，非校序已知错误）；可能是网络或 Cloudflare 安全检查。无需重配群聊。") from None
-        raise BridgeError(f"云端拒绝批次（HTTP {exc.code}）；请检查设备授权或云端服务。") from None
-    except urllib.error.URLError as exc:
-        # urllib hides DNS, TLS, proxy and timeout failures under the same
-        # URLError. Report only a fixed category: raw errors can expose
-        # proxy credentials, private hostnames or network details.
-        reason = exc.reason
-        if isinstance(reason, ssl.SSLCertVerificationError):
-            message = "HTTPS 证书验证失败：请检查系统时间、证书及网络代理配置"
-        elif isinstance(reason, socket.gaierror):
-            message = "DNS 域名解析失败：电脑无法解析校序域名"
-        elif isinstance(reason, TimeoutError):
-            message = "HTTPS 连接超时：请检查电脑网络或代理"
-        elif isinstance(reason, ConnectionRefusedError):
-            message = "HTTPS 连接被拒绝：请检查网络或代理"
-        elif isinstance(reason, OSError) and "tunnel connection failed" in str(reason).lower():
-            message = "代理隧道连接失败：请检查电脑代理配置"
-        else:
-            message = "网络连接失败：无法到达校序服务，请检查网络或代理"
-        raise BridgeError(message) from None
-    if (result.get("reviewStatus") != "needs_review" or
-            type(result.get("received")) is not int or
-            result["received"] != len(payload.get("records", []))):
-        raise BridgeError("云端确认数量或状态异常；未推进同步游标")
-    return result
 
 
 def choose_chats() -> list[str]:
@@ -482,44 +385,77 @@ def setup() -> None:
     if not TOKEN.fullmatch(token):
         raise BridgeError("设备凭据格式错误")
     chats = choose_chats()
+    ticktick_token = getpass.getpass("滴答清单 MCP Personal Access Token（输入不显示）：").strip()
+    if len(ticktick_token) < 20 or len(ticktick_token) > 4096 or any(c.isspace() for c in ticktick_token):
+        raise BridgeError("滴答 MCP 令牌格式无效")
     if CONFIG.exists():
-        raise BridgeError("已存在桥接配置。请先在校序中撤销旧设备，再手动备份或移走本机配置")
+        raise BridgeError("已存在桥接配置。请勿覆盖现有设备凭据；如只需更新滴答令牌，请运行 ticktick-token")
     save_json(CONFIG, {
         "schema": "xiaoxu-wechat-bridge-v1", "site": site, "deviceId": device_id,
         "chats": chats, "tokenDpapi": sealed(token.encode("utf-8")),
         "hmacDpapi": sealed(secrets.token_bytes(32)),
+        "ticktickTokenDpapi": sealed(ticktick_token.encode("utf-8")),
     })
-    print(f"本地配置完成：已选择 {len(chats)} 个群。设备凭据已由 Windows 保护；尚未上传任何消息。")
+    print(f"本地配置完成：已选择 {len(chats)} 个群。微信设备凭据和滴答令牌均由 Windows DPAPI 保护；尚未读取或同步消息。")
+
+
+def set_ticktick_token() -> None:
+    config = load_config()
+    value = getpass.getpass("滴答清单 MCP Personal Access Token（输入不显示）：").strip()
+    if len(value) < 20 or len(value) > 4096 or any(c.isspace() for c in value):
+        raise BridgeError("滴答 MCP 令牌格式无效")
+    save_json(CONFIG, {**config, "ticktickTokenDpapi": sealed(value.encode("utf-8"))})
+    print("滴答 MCP 令牌已由 Windows DPAPI 加密保存；未写入校序云端或 Git。")
+
+
+def ticktick_token(config: dict) -> str:
+    value = config.get("ticktickTokenDpapi")
+    if not isinstance(value, str) or not value:
+        raise BridgeError("尚未配置滴答 MCP 令牌；请运行 run.ps1 ticktick-token")
+    token = opened(value).decode("utf-8")
+    if len(token) < 20 or len(token) > 4096 or any(c.isspace() for c in token):
+        raise BridgeError("本机滴答 MCP 令牌无效；请重新运行 ticktick-token")
+    return token
+
+
+def sync_to_ticktick(config: dict, records: list[dict], next_state: dict) -> dict:
+    from ticktick_mcp import sync_records, TickTickError
+    token = ticktick_token(config)
+    try:
+        result = sync_records(token, records)
+    except TickTickError as exc:
+        raise BridgeError(str(exc)) from None
+    # Only per-chat read cursors remain locally. No task copy, title, content,
+    # TickTick task ID, or task status is written to the Academic OS database.
+    save_json(STATE, next_state)
+    print("滴答清单同步完成：新建 {created} 条，已存在/重复 {duplicates} 条，共处理 {total} 条。".format(**result))
+    return result
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="校序 · 微信消息候选同步（复用 Wechat-Todo，不上传原文）")
-    parser.add_argument("command", choices=("setup", "preview", "sync", "status", "verify", "ai-prepare", "ai-check", "ai-submit",
+    parser = argparse.ArgumentParser(description="校序 · 原有微信读取器 → 滴答清单 MCP（无本机 AI）")
+    parser.add_argument("command", choices=("setup", "preview", "sync", "status", "verify", "ticktick-token",
                                             "manage-enable", "manage-disable", "manage-groups", "scheduled"))
     args = parser.parse_args(argv)
     if args.command == "setup":
         setup()
         return 0
     config = load_config()
+    if args.command == "ticktick-token":
+        set_ticktick_token()
+        return 0
     if args.command == "status":
         state = read_state()
-        print(f"已选 {len(config['chats'])} 个群；上次成功处理时间戳的群数：{len(state)}")
+        configured = bool(config.get("ticktickTokenDpapi"))
+        print(f"已选 {len(config['chats'])} 个群；已保存读取游标 {len(state)} 个；滴答 MCP：{'已配置' if configured else '未配置'}")
         return 0
     if args.command == "verify":
-        # A credential-only heartbeat: no WhatsApp/WeChat message reader,
-        # no selected chat inspection, no state cursor mutation.
-        token = opened(config["tokenDpapi"]).decode("utf-8")
-        if not TOKEN.fullmatch(token):
-            raise BridgeError("本地设备凭据无效")
-        secret = opened(config["hmacDpapi"])
-        payload = {
-            "schema": VERSION, "deviceId": config["deviceId"],
-            "batchId": fingerprint(secret, "verify", secrets.token_urlsafe(18)),
-            "capturedAt": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
-            "records": [],
-        }
-        submit(config["site"], token, payload)
-        print("设备已通过校序云端身份验证；未读取或上传任何微信聊天，也未改变同步进度。")
+        from ticktick_mcp import verify as verify_ticktick, TickTickError
+        try:
+            tools = verify_ticktick(ticktick_token(config))
+        except TickTickError as exc:
+            raise BridgeError(str(exc)) from None
+        print(f"滴答 MCP 连接成功；可用工具 {len(tools)} 个。未读取微信消息，也未改变同步游标。")
         return 0
     secret = opened(config["hmacDpapi"])
     import managed_sync
@@ -532,69 +468,23 @@ def main(argv=None) -> int:
         managed_sync.configure(args.command == "manage-enable")
         return 0
     if managed_sync.local_settings() is not None:
-        if args.command.startswith("ai-"):
-            raise BridgeError("启用网页管理后，请使用受群聊范围和暂停设置约束的同步模式。")
         return managed_sync.run(config, secret, args.command)
     if args.command == "scheduled":
         now = datetime.now(CHINA)
         if not 420 <= now.hour * 60 + now.minute <= 1380:
             return 0
     cursors = read_state()
-    if args.command in ("ai-prepare", "ai-check", "ai-submit"):
-        from ai_handoff import prepare_ai, check_ai, submit_ai
-        if args.command == "ai-prepare":
-            prepare_ai(config, secret, cursors)
-        elif args.command == "ai-check":
-            check_ai(config, secret, cursors)
-        else:
-            submit_ai(config, secret, cursors)
-        return 0
     records, next_state, notes = extract_groups(config, secret, cursors)
     for note in notes:
         print(note)
-    print(f"检测到 {len(records)} 条待审核候选。规则筛选可能有误，均需在校序人工确认。")
+    print(f"规则筛选得到 {len(records)} 条微信任务候选；未调用 GPT 或其他 AI。")
     if args.command == "preview":
         for item in records[:10]:
             print("· " + item["title"] + " [" + item["deadline"]["precision"] + "]")
-        print("仅在本机预览，没有上传或推进游标。")
+        print("仅在本机预览，没有创建滴答任务或推进游标。")
         return 0
-    upload_candidates(config, secret, records, next_state)
+    sync_to_ticktick(config, records, next_state)
     return 0
-
-def upload_candidates(config: dict, secret: bytes, records: list[dict], next_state: dict, *, mode: str = 'rules') -> None:
-    token = opened(config["tokenDpapi"]).decode("utf-8")
-    if not TOKEN.fullmatch(token):
-        raise BridgeError("设备凭据无效")
-    # An empty scan must STILL reach the real server. Without this heartbeat,
-    # "同步完成" could be printed while the device never authenticated once.
-    # Server receives zero message bodies, updates the paired device's last_seen_at
-    # and acknowledges received:0. A failure never advances local checkpoints.
-    chunks = [records[i:i + 25] for i in range(0, len(records), 25)] or [[]]
-    for chunk in chunks:
-        if chunk:
-            # Stable retry ID for candidate-containing batches.
-            fingerprint_input = json.dumps(chunk, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-            batch_id = fingerprint(secret, "batch", fingerprint_input)
-            captured_at = max(x["sentAt"] for x in chunk)
-        else:
-            # Heartbeats contain no messages; fresh identity avoids a prior
-            # successful heartbeat with another timestamp being a conflict.
-            batch_id = fingerprint(secret, "heartbeat", secrets.token_urlsafe(18))
-            captured_at = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
-        payload = {"schema": VERSION, "deviceId": config["deviceId"],
-                   "batchId": batch_id, "capturedAt": captured_at, "records": chunk}
-        submit(config["site"], token, payload)
-    # Advance only when the server has acknowledged every batch (or heartbeat).
-    save_json(STATE, next_state)
-    # Metadata-only local evidence; never undo a confirmed cloud upload due to
-    # log/digest filesystem trouble. No message bodies, titles or chat names.
-    try:
-        from sync_digest import record_success
-        record_success(records, mode)
-    except (OSError, ValueError):
-        print("已确认云端同步，但本机摘要写入失败；日报可能不完整。", file=sys.stderr)
-    print("服务器已确认本次同步；请在校序「任务 → 微信待审核」中审核。"
-          if records else "服务器已确认设备在线，本次没有待审核任务。")
 
 
 def read_state() -> dict:
