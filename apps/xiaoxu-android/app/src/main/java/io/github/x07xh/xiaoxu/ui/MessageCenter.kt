@@ -225,8 +225,6 @@ fun MessageCenterPanel(
     var filterKey by rememberSaveable { mutableStateOf(MSG_FILTER_ALL) }
     var openedId by rememberSaveable { mutableStateOf<String?>(null) }
     var localSummaryExpanded by rememberSaveable { mutableStateOf(false) }
-    // Each source retains its own scroll position; switching from a long official list
-    // must never land mid-way through the much shorter WeChat review page.
     val officialListState = rememberLazyListState()
 
     val refresh: () -> Unit = { scope.launch { client.refresh() } }
