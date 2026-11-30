@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import json
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -126,7 +127,7 @@ class Client:
         listed = self.rpc("tools/list", {})
         rows = listed.get("tools", []) if isinstance(listed, dict) else []
         self.tools = {row.get("name"): row for row in rows if isinstance(row, dict) and isinstance(row.get("name"), str)}
-        required = {"list_projects", "create_project", "list_tags", "create_tag", "filter_tasks", "list_completed_tasks_by_date", "get_task_by_id", "create_task"}
+        required = {"list_projects", "create_project", "list_tags", "create_tag", "filter_tasks", "list_completed_tasks_by_date", "get_task_by_id", "create_task", "update_task"}
         missing = required - set(self.tools)
         if missing:
             raise TickTickError("滴答 MCP 缺少必要工具：" + ", ".join(sorted(missing)))
@@ -276,6 +277,187 @@ def _safe_links(value):
     return result
 
 
+
+def _markdown_text(value, limit=1000):
+    text = str(value or "")
+    text = "".join(ch if ord(ch) >= 32 and ord(ch) != 127 else " " for ch in text)
+    text = " ".join(text.split())[:limit]
+    for char in ("\\", chr(96), "*", "_", "[", "]", "<", ">"):
+        text = text.replace(char, "\\" + char)
+    return text
+
+
+def _safe_link_cards(value):
+    if not isinstance(value, list):
+        return []
+    result, seen = [], set()
+    for row in value[:MAX_LINKS]:
+        if not isinstance(row, dict):
+            continue
+        title = _markdown_text(row.get("title"), 120)
+        description = _markdown_text(row.get("description"), 240)
+        urls = _safe_links([row.get("url")]) if row.get("url") else []
+        url = urls[0] if urls else ""
+        kind = "mini_program" if row.get("kind") == "mini_program" else "link"
+        key = (title, description, url, kind)
+        if key in seen or not (title or url):
+            continue
+        seen.add(key)
+        result.append({"title": title, "description": description, "url": url, "kind": kind})
+    return result
+
+
+def _safe_attachments(value):
+    if not isinstance(value, list):
+        return []
+    result, seen = [], set()
+    for row in value[:10]:
+        if not isinstance(row, dict):
+            continue
+        raw_name = str(row.get("name") or "").strip()
+        name = re.split(r"[\\/]", raw_name)[-1]
+        name = _markdown_text(name, 180)
+        if not name or name in (".", ".."):
+            continue
+        extension = str(row.get("extension") or "").lower().lstrip(".")
+        if not re.fullmatch(r"[a-z0-9]{1,12}", extension):
+            extension = ""
+        size = row.get("sizeBytes")
+        if not isinstance(size, int) or isinstance(size, bool) or size < 0 or size > 2**53:
+            size = None
+        available = row.get("localAvailable") is True
+        key = (name, extension, size)
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append({
+            "name": name, "extension": extension,
+            "sizeBytes": size, "localAvailable": available,
+        })
+    return result
+
+
+def _format_size(size):
+    if not isinstance(size, int) or size < 0:
+        return ""
+    if size >= 1024 * 1024:
+        return f"{size / (1024 * 1024):.1f} MB"
+    if size >= 1024:
+        return f"{size / 1024:.0f} KB"
+    return f"{size} B"
+
+
+def _resource_lines(record):
+    cards = _safe_link_cards(record.get("linkCards"))
+    attachments = _safe_attachments(record.get("attachments"))
+    lines, card_urls = [], set()
+    for card in cards:
+        title = card["title"] or "打开链接"
+        if card["url"]:
+            card_urls.add(card["url"])
+            line = f"- [{title}]({card['url']})"
+        else:
+            line = "- " + title + "（小程序）"
+        if card["description"]:
+            line += " · " + card["description"]
+        lines.append(line)
+    for url in _safe_links(record.get("links")):
+        if url not in card_urls:
+            lines.append(f"- [打开链接]({url})")
+    extension_labels = {
+        "pdf": "PDF", "doc": "Word", "docx": "Word",
+        "ppt": "PPT", "pptx": "PPT", "xls": "Excel",
+        "xlsx": "Excel", "txt": "TXT",
+    }
+    for item in attachments:
+        ext = item["extension"]
+        label = extension_labels.get(ext, ext.upper() if ext else "文件")
+        status = "本机已找到" if item["localAvailable"] else "本机未找到"
+        size = _format_size(item["sizeBytes"])
+        detail = " · ".join(part for part in (label, status, size) if part)
+        lines.append("- " + chr(96) + item["name"] + chr(96) + "（" + detail + "）")
+    return list(dict.fromkeys(lines))
+
+
+def _format_markdown_content(record, marker):
+    chat = _markdown_text(record.get("chatLabel") or "已授权微信群", 80)
+    sender = _markdown_text(record.get("senderName") or "发言人未识别", 80)
+    sent_at = _markdown_text(record.get("sentAt") or "", 40)
+    source_messages = record.get("sourceMessages")
+    if not isinstance(source_messages, list) or not source_messages:
+        source_messages = [record.get("sourceMessage") or record.get("title") or ""]
+    source_messages = [
+        _markdown_text(item, 1200) for item in source_messages if str(item or "").strip()
+    ]
+    lines = [f"来源：{chat} · {sender} · {sent_at}"]
+    if source_messages:
+        lines.extend(["", "内容：" + "；".join(source_messages)])
+    deadline = record.get("deadline")
+    if isinstance(deadline, dict) and deadline.get("precision") == "date":
+        day = str(deadline.get("date") or "")
+        try:
+            datetime.strptime(day, "%Y-%m-%d")
+            lines.extend(["", "截止：" + day])
+        except ValueError:
+            pass
+    resources = _resource_lines(record)
+    if resources:
+        lines.extend(["", "资料：", *resources])
+    lines.extend(["", marker])
+    return "\n".join(lines)[:6000]
+
+
+def _find_existing_task(client, record, marker, open_tasks, completed_tasks):
+    title = " ".join(str(record.get("title") or "").split()).casefold()
+    for row in [*open_tasks, *completed_tasks]:
+        if not isinstance(row, dict):
+            continue
+        content = str(row.get("content") or row.get("desc") or "")
+        if marker in content:
+            return row
+        row_title = " ".join(str(row.get("title") or "").split()).casefold()
+        if title and row_title == title:
+            detail = _task_detail(client, row)
+            detail_content = str((detail or {}).get("content") or (detail or {}).get("desc") or "")
+            if marker in detail_content:
+                return {**row, **detail}
+    return None
+
+
+def _append_missing_resources(client, existing, record, marker):
+    task_id = existing.get("id") or existing.get("taskId")
+    if not isinstance(task_id, str) or not task_id:
+        return False
+    if existing.get("status") not in (None, 0):
+        return False
+    detail = existing
+    content = str(detail.get("content") or detail.get("desc") or "")
+    if marker not in content:
+        expanded = _task_detail(client, existing)
+        if not expanded:
+            return False
+        detail = {**existing, **expanded}
+        content = str(detail.get("content") or detail.get("desc") or "")
+    if marker not in content:
+        return False
+    missing = [line for line in _resource_lines(record) if line not in content]
+    if not missing:
+        return False
+    updated_content = content.rstrip() + "\n\n补充资料：\n" + "\n".join(missing)
+    task = {"id": task_id, "content": updated_content, "kind": "TEXT"}
+    project_id = detail.get("projectId") or existing.get("projectId")
+    if isinstance(project_id, str) and project_id:
+        task["projectId"] = project_id
+    client.call("update_task", {
+        "task_id": task_id, "task": task, "client_timezone": CLIENT_TZ
+    })
+    return True
+
+
+def _already_exists(client, record, marker, open_tasks, completed_tasks):
+    return _find_existing_task(client, record, marker, open_tasks, completed_tasks) is not None
+
+
 def _due_date(deadline):
     if not isinstance(deadline, dict) or deadline.get("precision") != "date":
         return None
@@ -305,32 +487,24 @@ def sync_records(token, records, *, client_factory=Client):
     completed_tasks = _items(client.call("list_completed_tasks_by_date", {
         "search": {"startDate": start, "endDate": end}, "client_timezone": CLIENT_TZ
     }))
-    created = duplicates = 0
+    created = duplicates = updated = 0
     for record in records:
         message_key = record.get("messageKey")
         title = str(record.get("title") or "").strip()
         if not isinstance(message_key, str) or not message_key or not title:
             raise TickTickError("微信候选缺少稳定消息标识或标题；本轮未推进游标")
         marker = _marker(message_key)
-        if _already_exists(client, record, marker, open_tasks, completed_tasks):
+        existing = _find_existing_task(client, record, marker, open_tasks, completed_tasks)
+        if existing is not None:
             duplicates += 1
+            if _append_missing_resources(client, existing, record, marker):
+                updated += 1
             continue
         sent_at = str(record.get("sentAt") or "")
         source_text = str(record.get("sourceMessage") or "").strip()
         chat = str(record.get("chatLabel") or "已授权微信群")
         links = _safe_links(record.get("links"))
-        content_lines = [
-            "状态：待人工确认",
-            "来源群聊：" + chat,
-            "消息时间：" + sent_at,
-            marker,
-            "【脱敏后的消息摘要】",
-            source_text[:3000] if source_text else title,
-        ]
-        if links:
-            content_lines.extend(["【已过滤敏感参数的消息链接】", *links])
-        content_lines.append("【校序筛选】本地规则命中；任务性质和日期仍需核实。")
-        content = "\n".join(content_lines)
+        content = _format_markdown_content(record, marker)
         task = {
             "title": title[:200],
             "projectId": project_id,
@@ -353,7 +527,7 @@ def sync_records(token, records, *, client_factory=Client):
         created += 1
         open_tasks.append({"id": result.get("id") or result.get("taskId"),
                            "title": title, "content": content, "status": 0})
-    return {"created": created, "duplicates": duplicates, "total": len(records)}
+    return {"created": created, "updated": updated, "duplicates": duplicates, "total": len(records)}
 
 
 def verify(token):
