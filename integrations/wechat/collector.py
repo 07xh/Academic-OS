@@ -1087,44 +1087,51 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
         max_ts = old
         text_events, resource_events = [], []
         group_key = fingerprint(secret, "chat", chat)
-        for row in reader(chat, since):
-            event = _normalise_reader_event(row)
-            total += 1
-            if total > MAX_ROWS_PER_CHAT:
-                raise BridgeError("群消息量超过本轮上限；请缩小首次同步范围")
-            ts = int(event["sentTs"])
-            max_ts = max(max_ts, ts)
-            event["chatKey"] = group_key
-            event["chatLabel"] = contract_text(chat, 80)
-            identity = event.get("senderIdentity") or event.get("senderName")
-            event["senderKey"] = fingerprint(secret, "sender", chat, identity) if identity else ""
-            event["senderRole"] = next((
-                item["role"] for item in sender_roles
-                if isinstance(item, dict) and item.get("groupKey") == group_key
-                and isinstance(item.get("senderName"), str)
-                and item["senderName"].casefold() == str(event.get("senderName") or "").casefold()
-            ), "")
-            event["messageKey"] = fingerprint(
-                secret, "msg", chat, event["shard"], event["localId"], ts
+        try:
+            for row in reader(chat, since):
+                event = _normalise_reader_event(row)
+                total += 1
+                if total > MAX_ROWS_PER_CHAT:
+                    raise BridgeError("群消息量超过本轮上限；请缩小首次同步范围")
+                ts = int(event["sentTs"])
+                max_ts = max(max_ts, ts)
+                event["chatKey"] = group_key
+                event["chatLabel"] = contract_text(chat, 80)
+                identity = event.get("senderIdentity") or event.get("senderName")
+                event["senderKey"] = fingerprint(secret, "sender", chat, identity) if identity else ""
+                event["senderRole"] = next((
+                    item["role"] for item in sender_roles
+                    if isinstance(item, dict) and item.get("groupKey") == group_key
+                    and isinstance(item.get("senderName"), str)
+                    and item["senderName"].casefold() == str(event.get("senderName") or "").casefold()
+                ), "")
+                event["messageKey"] = fingerprint(
+                    secret, "msg", chat, event["shard"], event["localId"], ts
+                )
+                if event["kind"] in ("text", "reference"):
+                    text_total += 1
+                    scope_text = event["text"]
+                    if event.get("quotedText"):
+                        scope_text = str(event["quotedText"]) + "\\n" + scope_text
+                    scope_status, scope_reason = evaluate_scope(scope_text, scope)
+                    if scope_status == "out_of_scope":
+                        scope_excluded += 1
+                        continue
+                    event["scopeStatus"] = scope_status
+                    event["scopeReason"] = scope_reason
+                    text_events.append(event)
+                elif event["kind"] in ("file", "link"):
+                    resource_total += 1
+                    resource_events.append(event)
+            candidates.extend(_merge_candidate_events(text_events, resource_events, secret, config_rules))
+            next_cursors[chat] = max_ts or now_ts
+            summary.append(f"已选群：扫描 {total} 条消息（文字 {text_total}，资料 {resource_total}，范围排除 {scope_excluded}）")
+        except Exception as exc:
+            # A failed chat keeps its previous cursor; other authorized chats
+            # continue and can still be synchronized in this run.
+            summary.append(
+                f"群读取失败：{contract_text(chat, 80)}；保留旧游标（{type(exc).__name__}）"
             )
-            if event["kind"] in ("text", "reference"):
-                text_total += 1
-                scope_text = event["text"]
-                if event.get("quotedText"):
-                    scope_text = str(event["quotedText"]) + "\\n" + scope_text
-                scope_status, scope_reason = evaluate_scope(scope_text, scope)
-                if scope_status == "out_of_scope":
-                    scope_excluded += 1
-                    continue
-                event["scopeStatus"] = scope_status
-                event["scopeReason"] = scope_reason
-                text_events.append(event)
-            elif event["kind"] in ("file", "link"):
-                resource_total += 1
-                resource_events.append(event)
-        candidates.extend(_merge_candidate_events(text_events, resource_events, secret, config_rules))
-        next_cursors[chat] = max_ts or now_ts
-        summary.append(f"已选群：扫描 {total} 条消息（文字 {text_total}，资料 {resource_total}，范围排除 {scope_excluded}）")
     unique = {item["candidateKey"]: item for item in candidates}
     ordered = sorted(unique.values(), key=lambda item: (int(item["sentAtTs"]), item["candidateKey"]))
     return _merge_duplicate_notices(ordered), next_cursors, summary
