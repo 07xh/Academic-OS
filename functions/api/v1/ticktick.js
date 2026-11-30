@@ -5,7 +5,7 @@ import {
 
 function safeMutation(request) {
   const origin = request.headers.get('origin');
-  return !(origin && origin !== new URL(request.url).origin) &&
+  return origin === new URL(request.url).origin &&
     request.headers.get('sec-fetch-site') !== 'cross-site';
 }
 async function readJson(request, limit = 8192) {
