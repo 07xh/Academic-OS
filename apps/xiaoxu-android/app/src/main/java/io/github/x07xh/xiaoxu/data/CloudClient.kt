@@ -233,12 +233,12 @@ class CloudClient(context: Context) {
             requestMethod = method
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Cache-Control", "no-store")
+            if (method != "GET" && method != "HEAD") setRequestProperty("Origin", BASE)
             if (authenticated) {
                 val token = boundSessionToken ?: session.load()
                 if (token != null) setRequestProperty("Cookie", COOKIE_NAME + "=" + token)
             }
             if (body != null) {
-                setRequestProperty("Origin", BASE)
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 doOutput = true
             }
@@ -1152,7 +1152,7 @@ class CloudClient(context: Context) {
         state = state.copy(tickTickBusy = true, tickTickMessage = null)
         return try {
             val r = withContext(Dispatchers.IO) {
-                request("/api/v1/ticktick", "DELETE", JSONObject(), authenticated = true)
+                request("/api/v1/ticktick", "DELETE", authenticated = true)
             }
             if (epoch != sessionEpoch) return false
             if (r.code != 200 || r.json.optBoolean("connected")) {
