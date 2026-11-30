@@ -77,6 +77,40 @@ def verify_policy(value):
     rev, pending = value.get("revision"), value.get("request")
     if not isinstance(policy, dict) or type(rev) is not int or rev < 1 or type(pending) is not int or pending < 0:
         raise bridge.BridgeError("云端采集策略无效。")
+
+    # Backward compatibility with the already-deployed main-branch control API.
+    # Its original policy contract contains only the six scheduling/group fields.
+    # Fill the newer optional rule/scope fields with the same safe defaults used
+    # by the current server; reject partial or unknown schema combinations.
+    base_keys = {"enabled", "days", "start", "end", "interval", "disabledGroups"}
+    role_rule_keys = base_keys | {"senderRoles", "rules"}
+    current_keys = role_rule_keys | {"scope"}
+    policy_keys = set(policy)
+    if policy_keys == base_keys:
+        policy = {
+            **policy,
+            "senderRoles": [],
+            "scope": {
+                "school": "", "campus": "", "grade": "", "major": "", "class": "",
+                "ownRoles": [], "excludePhrases": [],
+            },
+            "rules": {
+                "extraHomework": [], "extraExam": [], "extraSignup": [],
+                "extraActivity": [], "ignorePhrases": [],
+                "associationSeconds": 180, "duplicateWindowDays": 7,
+            },
+        }
+    elif policy_keys == role_rule_keys:
+        policy = {
+            **policy,
+            "scope": {
+                "school": "", "campus": "", "grade": "", "major": "", "class": "",
+                "ownRoles": [], "excludePhrases": [],
+            },
+        }
+    elif policy_keys != current_keys:
+        raise bridge.BridgeError("云端采集策略版本不兼容；本轮未读取群聊。")
+
     days, disabled = policy.get("days"), policy.get("disabledGroups")
     start, end, interval = policy.get("start"), policy.get("end"), policy.get("interval")
     sender_roles, rules, scope = policy.get("senderRoles"), policy.get("rules"), policy.get("scope")
