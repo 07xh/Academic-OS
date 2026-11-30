@@ -164,6 +164,26 @@ class CollectorTests(TestCase):
         self.assertTrue(all(len(c["candidateKey"]) == 43 for c in a))
         self.assertTrue(all("sender" not in c and "rawMessage" not in c for c in a))
 
+    def test_sent_time_is_beijing_and_sorted_by_original_unix_timestamp(self):
+        ts = int(datetime(2026, 11, 4, 4, 0, 0, tzinfo=timezone.utc).timestamp())
+
+        def reader(name, cutoff):
+            # Deliberately return rows out of order; output must use the source
+            # Unix timestamp rather than the formatted display string.
+            yield ("shard", 12, ts + 1, "11月6日提交电路实验报告")
+            yield ("shard", 11, ts, "11月6日提交电路实验报告")
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["课程群"]}, b"beijing-time-test-key", {},
+            reader=reader, now_ts=ts + 10
+        )
+        self.assertEqual([row["sentAt"] for row in records], [
+            "2026-11-04 12:00:00",
+            "2026-11-04 12:00:01",
+        ])
+        self.assertEqual([row["sentAtTs"] for row in records], [ts, ts + 1])
+        self.assertEqual(len({row["messageKey"] for row in records}), 2)
+
     def test_watermark_overlap(self):
         ts = 1793764800
         def reader(name, cutoff):
