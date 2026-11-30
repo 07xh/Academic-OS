@@ -169,19 +169,19 @@ class CollectorTests(TestCase):
             row = {"candidateKey": "a"*43, "sentAt": "2026-11-04T04:00:00Z"}
             try:
                 with patch.object(bridge, "load_config", return_value=cfg), \
-                     patch.object(bridge, "opened", side_effect=[b"private-hmac", ("wxu_" + "b"*43).encode()]), \
+                     patch.object(bridge, "opened", return_value=b"private-hmac"), \
                      patch.object(bridge, "extract_groups",
                          return_value=([row], {"课程群": 1000}, ["synthetic"])) ,\
-                     patch.object(bridge, "submit", side_effect=bridge.BridgeError("offline")):
+                     patch.object(bridge, "sync_to_ticktick", side_effect=bridge.BridgeError("offline")):
                     with self.assertRaises(bridge.BridgeError):
                         bridge.main(["sync"])
                 self.assertFalse(bridge.STATE.exists(),
                                  "network failure must not advance the local checkpoint")
                 with patch.object(bridge, "load_config", return_value=cfg), \
-                     patch.object(bridge, "opened", side_effect=[b"private-hmac", ("wxu_" + "b"*43).encode()]), \
+                     patch.object(bridge, "opened", return_value=b"private-hmac"), \
                      patch.object(bridge, "extract_groups",
                          return_value=([row], {"课程群": 1000}, ["synthetic"])) ,\
-                     patch.object(bridge, "submit", return_value={"reviewStatus":"needs_review"}):
+                     patch.object(bridge, "sync_to_ticktick", return_value={"created": 1, "duplicates": 0, "total": 1}):
                     bridge.main(["sync"])
                 self.assertEqual(json.loads(bridge.STATE.read_text()), {"课程群": 1000})
             finally:
