@@ -4,6 +4,7 @@
  */
 import {api,remoteRows,localWrangler} from './bootstrap-academic-d1-production.mjs';
 import {exactProductionDatabase} from './audit-academic-d1-production.mjs';
+import {ensureTickTickSchema} from './ensure-ticktick-schema.mjs';
 
 const TABLES=['academic_wechat_devices','academic_wechat_batches','academic_wechat_candidates'];
 const COLUMNS={
