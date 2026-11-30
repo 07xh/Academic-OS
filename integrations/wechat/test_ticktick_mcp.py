@@ -8,6 +8,10 @@ class FakeClient:
         self.token = token
         self.calls = []
         self.projects = [{"id": "project-review", "name": ticktick_mcp.REVIEW_PROJECT}]
+        self.tags = [
+            {"name": ticktick_mcp.REVIEW_TAG},
+            {"name": ticktick_mcp.SOURCE_TAG},
+        ]
         self.created_projects = []
         self.open_tasks = []
         self.completed_tasks = []
@@ -28,9 +32,11 @@ class FakeClient:
             self.projects.append(project)
             return project
         if name == "list_tags":
-            return {"result": [{"name": ticktick_mcp.REVIEW_TAG}]}
+            return {"result": list(self.tags)}
         if name == "create_tag":
-            return {"name": ticktick_mcp.REVIEW_TAG}
+            tag = args["tag"]
+            self.tags.append({"name": tag["name"], "label": tag["label"]})
+            return {"name": tag["name"]}
         if name == "filter_tasks":
             return {"result": list(self.open_tasks)}
         if name == "list_completed_tasks_by_date":
@@ -97,7 +103,7 @@ class TickTickMcpTests(unittest.TestCase):
         task = self.clients[0].created[0]
         self.assertEqual(task["title"], "提交高数作业")
         self.assertEqual(task["projectId"], "project-review")
-        self.assertEqual(task["tags"], [ticktick_mcp.REVIEW_TAG])
+        self.assertEqual(task["tags"], [ticktick_mcp.SOURCE_TAG, ticktick_mcp.REVIEW_TAG])
         self.assertIn("来源：高数课程群 · 张老师 · 2026-11-30 18:00:00", task["content"])
         self.assertIn("内容：周五前提交高数作业", task["content"])
         self.assertIn("[打开链接](https://school.example/report)", task["content"])
@@ -113,6 +119,22 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertIn("list_completed_tasks_by_date", names)
         self.assertIn("create_task", names)
         self.assertNotIn("search", names)
+
+    def test_creates_permanent_source_tag_when_missing(self):
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.tags = [{"name": ticktick_mcp.REVIEW_TAG}]
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
+        self.assertEqual(result["created"], 1)
+        created = [args["tag"]["name"] for name, args in clients[0].calls if name == "create_tag"]
+        self.assertEqual(created, [ticktick_mcp.SOURCE_TAG])
+        self.assertEqual(clients[0].created[0]["tags"],
+                         [ticktick_mcp.SOURCE_TAG, ticktick_mcp.REVIEW_TAG])
 
     def test_creates_review_project_once_when_missing(self):
         client_holder = []
