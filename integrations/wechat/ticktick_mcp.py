@@ -235,6 +235,13 @@ def _marker(message_key):
     return SOURCE_MARKER + str(message_key) + "】"
 
 
+def _notice_marker(notice_key):
+    key = str(notice_key or "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{20,80}", key):
+        return ""
+    return "【校序微信通知ID:" + key + "】"
+
+
 def _already_exists(client, record, marker, open_tasks, completed_tasks):
     # The remote search tool can return empty results for existing tasks.
     # Prefer the stable source marker in active/completed task content. If a
@@ -407,7 +414,7 @@ def _resource_lines(record):
     return list(dict.fromkeys(lines))
 
 
-def _format_markdown_content(record, marker):
+def _format_markdown_content(record, marker, notice_marker=""):
     chat = _markdown_text(record.get("chatLabel") or "已授权微信群", 80)
     sender = _markdown_text(record.get("senderName") or "发言人未识别", 80)
     sent_at = _markdown_text(record.get("sentAt") or "", 40)
@@ -432,29 +439,31 @@ def _format_markdown_content(record, marker):
     if resources:
         lines.extend(["", "资料：", *resources])
     marker_block = "\n\n" + marker
+    if notice_marker:
+        marker_block += "\n" + notice_marker
     body = "\n".join(lines)
     body = body[:max(0, 6000 - len(marker_block))]
     return body.rstrip() + marker_block
 
 
-def _find_existing_task(client, record, marker, open_tasks, completed_tasks):
+def _find_existing_task(client, record, marker, open_tasks, completed_tasks, notice_marker=""):
     title = " ".join(str(record.get("title") or "").split()).casefold()
     for rows, completed in ((open_tasks, False), (completed_tasks, True)):
         for row in rows:
             if not isinstance(row, dict):
                 continue
             content = str(row.get("content") or row.get("desc") or "")
-            if marker in content:
+            if marker in content or (notice_marker and notice_marker in content):
                 return {**row, "_xiaoxuCompleted": completed}
             row_title = " ".join(str(row.get("title") or "").split()).casefold()
             if title and row_title == title:
                 detail = _task_detail(client, row)
                 detail_content = str((detail or {}).get("content") or (detail or {}).get("desc") or "")
-                if marker in detail_content:
+                if marker in detail_content or (notice_marker and notice_marker in detail_content):
                     return {**row, **detail, "_xiaoxuCompleted": completed}
     return None
 
-def _append_missing_resources(client, existing, record, marker):
+def _append_missing_resources(client, existing, record, marker, notice_marker=""):
     task_id = existing.get("id") or existing.get("taskId")
     if not isinstance(task_id, str) or not task_id:
         return False
@@ -462,19 +471,34 @@ def _append_missing_resources(client, existing, record, marker):
         return False
     detail = existing
     content = str(detail.get("content") or detail.get("desc") or "")
-    if marker not in content:
+    if marker not in content and (not notice_marker or notice_marker not in content):
         expanded = _task_detail(client, existing)
         if not expanded:
             return False
         detail = {**existing, **expanded}
         content = str(detail.get("content") or detail.get("desc") or "")
+    if marker not in content and (not notice_marker or notice_marker not in content):
+        return False
+
+    additions = []
     if marker not in content:
+        sent_at = _markdown_text(record.get("sentAt") or "", 40)
+        source = _markdown_text(record.get("sourceMessage") or record.get("title") or "", 320)
+        line = "再次通知：" + sent_at + (" · " + source if source else "")
+        if line not in content:
+            additions.append(line)
+        additions.append(marker)
+    if notice_marker and notice_marker not in content:
+        additions.append(notice_marker)
+
+    missing_resources = [line for line in _resource_lines(record) if line not in content]
+    if missing_resources:
+        additions.extend(["补充资料：", *missing_resources])
+    if not additions:
         return False
-    missing = [line for line in _resource_lines(record) if line not in content]
-    if not missing:
-        return False
-    updated_content = content.rstrip() + "\n\n补充资料：\n" + "\n".join(missing)
-    task = {"id": task_id, "content": updated_content, "kind": "TEXT"}
+
+    updated_content = content.rstrip() + "\n\n" + "\n".join(additions)
+    task = {"id": task_id, "content": updated_content[:6000], "kind": "TEXT"}
     project_id = detail.get("projectId") or existing.get("projectId")
     if isinstance(project_id, str) and project_id:
         task["projectId"] = project_id
@@ -483,9 +507,8 @@ def _append_missing_resources(client, existing, record, marker):
     })
     return True
 
-
-def _already_exists(client, record, marker, open_tasks, completed_tasks):
-    return _find_existing_task(client, record, marker, open_tasks, completed_tasks) is not None
+def _already_exists(client, record, marker, open_tasks, completed_tasks, notice_marker=""):
+    return _find_existing_task(client, record, marker, open_tasks, completed_tasks, notice_marker) is not None
 
 
 def _due_date(deadline):
@@ -524,13 +547,14 @@ def sync_records(token, records, *, client_factory=Client):
         if not isinstance(message_key, str) or not message_key or not title:
             raise TickTickError("微信候选缺少稳定消息标识或标题；本轮未推进游标")
         marker = _marker(message_key)
-        existing = _find_existing_task(client, record, marker, open_tasks, completed_tasks)
+        notice_marker = _notice_marker(record.get("noticeKey"))
+        existing = _find_existing_task(client, record, marker, open_tasks, completed_tasks, notice_marker)
         if existing is not None:
             duplicates += 1
-            if _append_missing_resources(client, existing, record, marker):
+            if _append_missing_resources(client, existing, record, marker, notice_marker):
                 updated += 1
             continue
-        content = _format_markdown_content(record, marker)
+        content = _format_markdown_content(record, marker, notice_marker)
         task = {
             "title": title[:200],
             "projectId": project_id,
