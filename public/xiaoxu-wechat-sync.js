@@ -126,7 +126,7 @@
    '<div class="config-row"><div><strong>微信明确任务自动接入</strong><div class="small muted">'+
    (tickTick.autoSyncEnabled?'已开启；新任务自动进入校序并同步':'已暂停；保留现有手动审核和同步')+
    '</div></div><button type="button" class="'+(tickTick.autoSyncEnabled?'secondary':'primary')+'" data-xu-tick-toggle'+
-   (!hasProject||busy?' disabled':'')+'>'+(tickTick.autoSyncEnabled?'暂停自动接入':'开启自动接入')+'</button></div>'+
+   ((!hasProject&&!tickTick.autoSyncEnabled)||busy?' disabled':'')+'>'+(tickTick.autoSyncEnabled?'暂停自动接入':'开启自动接入')+'</button></div>'+
    last+
    '<div class="button-row"><button type="button" class="secondary" data-xu-tick-sync'+
    (!hasProject||busy?' disabled':'')+'>立即同步已审核任务</button></div></details>';
@@ -253,9 +253,13 @@
    });return;
   }
   if(button.hasAttribute('data-xu-tick-save')||button.hasAttribute('data-xu-tick-toggle')){
-   const selected=document.querySelector('[data-xu-tick-project]')?.value||tickTick?.targetProjectId||'';
    const enabled=button.hasAttribute('data-xu-tick-toggle')?
     !tickTick?.autoSyncEnabled:(tickTick?.autoSyncEnabled===true);
+   const selected=enabled?
+    (document.querySelector('[data-xu-tick-project]')?.value||tickTick?.targetProjectId||''):
+    (button.hasAttribute('data-xu-tick-toggle')?
+     (tickTick?.targetProjectId||''):
+     (document.querySelector('[data-xu-tick-project]')?.value||tickTick?.targetProjectId||''));
    if(enabled&&!selected){error='请先选择目标滴答清单';update();return;}
    void mutate(async turn=>{
     const result=await tickRequest('settings','POST',{
