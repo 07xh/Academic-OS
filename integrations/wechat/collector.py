@@ -31,7 +31,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from message_enrichment import parse_app_message
+from attachment_text import extract_attachment_text
+from message_enrichment import parse_app_message, resolve_exact_local_file
 
 CHINA = timezone(timedelta(hours=8))
 DEFAULT_SITE = "https://dorm-os-dk9.pages.dev"
@@ -610,7 +611,19 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                             if parsed.get("description"):
                                 parsed["description"] = redact_message(parsed["description"], 300)
                             if parsed["kind"] == "file":
-                                parsed["name"] = redact_message(parsed.get("name", ""), 180)
+                                raw_filename = parsed.get("name", "")
+                                local_file = resolve_exact_local_file(
+                                    table["db_path"], int(ts), raw_filename
+                                )
+                                parsed["localAvailable"] = local_file is not None
+                                if local_file is not None:
+                                    extracted = extract_attachment_text(local_file, parsed.get("extension", ""))
+                                    parsed["textStatus"] = extracted["status"]
+                                    if extracted.get("text"):
+                                        parsed["textPreview"] = redact_message(extracted["text"], 320)
+                                else:
+                                    parsed["textStatus"] = "local_missing"
+                                parsed["name"] = redact_message(raw_filename, 180)
                                 yield {**common, "kind": "file", "attachment": parsed}
                             else:
                                 yield {**common, "kind": "link", "linkCard": parsed}
@@ -720,7 +733,7 @@ def sync_to_ticktick(config: dict, records: list[dict], next_state: dict) -> dic
     # Only per-chat read cursors remain locally. No task copy, title, content,
     # TickTick task ID, or task status is written to the Academic OS database.
     save_json(STATE, next_state)
-    print("滴答清单同步完成：新建 {created} 条，已存在/重复 {duplicates} 条，共处理 {total} 条。".format(**result))
+    print("滴答清单同步完成：新建 {created} 条，补充资料 {updated} 条，已存在/重复 {duplicates} 条，共处理 {total} 条。".format(created=result.get("created", 0), updated=result.get("updated", 0), duplicates=result.get("duplicates", 0), total=result.get("total", 0)))
     return result
 
 
