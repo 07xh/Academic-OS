@@ -124,6 +124,39 @@ class ManagedSyncTests(unittest.TestCase):
             upload.assert_not_called()
             self.assertEqual(history[-1]["state"], "local_off")
 
+    def test_managed_preview_shows_candidate_details_without_upload_or_checkpoint(self):
+        record = {
+            "chatKey": self.first, "chatLabel": "高数", "senderName": "张老师",
+            "sentAt": "2026-11-30 18:20:00", "kind": "homework",
+            "title": "周五前提交实验报告",
+            "deadline": {"precision": "date", "date": "2026-12-04"},
+            "action": "create",
+        }
+        history = []
+
+        def request(_config, _token, payload):
+            history.append(payload)
+            return {"revision": 3, "policy": self.policy, "request": 0}
+
+        with patch.object(managed, "managed_lock", return_value=nullcontext()), \
+                patch.object(managed, "local_settings", return_value={"active": True}), \
+                patch.object(managed, "request", side_effect=request), \
+                patch.object(managed.bridge, "opened", return_value=b"wxu_" + b"q" * 43), \
+                patch.object(managed.bridge, "read_state", return_value={}), \
+                patch.object(managed.bridge, "extract_groups",
+                             return_value=([record], {}, [])), \
+                patch.object(managed.bridge, "print_preview") as preview, \
+                patch.object(managed.bridge, "sync_to_ticktick") as upload, \
+                patch.object(managed.bridge, "save_json") as save:
+            managed.run(self.config, self.key, "preview")
+
+        preview.assert_called_once_with([record])
+        upload.assert_not_called()
+        save.assert_not_called()
+        self.assertEqual(history, [{"op": "poll", "groups": [
+            {"key": self.first, "label": "高数"}, {"key": self.second, "label": "制图"}
+        ]}])
+
     def test_invalid_policy_refused_before_reading(self):
         self.policy["interval"] = 1
         with self.assertRaises(managed.bridge.BridgeError):
