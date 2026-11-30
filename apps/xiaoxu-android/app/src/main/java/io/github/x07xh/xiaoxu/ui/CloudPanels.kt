@@ -336,7 +336,11 @@ private fun TickTickPanel(client: CloudClient, state: CloudUiState) {
                         enabled = !state.tickTickBusy &&
                             (selectedProject != null || !state.tickTick?.targetProjectId.isNullOrBlank()),
                         onCheckedChange = { enabled ->
-                            val projectId = selectedProject?.id ?: state.tickTick?.targetProjectId
+                            val projectId = if (enabled) {
+                                selectedProject?.id ?: state.tickTick?.targetProjectId
+                            } else {
+                                state.tickTick?.targetProjectId
+                            }
                             scope.launch {
                                 client.saveTickTickAutomationSettings(projectId, enabled)
                             }
