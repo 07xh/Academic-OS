@@ -8,7 +8,8 @@
   '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
  }[c]));
  const safeId=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{12,128}$/.test(v);
- let devices=[],candidates=[],loaded=false,busy=false,error='',note='',opened=false,devicesOpen=false;
+ let devices=[],candidates=[],loaded=false,busy=false,error='',note='',opened=false,devicesOpen=false,tickOpened=false;
+ let tickTick=null,tickProjects=[],tickUnavailable=false,tickProjectError='';
  let oneTimeToken=null,tokenDevice=null,epoch=0,lastReadAt=0;
  let monitorDevices=new Map(),monitorUnavailable=false;
  const AUTO_REFRESH_MS=2*60*1000;
@@ -36,10 +37,33 @@
   }
   return data;
  }
+ async function tickRequest(path='',method='GET',payload){
+  const url='/api/v1/ticktick'+(path?'/'+path:'');
+  const res=await fetch(url,{
+   method,credentials:'same-origin',cache:'no-store',redirect:'error',
+   headers:{accept:'application/json',
+    ...(method!=='GET'?{'content-type':'application/json',origin:location.origin}:{})},
+   ...(payload!==undefined?{body:JSON.stringify(payload)}:{})
+  });
+  if(!(res.headers.get('content-type')||'').includes('application/json'))
+   throw Error('滴答清单接口暂不可用');
+  const data=await res.json();
+  if(!res.ok){
+   const messages={
+    connection_not_found:'请先在校序 App 连接滴答清单',
+    ticktick_project_not_found:'目标清单不存在，请刷新后重新选择',
+    invalid_automation_settings:'请先选择目标清单',
+    ticktick_unauthorized:'滴答清单授权失效，请重新连接'
+   };
+   throw Error(messages[data.error]||'滴答清单操作失败，请刷新后重试');
+  }
+  return data;
+ }
  function disconnect(){
   epoch++;devices=[];candidates=[];loaded=false;busy=false;error='';note='';
-  oneTimeToken=null;tokenDevice=null;opened=false;devicesOpen=false;lastReadAt=0;
+  oneTimeToken=null;tokenDevice=null;opened=false;devicesOpen=false;tickOpened=false;lastReadAt=0;
   monitorDevices=new Map();monitorUnavailable=false;
+  tickTick=null;tickProjects=[];tickUnavailable=false;tickProjectError='';
   update();
  }
  function when(t){
@@ -74,6 +98,35 @@
   const age=Date.now()-seen;
   const ago=age>90*60*1000?'超过90分钟未收到新同步 · ':'云端已验证同步 · ';
   return ago+'上次 '+when(dev.lastSeenAt);
+ }
+ function tickPanel(){
+  if(!loaded)return '';
+  if(tickUnavailable)return '<details class="xu-wc-tick"'+(tickOpened?' open':'')+'><summary>滴答清单自动接入</summary>'+
+   '<p class="small muted">滴答清单连接状态暂不可用。请确认 D1 迁移 0021–0022 已完成，并在校序 App 中验证滴答清单连接。</p></details>';
+  if(!tickTick?.connected)return '<details class="xu-wc-tick"'+(tickOpened?' open':'')+'><summary>滴答清单自动接入</summary>'+
+   '<p class="small muted">尚未在校序绑定滴答清单。请先在校序 App「我的 → 数据连接」完成独立授权；此处不会复用 ChatGPT 的账号授权。</p></details>';
+  const current=tickTick.targetProjectId||'';
+  const options=tickProjects.map(project=>'<option value="'+esc(project.id)+'"'+
+   (project.id===current?' selected':'')+'>'+esc(project.name)+'</option>').join('');
+  const hasProject=!!current&&tickProjects.some(project=>project.id===current);
+  const last=tickTick.lastAutoSyncAt?
+   '<p class="small muted">最近自动同步：'+when(tickTick.lastAutoSyncAt)+' · '+esc(tickTick.lastAutoSyncResult||'状态未知')+
+    (tickTick.lastAutoSyncError?' · '+esc(tickTick.lastAutoSyncError):'')+'</p>':
+   '<p class="small muted">尚无自动同步记录</p>';
+  return '<details class="xu-wc-tick"'+(tickOpened?' open':'')+'><summary>滴答清单自动接入</summary>'+
+   '<p class="small muted">明确的微信任务可自动进入校序并同步到指定清单；模糊消息仍留在待审核列表。</p>'+
+   (tickProjectError?'<p class="small" role="alert">'+esc(tickProjectError)+'</p>':'')+
+   '<div class="form-field"><label for="xuTickProject">目标滴答清单</label><select id="xuTickProject" data-xu-tick-project>'+
+   '<option value="">选择目标清单</option>'+options+'</select></div>'+
+   '<div class="button-row"><button type="button" class="secondary" data-xu-tick-refresh'+(busy?' disabled':'')+'>刷新清单</button>'+
+   '<button type="button" class="secondary" data-xu-tick-save'+(!tickProjects.length||busy?' disabled':'')+'>保存目标清单</button></div>'+
+   '<div class="config-row"><div><strong>微信明确任务自动接入</strong><div class="small muted">'+
+   (tickTick.autoSyncEnabled?'已开启；新任务自动进入校序并同步':'已暂停；保留现有手动审核和同步')+
+   '</div></div><button type="button" class="'+(tickTick.autoSyncEnabled?'secondary':'primary')+'" data-xu-tick-toggle'+
+   (!hasProject||busy?' disabled':'')+'>'+(tickTick.autoSyncEnabled?'暂停自动接入':'开启自动接入')+'</button></div>'+
+   last+
+   '<div class="button-row"><button type="button" class="secondary" data-xu-tick-sync'+
+   (!hasProject||busy?' disabled':'')+'>立即同步已审核任务</button></div></details>';
  }
  function panel(){
   const count=loaded?candidates.length:null;
@@ -110,6 +163,7 @@
     '</strong><div class="small muted">'+deviceText(dev)+
     '</div></div>'+(dev.revokedAt?'':'<button type="button" class="secondary" data-xu-wc-revoke="'+esc(dev.id)+'"'+(busy?' disabled':'')+'>撤销</button>')+'</div>').join(''):
     '<p class="small muted">尚未绑定电脑</p>')+'</details>':'';
+  const tick=tickPanel();
   return '<section class="card xu-wechat-panel" aria-label="微信待审核任务">'+
    '<details class="xu-wc-details"'+(opened?' open':'')+'><summary>'+
    '<strong>微信待审核</strong> <span class="small muted">'+
@@ -117,7 +171,7 @@
    '<p class="small muted">电脑采集 · 校序审核 · 仅本人确认后加入现有任务。当前不代表微信实时在线。</p>'+
    (error?'<p class="small" role="alert">'+esc(error)+'</p>':'')+
    (note?'<p class="small" role="status">'+esc(note)+'</p>':'')+
-   actions+paired+'</details></section>';
+   actions+paired+tick+'</details></section>';
  }
  function update(){
   const host=document.getElementById('xuWechatTasksHost');
@@ -126,6 +180,8 @@
   if(details)opened=details.open;
   const inner=host.querySelector('.xu-wc-devices');
   if(inner)devicesOpen=inner.open;
+  const tick=host.querySelector('.xu-wc-tick');
+  if(tick)tickOpened=tick.open;
   host.innerHTML=panel();
  }
  async function refresh(){
@@ -134,9 +190,10 @@
   busy=true;error='';note='';
   const turn=epoch;
   try{
-   const [d,c,m]=await Promise.all([
+   const [d,c,m,t]=await Promise.all([
     request('devices'),request('candidates?limit=50'),
-    request('monitor').catch(()=>null)
+    request('monitor').catch(()=>null),
+    tickRequest().catch(()=>null)
    ]);
    if(turn!==epoch)return;
    if(!Array.isArray(d.devices)||!Array.isArray(c.items)||c.status!=='personal_candidates')
@@ -146,6 +203,18 @@
    monitorDevices=new Map((Array.isArray(m?.devices)?m.devices:[])
     .filter(x=>safeId(x.id)).map(x=>[x.id,x]));
    candidates=c.items.filter(x=>safeId(x.id)&&typeof x.title==='string');
+   tickUnavailable=!t||t.schema!=='xiaoxu/ticktick-connection-v1';
+   tickTick=tickUnavailable?null:t;
+   tickProjects=[];tickProjectError='';
+   if(tickTick?.connected){
+    try{
+     const p=await tickRequest('projects');
+     if(p.schema!=='xiaoxu/ticktick-projects-v1'||!Array.isArray(p.projects))
+      throw Error('滴答清单项目列表格式异常');
+     tickProjects=p.projects.filter(x=>typeof x.id==='string'&&
+      /^[A-Za-z0-9_-]{1,160}$/.test(x.id)&&typeof x.name==='string');
+    }catch(e){tickProjectError=String(e.message||'清单读取失败');}
+   }
    loaded=true;
   }catch(e){if(turn===epoch)error=String(e.message||'读取失败');}
   finally{if(turn===epoch){busy=false;update();}}
@@ -167,10 +236,45 @@
   finally{if(turn===epoch){busy=false;update();}}
  }
  document.addEventListener('click',event=>{
-  const button=event.target.closest('[data-xu-wc-refresh],[data-xu-wc-pair],[data-xu-wc-revoke],[data-xu-wc-review],[data-xu-wc-copy],[data-xu-wc-hide]');
+  const button=event.target.closest('[data-xu-wc-refresh],[data-xu-wc-pair],[data-xu-wc-revoke],[data-xu-wc-review],[data-xu-wc-copy],[data-xu-wc-hide],[data-xu-tick-refresh],[data-xu-tick-save],[data-xu-tick-toggle],[data-xu-tick-sync]');
   if(!button)return;
   event.preventDefault();
   if(button.hasAttribute('data-xu-wc-refresh')){void refresh();return;}
+  if(button.hasAttribute('data-xu-tick-refresh')){
+   void mutate(async turn=>{
+    const p=await tickRequest('projects');
+    if(turn!==epoch)return;
+    if(p.schema!=='xiaoxu/ticktick-projects-v1'||!Array.isArray(p.projects))
+     throw Error('滴答清单项目列表格式异常');
+    tickProjects=p.projects;tickProjectError='';note='滴答清单清单列表已刷新';
+   });return;
+  }
+  if(button.hasAttribute('data-xu-tick-save')||button.hasAttribute('data-xu-tick-toggle')){
+   const selected=document.querySelector('[data-xu-tick-project]')?.value||tickTick?.targetProjectId||'';
+   const enabled=button.hasAttribute('data-xu-tick-toggle')?
+    !tickTick?.autoSyncEnabled:(tickTick?.autoSyncEnabled===true);
+   if(enabled&&!selected){error='请先选择目标滴答清单';update();return;}
+   void mutate(async turn=>{
+    const result=await tickRequest('settings','POST',{
+     targetProjectId:selected||null,autoSyncEnabled:enabled
+    });
+    if(turn!==epoch)return;
+    tickTick=result;
+    note=enabled?'已开启微信明确任务自动接入':'自动接入已暂停';
+   });return;
+  }
+  if(button.hasAttribute('data-xu-tick-sync')){
+   const selected=document.querySelector('[data-xu-tick-project]')?.value||tickTick?.targetProjectId||'';
+   if(!selected){error='请先选择目标滴答清单';update();return;}
+   void mutate(async turn=>{
+    const result=await tickRequest('sync','POST',{projectId:selected});
+    if(turn!==epoch)return;
+    tickTick=await tickRequest();
+    note='滴答清单同步完成：新建 '+Number(result.created||0)+
+     ' · 已关联 '+Number(result.linked||0)+' · 冲突 '+Number(result.conflicts||0)+
+     ' · 待核对 '+Number(result.uncertain||0);
+   });return;
+  }
   if(button.hasAttribute('data-xu-wc-hide')){
    oneTimeToken=null;tokenDevice=null;update();return;
   }
@@ -230,6 +334,7 @@
  document.addEventListener('toggle',event=>{
   if(event.target.matches?.('.xu-wc-details'))opened=event.target.open;
   if(event.target.matches?.('.xu-wc-devices'))devicesOpen=event.target.open;
+  if(event.target.matches?.('.xu-wc-tick'))tickOpened=event.target.open;
  },true);
  root.XiaoxuWechat=Object.freeze({panel,disconnect,refresh,refreshIfStale});
 })(globalThis);
