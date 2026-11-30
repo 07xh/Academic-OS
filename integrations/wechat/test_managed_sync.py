@@ -167,14 +167,14 @@ class ManagedSyncTests(unittest.TestCase):
             return {"acknowledged": True}
 
         notes = ["群读取失败：制图；保留旧游标（BridgeError）"]
-        with patch.object(managed, "managed_lock", return_value=nullcontext()), \\
-                patch.object(managed, "local_settings", return_value={"active": True}), \\
-                patch.object(managed, "request", side_effect=request), \\
-                patch.object(managed.bridge, "opened", return_value=b"wxu_" + b"q" * 43), \\
-                patch.object(managed.bridge, "read_state", return_value={}), \\
+        with patch.object(managed, "managed_lock", return_value=nullcontext()), \
+                patch.object(managed, "local_settings", return_value={"active": True}), \
+                patch.object(managed, "request", side_effect=request), \
+                patch.object(managed.bridge, "opened", return_value=b"wxu_" + b"q" * 43), \
+                patch.object(managed.bridge, "read_state", return_value={}), \
                 patch.object(managed.bridge, "extract_groups",
-                             return_value=([], {"高数": 100, "制图": 200}, notes)), \\
-                patch.object(managed.bridge, "sync_to_ticktick") as upload, \\
+                             return_value=([], {"高数": 100, "制图": 200}, notes)), \
+                patch.object(managed.bridge, "sync_to_ticktick") as upload, \
                 patch.object(managed.bridge, "save_json"):
             managed.run(self.config, self.key, "sync")
 
