@@ -384,12 +384,12 @@ def setup() -> None:
     token = getpass.getpass("一次性设备凭据（输入不显示）：").strip()
     if not TOKEN.fullmatch(token):
         raise BridgeError("设备凭据格式错误")
+    if CONFIG.exists():
+        raise BridgeError("已存在桥接配置。请勿覆盖现有设备凭据；如只需更新滴答令牌，请运行 ticktick-token")
     chats = choose_chats()
     ticktick_token = getpass.getpass("滴答清单 MCP Personal Access Token（输入不显示）：").strip()
     if len(ticktick_token) < 20 or len(ticktick_token) > 4096 or any(c.isspace() for c in ticktick_token):
         raise BridgeError("滴答 MCP 令牌格式无效")
-    if CONFIG.exists():
-        raise BridgeError("已存在桥接配置。请勿覆盖现有设备凭据；如只需更新滴答令牌，请运行 ticktick-token")
     save_json(CONFIG, {
         "schema": "xiaoxu-wechat-bridge-v1", "site": site, "deviceId": device_id,
         "chats": chats, "tokenDpapi": sealed(token.encode("utf-8")),
