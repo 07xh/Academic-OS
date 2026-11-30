@@ -86,6 +86,29 @@
 & .\integrations\wechat\schedule.ps1 remove
 ```
 
+## Cloudflare Pages 滴答只读看板 Secret 配置
+
+部署到正式 Pages 项目 `dorm-os` 前，需要单独配置服务端 Secret：
+
+**Cloudflare 控制台方式**
+1. 打开 Cloudflare → Workers & Pages → Pages → `dorm-os`。
+2. 进入 Settings → Variables and Secrets → Production。
+3. 新增 Secret，名称必须为 `TICKTICK_MCP_TOKEN`。
+4. 值使用滴答清单 MCP 的 Personal Access Token（PAT），不要使用 ChatGPT 连接器内部凭据。
+5. 保存后触发一次正式 Pages 部署，使生产环境应用该 Secret。
+
+**已有 Wrangler 环境的命令行方式**
+
+在已登录且指向正确 Cloudflare 账号的终端执行：
+
+```powershell
+npx wrangler@4 pages secret put TICKTICK_MCP_TOKEN --project-name=dorm-os
+```
+
+按提示在终端输入 PAT；不要把 PAT 写进命令参数、PowerShell 历史、仓库文件或聊天。该命令只设置 Secret，不会自动部署当前 Git 分支。
+
+部署后由只读生产配置审计检查 Secret 名称是否存在；它不会读取、回显或验证 PAT 本身。最终有效性必须通过校序网站登录后的「滴答清单」看板实际读取确认。未配置时接口应返回 `ticktick_not_configured`，不得显示假数据。
+
 ## 校序网站
 
 - 「微信采集管理」只管理设备绑定、群聊白名单、运行星期/时段、间隔、暂停/恢复、单次同步请求及设备健康状态。
