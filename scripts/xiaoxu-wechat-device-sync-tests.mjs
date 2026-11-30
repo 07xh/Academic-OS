@@ -241,7 +241,8 @@ assert.deepEqual(autoResult,{scanned:3,accepted:1});
 const autoRow=sqlite.prepare(
  'SELECT review_status,review_method FROM academic_wechat_candidates WHERE candidate_key=?'
 ).get(str('k'));
-assert.deepEqual(autoRow,{review_status:'accepted',review_method:'auto_rule'});
+assert.equal(autoRow.review_status,'accepted');
+assert.equal(autoRow.review_method,'auto_rule');
 assert.equal(sqlite.prepare(
  "SELECT COUNT(*) AS n FROM academic_wechat_candidates WHERE review_status='needs_review'"
 ).get().n,2,'questions and unclassified notices remain in the manual review queue');
@@ -291,7 +292,8 @@ assert.equal(autoAudit.last_auto_sync_error,'vault_decryption_failed',
 const autoRouteCandidate=sqlite.prepare(
  'SELECT review_status,review_method FROM academic_wechat_candidates WHERE candidate_key=?'
 ).get(str('q'));
-assert.deepEqual(autoRouteCandidate,{review_status:'accepted',review_method:'auto_rule'});
+assert.equal(autoRouteCandidate.review_status,'accepted');
+assert.equal(autoRouteCandidate.review_method,'auto_rule');
 
 await refused(revokeWechatDevice(db,'owner-b',device.id),'device_not_found');
 assert.equal((await revokeWechatDevice(db,owner,device.id)).revoked,true);
