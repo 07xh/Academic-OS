@@ -552,7 +552,12 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
                 detail_content = str((detail or {}).get("content") or (detail or {}).get("desc") or "")
                 if matches(detail_content):
                     return {**row, **detail, "_xiaoxuCompleted": completed}
-                if chat_marker and chat_marker in detail_content and same_subject:
+                chat_label = _markdown_text(record.get("chatLabel") or "已授权微信群", 80)
+                legacy_chat_marker = "来源：" + chat_label + " ·"
+                if same_subject and (
+                    (chat_marker and chat_marker in detail_content)
+                    or legacy_chat_marker in detail_content
+                ):
                     return {**row, **detail, "_xiaoxuCompleted": completed}
     return None
 
