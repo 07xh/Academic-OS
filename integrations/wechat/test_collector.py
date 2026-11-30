@@ -6,6 +6,7 @@ from unittest import TestCase, main
 from unittest.mock import patch
 import importlib.util
 import json
+import ticktick_mcp
 
 path = Path(__file__).parent / "collector.py"
 spec = importlib.util.spec_from_file_location("xiaoxu_bridge_test_target", path)
@@ -165,23 +166,27 @@ class CollectorTests(TestCase):
             bridge.STATE = Path(temp) / "checkpoints.json"
             cfg = {"chats": ["课程群"], "site": "https://dorm-os-dk9.pages.dev",
                    "deviceId": "wxd_" + "a"*24,
-                   "tokenDpapi": "ignored", "hmacDpapi": "ignored"}
+                   "tokenDpapi": "ignored", "hmacDpapi": "ignored",
+                   "ticktickTokenDpapi": "ignored"}
             row = {"candidateKey": "a"*43, "sentAt": "2026-11-04T04:00:00Z"}
             try:
-                with patch.object(bridge, "load_config", return_value=cfg), \
-                     patch.object(bridge, "opened", return_value=b"private-hmac"), \
-                     patch.object(bridge, "extract_groups",
-                         return_value=([row], {"课程群": 1000}, ["synthetic"])) ,\
-                     patch.object(bridge, "sync_to_ticktick", side_effect=bridge.BridgeError("offline")):
+                common = (
+                    patch.object(bridge, "load_config", return_value=cfg),
+                    patch.object(bridge, "opened", return_value=b"private-hmac"),
+                    patch.object(bridge, "ticktick_token", return_value="x" * 32),
+                    patch.object(bridge, "extract_groups",
+                        return_value=([row], {"课程群": 1000}, ["synthetic"]))
+                )
+                with common[0], common[1], common[2], common[3], \
+                     patch.object(ticktick_mcp, "sync_records",
+                                  side_effect=ticktick_mcp.TickTickError("offline")):
                     with self.assertRaises(bridge.BridgeError):
                         bridge.main(["sync"])
                 self.assertFalse(bridge.STATE.exists(),
                                  "network failure must not advance the local checkpoint")
-                with patch.object(bridge, "load_config", return_value=cfg), \
-                     patch.object(bridge, "opened", return_value=b"private-hmac"), \
-                     patch.object(bridge, "extract_groups",
-                         return_value=([row], {"课程群": 1000}, ["synthetic"])) ,\
-                     patch.object(bridge, "sync_to_ticktick", return_value={"created": 1, "duplicates": 0, "total": 1}):
+                with common[0], common[1], common[2], common[3], \
+                     patch.object(ticktick_mcp, "sync_records",
+                                  return_value={"created": 1, "duplicates": 0, "total": 1}):
                     bridge.main(["sync"])
                 self.assertEqual(json.loads(bridge.STATE.read_text()), {"课程群": 1000})
             finally:
