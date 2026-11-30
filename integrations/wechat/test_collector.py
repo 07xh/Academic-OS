@@ -236,7 +236,7 @@ class CollectorTests(TestCase):
         self.assertEqual(len(distinct["sourceMessages"]), 1)
         self.assertNotEqual(merged["noticeKey"], distinct["noticeKey"])
         self.assertEqual(merged["taskKey"], distinct["taskKey"])
-        self.assertEqual(merged["taskSubject"], "电气实验报告")
+        self.assertEqual(merged["taskSubject"], "电路实验报告")
 
     def test_sender_and_file_link_events_are_associated_with_candidate(self):
         ts = 1793764800
