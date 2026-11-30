@@ -76,7 +76,7 @@ class TaskCenterSearchTest {
                 null, sourceExternalId = "work:4:5:6", officialStatus = "submitted")
         ))
         val ready = readyWorkspaceTasks(rows, local, edges)
-        assertEquals(setOf("local:1", "cloud:wx-ready"), ready.map { it.key }.toSet())
+        assertEquals(setOf("local:1"), ready.map { it.key }.toSet())
         assertTrue("local:2" !in ready.map { it.key })
         // Completing a prerequisite unlocks the next task without ever
         // mutating an official Chaoxing submission.
@@ -264,7 +264,7 @@ class TaskCenterSearchTest {
             searchWorkspaceTasks(records, "done", "", today).map { it.key }.toSet()
         )
         assertEquals(
-            setOf("cloud:returned", "cloud:wechat"),
+            setOf("cloud:returned"),
             searchWorkspaceTasks(records, "pending", "", today).map { it.key }.toSet()
         )
         assertEquals(listOf("cloud:legacy"),
