@@ -85,6 +85,7 @@
 <script src="/xiaoxu-workspace.js"></script>
 <script src="/xiaoxu-wechat-sync.js"></script>
 <script src="/xiaoxu-wechat-admin.js"></script>
+<script src="/xiaoxu-ticktick-dashboard.js"></script>
 <script src="/xiaoxu-chaoxing-inbox.js"></script>
 <script src="/xiaoxu-chaoxing-homework.js"></script>
 <script src="/xiaoxu-deadline-reminders.js"></script>
@@ -106,7 +107,7 @@ function rememberCloudOptIn(enabled){
 }
 function clearPrivateCloudWorkspace(){
  cloudResumeGeneration++;rememberCloudOptIn(false);
- XiaoxuAcademic.disconnect();XiaoxuCloudTasks.disconnect();XiaoxuChaoxingInbox.disconnect();XiaoxuReminders.disconnect();XiaoxuWechat.disconnect();
+ XiaoxuAcademic.disconnect();XiaoxuCloudTasks.disconnect();XiaoxuChaoxingInbox.disconnect();XiaoxuReminders.disconnect();XiaoxuWechat.disconnect();XiaoxuTickTickDashboard.disconnect();
 }
 // Only a previously opted-in device with a VERIFIED existing owner session
 // resumes the same cloud workspace. No new school login or credential storage.
@@ -942,6 +943,7 @@ function tasksPage(){
  <section class="v4-task-toolbar" aria-label="任务视图"><div class="list-controls v4-filters">${[['all','全部'],['open','待完成'],['done','已完成'],['review','待确认']].map(([k,l])=>`<button type="button" class="filter-btn ${taskFilter===k?'active':''}" data-filter="${k}" aria-pressed="${taskFilter===k}">${l}</button>`).join('')}</div>
  <div class="button-row"><select data-task-source aria-label="任务来源" ${review?'hidden':''}>${[['all','全部来源'],['chaoxing','学习通'],['ncwu','青果教务'],['second_class','第二课堂'],['wechat','微信'],['manual','个人']].map(([id,label])=>`<option value="${id}" ${taskSource===id?'selected':''}>${label}</option>`).join('')}</select><details class="xu-task-tools"><summary>任务工具</summary><div class="xu-task-menu"><button type="button" class="action-link" data-page="settings">管理数据连接</button></div></details><button type="button" class="secondary v4-export" data-action="export-deadlines" ${review?'hidden':''}>添加到日历</button></div></section>
  <div ${review?'hidden':''} data-task-list-view><div class="xu-task-find"><label for="taskSearch">搜索任务</label><input id="taskSearch" type="search" maxlength="80" autocomplete="off" placeholder="按任务、课程或来源搜索" value="${esc(taskQuery)}"></div><div class="task-context"><span data-workspace-count aria-live="polite">${rows.length} 项任务</span><span class="muted">个人完成与平台提交分别记录 · 学习通未连接自动同步时仅展示已有数据</span></div>
+ <div id="xuTickTickDashboardHost">${XiaoxuTickTickDashboard.panel()}</div>
  <section class="card v4-task-list">${taskListMarkup(rows)}</section>
  ${XiaoxuDeadlineReminders.panel([...state.tasks,...XiaoxuCloudTasks.reminderCandidates(state.tasks)])}
  <div id="xuChaoxingWorkHost">${XiaoxuChaoxingHomework.panel()}</div></div>
@@ -1229,7 +1231,12 @@ function render(){const previousApp=$('app');const focusedEl=document.activeElem
   .find(el=>el.dataset.xuSchoolProvider===item.provider);
  const panel=group?.querySelectorAll('details')[item.index];
  if(panel)panel.open=true;
-}updateWebNav();$('breadcrumb').textContent=nameMap[page];$('campusChip').textContent=CAMPUSES[state.settings.campus].name;const quick=$('quickAdd'),action=({dashboard:'add-task',tasks:'add-task',timetable:'add-class'})[page]||'quick-add';quick.dataset.action=action;quick.hidden=page==='wechat-admin'||page==='reconcile'||page==='nfc'||page==='study'||page==='life'||page==='academic'||page==='campus'||page==='profile'||page==='settings';quick.setAttribute('aria-label',({dashboard:'新增任务',tasks:'新增任务',timetable:'新增课程'})[page]||'新增项目');applyTheme();tick();if(page==='tasks')queueMicrotask(()=>{if(page==='tasks')void XiaoxuWechat.refreshIfStale();});if(noticeStatus==='idle'&&(page==='dashboard'||page==='academic'&&academicTab==='notices')){restorePublicNotices();queueMicrotask(()=>loadPublicNotices());}}
+}updateWebNav();$('breadcrumb').textContent=nameMap[page];$('campusChip').textContent=CAMPUSES[state.settings.campus].name;const quick=$('quickAdd'),action=({dashboard:'add-task',tasks:'add-task',timetable:'add-class'})[page]||'quick-add';quick.dataset.action=action;quick.hidden=page==='wechat-admin'||page==='reconcile'||page==='nfc'||page==='study'||page==='life'||page==='academic'||page==='campus'||page==='profile'||page==='settings';quick.setAttribute('aria-label',({dashboard:'新增任务',tasks:'新增任务',timetable:'新增课程'})[page]||'新增项目');applyTheme();tick();if(page==='tasks')queueMicrotask(()=>{
+  if(page==='tasks'){
+   void XiaoxuWechat.refreshIfStale();
+   if(taskFilter!=='review')void XiaoxuTickTickDashboard.refreshIfStale(0);
+  }
+ });if(noticeStatus==='idle'&&(page==='dashboard'||page==='academic'&&academicTab==='notices')){restorePublicNotices();queueMicrotask(()=>loadPublicNotices());}}
 
 
  // After owner authentication, the connection-center page may read its status.
@@ -1656,7 +1663,7 @@ function refreshVisibleCloudTasks(minAgeMs=15000){
   if(changed&&['tasks','settings','dashboard','reconcile'].includes(page))render();
  }).catch(()=>{if(page==='settings')render();});
 }
-window.addEventListener('online',()=>{updateOfflineBanner();fetchWeather();if(noticeStatus!=='loading')loadPublicNotices(true);refreshVisibleCloudTasks(0);if(page==='tasks')void XiaoxuWechat.refreshIfStale();});
+window.addEventListener('online',()=>{updateOfflineBanner();fetchWeather();if(noticeStatus!=='loading')loadPublicNotices(true);refreshVisibleCloudTasks(0);if(page==='tasks')void XiaoxuWechat.refreshIfStale();if(page==='tasks'&&taskFilter!=='review')void XiaoxuTickTickDashboard.refreshIfStale(0);});
 window.addEventListener('offline',updateOfflineBanner);
 // The login controller emits this only after an authenticated /auth/me, a
 // successful owner login, or a verified logout; local hints cannot authorize.
@@ -1665,14 +1672,15 @@ window.addEventListener('xiaoxu-owner-auth-changed',event=>{
   if(cloudWasOptedIn())void resumeOptedCloudWorkspace();
   else maybeReadMyConnections();
   if(page==='tasks')void XiaoxuWechat.refreshIfStale();
+  if(page==='tasks'&&taskFilter!=='review')void XiaoxuTickTickDashboard.refreshIfStale(0);
  }else{
   myConnectionStatusRequested=false;
   clearPrivateCloudWorkspace();
   if(['settings','tasks','academic','dashboard','profile','reconcile'].includes(page))render();
  }
 });
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){timerSync();refreshVisibleCloudTasks();if(page==='tasks')void XiaoxuWechat.refreshIfStale();if((page==='dashboard'||page==='academic'&&academicTab==='notices')&&noticeStatus!=='loading')loadPublicNotices(true);if(XiaoxuReminders.isConnected())XiaoxuReminders.refresh().then(()=>{if(page==='settings')render();}).catch(()=>{});}});
-setInterval(()=>{if(!document.hidden){refreshVisibleCloudTasks(60000);if(page==='tasks')void XiaoxuWechat.refreshIfStale();}},60*1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){timerSync();refreshVisibleCloudTasks();if(page==='tasks'){void XiaoxuWechat.refreshIfStale();if(taskFilter!=='review')void XiaoxuTickTickDashboard.refreshIfStale();}if((page==='dashboard'||page==='academic'&&academicTab==='notices')&&noticeStatus!=='loading')loadPublicNotices(true);if(XiaoxuReminders.isConnected())XiaoxuReminders.refresh().then(()=>{if(page==='settings')render();}).catch(()=>{});}});
+setInterval(()=>{if(!document.hidden){refreshVisibleCloudTasks(60000);if(page==='tasks'){void XiaoxuWechat.refreshIfStale();if(taskFilter!=='review')void XiaoxuTickTickDashboard.refreshIfStale(60000);}}},60*1000);
 setInterval(()=>{if(!document.hidden&&(page==='dashboard'||page==='academic'&&academicTab==='notices'))loadPublicNotices(true);},30*60*1000);
 window.addEventListener('storage',event=>{
  if(event.key===NOTICE_ALERT_PREF){

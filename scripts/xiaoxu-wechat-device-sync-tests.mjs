@@ -4,12 +4,15 @@ import {webcrypto} from 'node:crypto';
 import {DatabaseSync} from 'node:sqlite';
 import {
  createWechatDevice,authenticateWechatDevice,ingestWechatCandidates,
- listWechatCandidates,listWechatDevices,revokeWechatDevice,reviewWechatCandidate,WechatDeviceError
+ listWechatCandidates,listWechatDevices,revokeWechatDevice,reviewWechatCandidate,
+ autoAcceptWechatCandidates,isAutoAcceptableWechatTask,WechatDeviceError
 } from '../lib/academic-wechat-device-sync.mjs';
 import {WECHAT_CANDIDATE_SCHEMA} from '../lib/academic-wechat-candidate-contract.mjs';
 import {listAssignments} from '../lib/academic-assignments.mjs';
 import {patchPersonalTask,WorkspaceError} from '../lib/academic-workspace.mjs';
 import {onRequestPost as ingestRoute} from '../functions/api/v1/wechat/ingest.js';
+import {getTickTickAutomationConfig,setTickTickAutomationSettings}
+ from '../lib/academic-ticktick.mjs';
 
 import {listWechatControls,pollWechatControl,reportWechatControl,saveWechatControl}
  from '../lib/academic-wechat-control.mjs';
@@ -22,7 +25,8 @@ for(const name of [
  '0001_academic_core.sql','0002_academic_legacy_links.sql',
  '0003_academic_verified_snapshots.sql','0004_academic_source_course.sql',
  '0005_academic_workspace.sql','0017_academic_wechat_candidates.sql',
- '0018_academic_wechat_candidate_links.sql','0020_academic_wechat_control.sql'
+ '0018_academic_wechat_candidate_links.sql','0020_academic_wechat_control.sql',
+ '0021_academic_ticktick.sql','0022_academic_wechat_ticktick_auto.sql'
 ]) sqlite.exec(readFileSync(new URL('../migrations/'+name,import.meta.url),'utf8'));
 const db={
  prepare(sql){let params=[];return{
@@ -104,18 +108,28 @@ const batch={
 };
 const first=await ingestWechatCandidates(db,device,batch);
 assert.deepEqual([first.received,first.inserted,first.duplicateBatch],[1,1,false]);
+assert.equal(first.candidateIds.length,1,'only newly inserted candidates are eligible for automatic processing');
 assert.equal((await listWechatCandidates(db,owner)).length,1);
 assert.equal((await listWechatCandidates(db,'owner-b')).length,0,
  'candidate listings are owner isolated');
 assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM academic_assignments').get().n,0,
  'unreviewed WeChat messages are never silently promoted into coursework');
-assert.equal((await ingestWechatCandidates(db,device,batch)).duplicateBatch,true,
- 'identical batch can safely retry');
+const duplicateReplay=await ingestWechatCandidates(db,device,batch);
+assert.equal(duplicateReplay.duplicateBatch,true,'identical batch can safely retry');
+assert.deepEqual(duplicateReplay.candidateIds,[],
+ 'a replay is not a new event and must not re-trigger automatic task promotion');
 await refused(ingestWechatCandidates(db,device,{...batch,records:[
  {...batch.records[0],title:'changed'}
 ]}),'batch_id_conflict');
 const repeat=await ingestWechatCandidates(db,device,{...batch,batchId:str('r')});
 assert.equal(repeat.inserted,0,'same candidate ID in a different batch is still deduplicated');
+assert.deepEqual(repeat.candidateIds,[],
+ 'an already-existing pending candidate must not be treated as newly imported');
+const oldPendingAuto=await autoAcceptWechatCandidates(db,owner,repeat.candidateIds);
+assert.deepEqual(oldPendingAuto,{scanned:0,accepted:0},
+ 'turning automation on later cannot auto-accept a candidate from an earlier batch');
+assert.equal((await listWechatCandidates(db,owner)).length,1,
+ 'the earlier pending candidate remains in the manual review queue');
 assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM academic_wechat_candidates').get().n,1);
 await refused(ingestWechatCandidates(db,device,{...batch,deviceId:str('x')}),'device_mismatch');
 await refused(ingestWechatCandidates(db,device,{...batch,batchId:str('z'),records:[
@@ -201,6 +215,113 @@ assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM academic_assignments').ge
  'dismissing a candidate never creates a task');
 assert.deepEqual((await listAssignments(db,owner)).map(t=>t.source_provider),['wechat'],
  'dismissing another candidate does not promote or reclassify any task');
+
+// Only explicit, category-specific instructions may bypass the review inbox.
+const autoBatch={...batch,batchId:str('a'),capturedAt:'2026-11-04T15:00:00+08:00',records:[
+ {
+  messageKey:str('j'),candidateKey:str('k'),chatKey:str('g'),
+  kind:'homework',title:'请在12月6日前提交电路实验报告',
+  sentAt:'2026-11-04T14:58:00+08:00',
+  deadline:{precision:'date',date:'2026-12-06'}
+ },
+ {
+  messageKey:str('l'),candidateKey:str('m'),chatKey:str('g'),
+  kind:'exam',title:'有人知道期末考试时间吗？',
+  sentAt:'2026-11-04T14:59:00+08:00',
+  deadline:{precision:'unknown'}
+ },
+ {
+  messageKey:str('n'),candidateKey:str('o'),chatKey:str('g'),
+  kind:'other',title:'请阅读这份通知',
+  sentAt:'2026-11-04T14:59:30+08:00',
+  deadline:{precision:'unknown'}
+ }
+]};
+const autoImported=await ingestWechatCandidates(db,device,autoBatch);
+assert.equal(autoImported.candidateIds.length,3);
+assert.equal(isAutoAcceptableWechatTask({
+ kind:'homework',title:'请在12月6日前提交电路实验报告'
+}),true);
+assert.equal(isAutoAcceptableWechatTask({
+ kind:'exam',title:'有人知道期末考试时间吗？'
+}),false);
+assert.equal(isAutoAcceptableWechatTask({
+ kind:'homework',title:'这次作业是不是要提交？'
+}),false,'questions remain in the manual review queue');
+assert.equal(isAutoAcceptableWechatTask({
+ kind:'signup',title:'这个活动要不要报名？'
+}),false,'ambiguous signup questions are not auto-accepted');
+assert.equal(isAutoAcceptableWechatTask({
+ kind:'homework',title:'电路实验报告已经提交'
+}),false,'retrospective completion messages are not new tasks');
+assert.equal(isAutoAcceptableWechatTask({
+ kind:'other',title:'请阅读这份通知'
+}),false);
+const autoResult=await autoAcceptWechatCandidates(db,owner,autoImported.candidateIds);
+assert.deepEqual(autoResult,{scanned:3,accepted:1});
+const autoRow=sqlite.prepare(
+ 'SELECT review_status,review_method FROM academic_wechat_candidates WHERE candidate_key=?'
+).get(str('k'));
+assert.equal(autoRow.review_status,'accepted');
+assert.equal(autoRow.review_method,'auto_rule');
+assert.equal(sqlite.prepare(
+ "SELECT COUNT(*) AS n FROM academic_wechat_candidates WHERE review_status='needs_review'"
+).get().n,2,'questions and unclassified notices remain in the manual review queue');
+assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM academic_assignments').get().n,2,
+ 'only one explicit candidate is promoted into the existing task ledger');
+
+// The authenticated device ingest event triggers auto-accept + background
+// TickTick sync only after the owner has enabled it and selected a project.
+// A deliberately invalid encrypted token proves that the sync path fails
+// closed before any remote request while preserving the accepted local task.
+sqlite.prepare(
+ 'INSERT INTO academic_ticktick_connections '+
+ '(user_id,token_ciphertext,token_nonce,token_sha256,status,last_verified_at,created_at,updated_at,'+
+ 'target_project_id,auto_sync_enabled) VALUES (?,?,?,?,?,?,?,?,?,?)'
+).run(owner,'not-a-ciphertext','bad-nonce','0'.repeat(64),'connected',
+ '2026-11-04T15:00:00.000Z','2026-11-04T15:00:00.000Z',
+ '2026-11-04T15:00:00.000Z','school-project',1);
+assert.equal((await getTickTickAutomationConfig(db,owner)).enabled,true);
+const pausedSettings=await setTickTickAutomationSettings(db,owner,{
+ targetProjectId:'school-project',autoSyncEnabled:false
+},{});
+assert.equal(pausedSettings.autoSyncEnabled,false,
+ 'pausing does not require a live remote project lookup');
+sqlite.prepare('UPDATE academic_ticktick_connections SET auto_sync_enabled=1 WHERE user_id=?').run(owner);
+const autoRouteBatch={...batch,batchId:str('v'),capturedAt:'2026-11-04T16:00:00+08:00',records:[
+ {
+  messageKey:str('p'),candidateKey:str('q'),chatKey:str('g'),
+  kind:'homework',title:'请在12月8日前提交电路实验报告',
+  sentAt:'2026-11-04T15:59:00+08:00',
+  deadline:{precision:'date',date:'2026-12-08'}
+ }
+]};
+const background=[];
+const autoHttp=await ingestRoute({
+ env:{ACADEMIC_DB:db,SCHOOL_SESSION_KEY:Buffer.alloc(32,7).toString('base64url')},
+ waitUntil:job=>background.push(job),
+ request:new Request('https://academic.example/api/v1/wechat/ingest',{
+  method:'POST',headers:{authorization:'Bearer '+paired.token,'content-type':'application/json'},
+  body:JSON.stringify(autoRouteBatch)
+ })
+});
+assert.equal(autoHttp.status,202);
+const autoHttpBody=await autoHttp.json();
+assert.equal(autoHttpBody.autoAccepted,1);
+assert.equal(autoHttpBody.autoSyncQueued,true);
+assert.equal(background.length,1,'the ingest route registers the automatic sync as background work');
+await Promise.all(background);
+const autoAudit=sqlite.prepare(
+ 'SELECT last_auto_sync_result,last_auto_sync_error FROM academic_ticktick_connections WHERE user_id=?'
+).get(owner);
+assert.equal(autoAudit.last_auto_sync_result,'failed');
+assert.equal(autoAudit.last_auto_sync_error,'vault_decryption_failed',
+ 'invalid credentials fail before any external TickTick write and are audited');
+const autoRouteCandidate=sqlite.prepare(
+ 'SELECT review_status,review_method FROM academic_wechat_candidates WHERE candidate_key=?'
+).get(str('q'));
+assert.equal(autoRouteCandidate.review_status,'accepted');
+assert.equal(autoRouteCandidate.review_method,'auto_rule');
 
 await refused(revokeWechatDevice(db,'owner-b',device.id),'device_not_found');
 assert.equal((await revokeWechatDevice(db,owner,device.id)).revoked,true);

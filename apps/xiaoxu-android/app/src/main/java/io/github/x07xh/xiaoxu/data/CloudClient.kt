@@ -91,13 +91,6 @@ data class AcademicNotice(
     val id: String, val title: String, val category: String,
     val dateLabel: String, val url: String
 )
-/** Owner-only extracted candidates; NOT verified school coursework or full WeChat chat history. */
-data class WechatCandidate(
-    val id: String, val kind: String, val title: String,
-    val excerpt: String?, val chatLabel: String?, val sentAt: String,
-    val duePrecision: String, val dueLocalDate: String?,
-    val links: List<String> = emptyList()
-)
 data class PlatformConnection(
     val id: String, val name: String, val status: String,
     val sessionState: String, val authorization: String,
@@ -112,6 +105,43 @@ data class PlatformConnection(
     val verified: Boolean
         get() = authorization == "verified_session" &&
             sessionState == "active" && status in setOf("connected", "partial")
+}
+data class TickTickProject(val id: String, val name: String)
+data class TickTickConnection(
+    val connected: Boolean = false,
+    val status: String? = null,
+    val lastVerifiedAt: String? = null,
+    val lastSyncAt: String? = null,
+    val lastSyncCreated: Int = 0,
+    val lastSyncLinked: Int = 0,
+    val lastSyncSkipped: Int = 0,
+    val lastErrorCode: String? = null,
+    val targetProjectId: String? = null,
+    val autoSyncEnabled: Boolean = false,
+    val lastAutoSyncAt: String? = null,
+    val lastAutoSyncResult: String? = null,
+    val lastAutoSyncError: String? = null
+)
+
+private fun parseTickTickConnection(json: JSONObject): TickTickConnection {
+    val sync = json.optJSONObject("lastSync")
+    return TickTickConnection(
+        connected = json.optBoolean("connected"),
+        status = json.optString("status").takeIf { it.isNotBlank() && it != "null" },
+        lastVerifiedAt = json.optString("lastVerifiedAt").takeIf { it.isNotBlank() && it != "null" },
+        lastSyncAt = json.optString("lastSyncAt").takeIf { it.isNotBlank() && it != "null" },
+        lastSyncCreated = sync?.optInt("created", 0) ?: 0,
+        lastSyncLinked = sync?.optInt("linked", 0) ?: 0,
+        lastSyncSkipped = sync?.optInt("skipped", 0) ?: 0,
+        lastErrorCode = json.optString("lastErrorCode").takeIf { it.isNotBlank() && it != "null" },
+        targetProjectId = json.optString("targetProjectId").takeIf { it.isNotBlank() && it != "null" },
+        autoSyncEnabled = json.optBoolean("autoSyncEnabled", false),
+        lastAutoSyncAt = json.optString("lastAutoSyncAt").takeIf { it.isNotBlank() && it != "null" },
+        lastAutoSyncResult = json.optString("lastAutoSyncResult")
+            .takeIf { it in setOf("success", "partial", "failed") },
+        lastAutoSyncError = json.optString("lastAutoSyncError")
+            .takeIf { it.isNotBlank() && it != "null" }
+    )
 }
 data class CloudUiState(
     val busy: Boolean = false, val signingIn: Boolean = false,
@@ -128,9 +158,10 @@ data class CloudUiState(
     // Per-source freshness of the current authenticated API read, not school login proof.
     val connectionsFresh: Boolean = false,
     val platforms: List<PlatformConnection> = emptyList(),
-    val pendingWechatCount: Int? = null, val lastSyncAt: String? = null,
-    val wechatCandidates: List<WechatCandidate> = emptyList(),
-    val wechatError: String? = null, val wechatReviewingId: String? = null,
+    val lastSyncAt: String? = null,
+    val tickTick: TickTickConnection? = null, val tickTickFresh: Boolean = false,
+    val tickTickProjects: List<TickTickProject> = emptyList(),
+    val tickTickBusy: Boolean = false, val tickTickMessage: String? = null,
     val secondClass: SecondClassSnapshot? = null,
     val secondClassFresh: Boolean = false,
     val secondClassBusy: Boolean = false,
@@ -219,12 +250,12 @@ class CloudClient(context: Context) {
             requestMethod = method
             setRequestProperty("Accept", "application/json")
             setRequestProperty("Cache-Control", "no-store")
+            if (method != "GET" && method != "HEAD") setRequestProperty("Origin", BASE)
             if (authenticated) {
                 val token = boundSessionToken ?: session.load()
                 if (token != null) setRequestProperty("Cookie", COOKIE_NAME + "=" + token)
             }
             if (body != null) {
-                setRequestProperty("Origin", BASE)
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 doOutput = true
             }
@@ -344,9 +375,11 @@ class CloudClient(context: Context) {
         // Android Keystore decryption may block; keep it off main.
         if (withContext(Dispatchers.IO) { session.load() } == null) {
             state = clearAccountSnapshots().copy(authenticated = false, authMessage = "云端未连接",
-                tasks = emptyList(), platforms = emptyList(), pendingWechatCount = null,
+                tasks = emptyList(), platforms = emptyList(),
                 privateError = null, lastSyncAt = null,
-                secondClass = null, secondClassError = null, secondClassBusy = false)
+                secondClass = null, secondClassError = null, secondClassBusy = false,
+            tickTick = null, tickTickFresh = false, tickTickProjects = emptyList(),
+            tickTickBusy = false, tickTickMessage = null)
             return
         }
         try {
@@ -358,7 +391,7 @@ class CloudClient(context: Context) {
                 sessionEpoch++
                 session.clear()
                 state = clearAccountSnapshots().copy(authenticated = false, authMessage = "会话过期，请重新连接",
-                    tasks = emptyList(), platforms = emptyList(), pendingWechatCount = null,
+                    tasks = emptyList(), platforms = emptyList(),
                     secondClass = null, secondClassError = null, secondClassBusy = false)
                 return
             }
@@ -368,7 +401,7 @@ class CloudClient(context: Context) {
                 sessionEpoch++
                 state = clearAccountSnapshots().copy(
                     authenticated = false, privateError = "云端认证不可用",
-                    tasks = emptyList(), platforms = emptyList(), pendingWechatCount = null,
+                    tasks = emptyList(), platforms = emptyList(),
                     secondClass = null,
                     secondClassBusy = false, secondClassError = null
                 )
@@ -385,8 +418,6 @@ class CloudClient(context: Context) {
         val failed = mutableListOf<String>()
         var tasks: List<CloudTask>? = null
         var platforms: List<PlatformConnection>? = null
-        var candidates: List<WechatCandidate>? = null
-        var candidateLoadFailed = false
         // The owner task ledger can contain more than 100 records after a
         // Chaoxing multi-course sync. Read every bounded API page before
         // certifying tasksFresh; a partial response never replaces the old list.
@@ -474,50 +505,22 @@ class CloudClient(context: Context) {
                 }
             }
         } catch (_: Exception) { failed.add("连接状态") }
-        // Local-first timetable: do not poll or hydrate a server timetable
-        // during cloud refresh. Grades/tasks/connections keep their own remote flow.
-        // Explicit local import is the only source of displayed lessons.
+        var tickTick: TickTickConnection? = null
         try {
             val r = withContext(Dispatchers.IO) {
-                request("/api/v1/wechat/candidates?limit=30&status=needs_review", authenticated = true)
+                request("/api/v1/ticktick", authenticated = true)
             }
-            if (r.code != 200 || r.json.optString("status") != "personal_candidates")
-                throw IllegalStateException("invalid_candidates_response")
-            val rows = r.json.getJSONArray("items")
-            if (rows.length() > 30) throw IllegalStateException("too_many_candidates")
-            val validId = Regex("^[A-Za-z0-9_-]{12,128}$")
-            val seen = mutableSetOf<String>()
-            candidates = buildList {
-                for (i in 0 until rows.length()) {
-                    val row = rows.getJSONObject(i)
-                    val id = row.getString("id")
-                    val title = row.getString("title")
-                    val kind = row.getString("kind")
-                    val at = row.getString("sentAt")
-                    val precision = row.getString("duePrecision")
-                    val due = row.optString("dueLocalDate").takeIf { it.isNotBlank() && it != "null" }
-                    if (!validId.matches(id) || !seen.add(id) ||
-                        title.isBlank() || title.length > 120 ||
-                        kind !in setOf("homework", "exam", "activity", "signup", "other") ||
-                        row.optString("reviewStatus") != "needs_review" ||
-                        precision !in setOf("unknown", "date", "exact") ||
-                        (precision != "unknown" && due.isNullOrBlank()) ||
-                        (due != null && !Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(due)))
-                        throw IllegalStateException("invalid_candidate")
-                    Instant.parse(at)
-                    val excerpt = row.optString("excerpt")
-                        .takeIf { it.isNotBlank() && it != "null" }?.take(240)
-                    val chat = row.optString("chatLabel")
-                        .takeIf { it.isNotBlank() && it != "null" }?.take(80)
-                    add(WechatCandidate(id, kind, title, excerpt, chat, at, precision, due,
-                        readCloudLinks(row)))
-                }
-            }
+            if (r.code != 200 || r.json.optString("schema") != "xiaoxu/ticktick-connection-v1")
+                throw IllegalStateException("invalid_ticktick_connection")
+            tickTick = parseTickTickConnection(r.json)
         } catch (_: Exception) {
-            candidateLoadFailed = true
-            failed.add("微信候选")
+            // Optional TickTick is isolated: a missing manual D1 migration or
+            // an upstream outage must not mark unrelated school data as failed.
+            state = state.copy(
+                tickTickFresh = false,
+                tickTickMessage = "滴答清单服务尚未启用或暂不可用；其他校序功能不受影响"
+            )
         }
-
         // Logout AND newer overlapping refreshes invalidate this result.
         // Only the newest request can certify school-connection freshness.
         if (epoch != sessionEpoch || snapshotRead != privateSnapshotReadId) return
@@ -527,9 +530,8 @@ class CloudClient(context: Context) {
             tasksFresh = tasks != null,
             platforms = platforms ?: state.platforms,
             connectionsFresh = platforms != null,
-            wechatCandidates = candidates ?: state.wechatCandidates,
-            pendingWechatCount = candidates?.size ?: state.pendingWechatCount,
-            wechatError = if (candidateLoadFailed) "微信候选读取失败，列表可能过期，请重试" else null,
+            tickTick = tickTick ?: state.tickTick,
+            tickTickFresh = tickTick != null,
             privateError = if (failed.isEmpty()) null else failed.joinToString("、") + "刷新失败，部分结果可能过期",
             lastSyncAt = if (failed.isEmpty()) Instant.now().toString() else state.lastSyncAt
         )
@@ -589,7 +591,7 @@ class CloudClient(context: Context) {
             state = state.copy(schoolSyncMessage = "$label 已返回只读刷新成功；正在核对可信快照")
             refreshPrivate()
             if (epoch != sessionEpoch) return false
-            // Do not let an unrelated WeChat/task API outage reject a fresh
+            // Do not let an unrelated task API outage reject a fresh
             // trusted school read, or let old cached school rows prove success.
             val verified = state.connectionsFresh &&
                 state.platforms.firstOrNull { it.id == provider }?.verified == true &&
@@ -652,49 +654,6 @@ class CloudClient(context: Context) {
 
     }
 
-    suspend fun reviewWechatCandidate(candidateId: String, decision: String): Boolean {
-        if (!state.authenticated || state.wechatReviewingId != null ||
-            decision !in setOf("accept", "dismiss") ||
-            !Regex("^[A-Za-z0-9_-]{12,128}$").matches(candidateId) ||
-            state.wechatCandidates.none { it.id == candidateId }) return false
-        val epoch = sessionEpoch
-        state = state.copy(wechatReviewingId = candidateId, wechatError = null)
-        try {
-            val result = withContext(Dispatchers.IO) {
-                request("/api/v1/wechat/candidates/$candidateId", "POST",
-                    JSONObject().put("decision", decision), authenticated = true)
-            }
-            if (epoch != sessionEpoch) return false
-            if (result.code != 200 ||
-                result.json.optString("id") != candidateId ||
-                result.json.optString("status") != if (decision == "accept") "accepted" else "dismissed") {
-                state = state.copy(wechatError = when (result.code) {
-                    401 -> "校序登录状态已过期，请在「我的」重新连接"
-                    409 -> "该候选已在别处审核，请刷新列表"
-                    404 -> "候选已不存在，请刷新列表"
-                    403 -> "没有审核权限，请核查校序登录状态"
-                    else -> "审核未成功（HTTP ${result.code}），请重试"
-                })
-                if (result.code == 401) refreshPrivate()
-                return false
-            }
-            // A confirmed server mutation may disappear from the current list. Refetch
-            // both the queue and task ledger; if that fails the UI labels snapshots stale.
-            state = state.copy(
-                wechatCandidates = state.wechatCandidates.filterNot { it.id == candidateId },
-                pendingWechatCount = state.pendingWechatCount?.let { (it - 1).coerceAtLeast(0) }
-            )
-            refreshPrivate()
-            return true
-        } catch (_: Exception) {
-            if (epoch == sessionEpoch)
-                state = state.copy(wechatError = "审核请求失败，状态未确认；请先刷新以免重复操作")
-            return false
-        } finally {
-            if (epoch == sessionEpoch) state = state.copy(wechatReviewingId = null)
-        }
-    }
-
     /**
      * Reads the existing owner-protected D1 snapshot only.
      * No campus login, school API probe, background polling or status mutation.
@@ -720,8 +679,10 @@ class CloudClient(context: Context) {
                 state = clearAccountSnapshots().copy(
                     authenticated = false,
                     authMessage = "校序会话已过期，请重新连接",
-                    tasks = emptyList(), platforms = emptyList(), pendingWechatCount = null,
-                    secondClass = null, secondClassError = null, secondClassBusy = false
+                    tasks = emptyList(), platforms = emptyList(),
+                    secondClass = null, secondClassError = null, secondClassBusy = false,
+                    tickTick = null, tickTickFresh = false, tickTickProjects = emptyList(),
+                    tickTickBusy = false, tickTickMessage = null
                 )
                 return
             }
@@ -747,7 +708,9 @@ class CloudClient(context: Context) {
     private fun clearAccountSnapshots(): CloudUiState = state.copy(
         ownerId = null,
         tasksFresh = false, connectionsFresh = false,
-        secondClassFresh = false, wechatCandidates = emptyList(), wechatError = null, wechatReviewingId = null,
+        tickTick = null, tickTickFresh = false, tickTickProjects = emptyList(),
+        tickTickBusy = false, tickTickMessage = null,
+        secondClassFresh = false,
         schoolSyncBusyProvider = null, schoolSyncResultProvider = null, schoolSyncMessage = null
     )
 
@@ -922,6 +885,237 @@ class CloudClient(context: Context) {
         }
     }
 
+    private fun clearTickTickSnapshots(): CloudUiState = state.copy(
+        tickTick = null, tickTickFresh = false, tickTickProjects = emptyList(),
+        tickTickBusy = false, tickTickMessage = null
+    )
+
+    suspend fun refreshTickTick(): Boolean {
+        if (!state.authenticated || state.tickTickBusy) return false
+        val epoch = sessionEpoch
+        state = state.copy(tickTickBusy = true)
+        return try {
+            val r = withContext(Dispatchers.IO) {
+                request("/api/v1/ticktick", authenticated = true)
+            }
+            if (epoch != sessionEpoch) return false
+            if (r.code != 200 || r.json.optString("schema") != "xiaoxu/ticktick-connection-v1")
+                throw IllegalStateException("ticktick_status_failed")
+            state = state.copy(
+                tickTick = parseTickTickConnection(r.json),
+                tickTickFresh = true
+            )
+            true
+        } catch (_: Exception) {
+            if (epoch == sessionEpoch) state = state.copy(
+                tickTickFresh = false, tickTickMessage = "滴答清单连接状态读取失败；保留上次快照"
+            )
+            false
+        } finally {
+            if (epoch == sessionEpoch) state = state.copy(tickTickBusy = false)
+        }
+    }
+
+    suspend fun connectTickTick(token: String): Boolean {
+        if (!state.authenticated || state.tickTickBusy ||
+            token.trim().length !in 12..4096) return false
+        val epoch = sessionEpoch
+        state = state.copy(tickTickBusy = true, tickTickMessage = null)
+        return try {
+            val r = withContext(Dispatchers.IO) {
+                request("/api/v1/ticktick", "POST",
+                    JSONObject().put("token", token.trim()), authenticated = true)
+            }
+            if (epoch != sessionEpoch) return false
+            if (r.code != 201 ||
+                r.json.optString("schema") != "xiaoxu/ticktick-connection-v1" ||
+                !r.json.optBoolean("connected")) {
+                state = state.copy(tickTickMessage = when (r.code) {
+                    401 -> "校序登录已过期，请重新连接"
+                    409 -> "滴答清单 MCP 工具能力不完整，暂未保存连接"
+                    429 -> "滴答清单请求过于频繁，请稍后重试"
+                    else -> "滴答清单连接验证失败（HTTP " + r.code + "）"
+                })
+                return false
+            }
+            state = state.copy(
+                tickTick = parseTickTickConnection(r.json),
+                tickTickFresh = true,
+                tickTickProjects = emptyList(),
+                tickTickMessage = "滴答清单连接已验证；正在读取清单"
+            )
+            state = state.copy(tickTickBusy = false)
+            loadTickTickProjects()
+            true
+        } catch (_: Exception) {
+            if (epoch == sessionEpoch) state = state.copy(
+                tickTickMessage = "连接请求失败；未确认令牌有效，请检查后重试"
+            )
+            false
+        } finally {
+            if (epoch == sessionEpoch) state = state.copy(tickTickBusy = false)
+        }
+    }
+
+    suspend fun loadTickTickProjects(): Boolean {
+        if (!state.authenticated || state.tickTickBusy ||
+            state.tickTick?.connected != true) return false
+        val epoch = sessionEpoch
+        state = state.copy(tickTickBusy = true, tickTickMessage = null)
+        return try {
+            val r = withContext(Dispatchers.IO) {
+                request("/api/v1/ticktick/projects", authenticated = true)
+            }
+            if (epoch != sessionEpoch) return false
+            if (r.code != 200 || r.json.optString("schema") != "xiaoxu/ticktick-projects-v1")
+                throw IllegalStateException("ticktick_projects_failed")
+            val rows = r.json.getJSONArray("projects")
+            if (rows.length() > 200) throw IllegalStateException("too_many_ticktick_projects")
+            val seen = mutableSetOf<String>()
+            val projects = buildList {
+                for (i in 0 until rows.length()) {
+                    val row = rows.getJSONObject(i)
+                    val id = row.optString("id")
+                    val name = row.optString("name")
+                    if (!Regex("^[A-Za-z0-9_-]{1,160}$").matches(id) ||
+                        name.isBlank() || name.length > 160 || !seen.add(id))
+                        throw IllegalStateException("invalid_ticktick_project")
+                    add(TickTickProject(id, name))
+                }
+            }
+            state = state.copy(tickTickProjects = projects,
+                tickTickMessage = if (projects.isEmpty()) "已连接，但没有读取到可用清单"
+                    else "已读取 " + projects.size + " 个滴答清单")
+            true
+        } catch (_: Exception) {
+            if (epoch == sessionEpoch) state = state.copy(
+                tickTickMessage = "清单读取失败；连接仍保留，可稍后重试"
+            )
+            false
+        } finally {
+            if (epoch == sessionEpoch) state = state.copy(tickTickBusy = false)
+        }
+    }
+
+    suspend fun saveTickTickAutomationSettings(
+        targetProjectId: String?, autoSyncEnabled: Boolean
+    ): Boolean {
+        if (!state.authenticated || state.tickTickBusy ||
+            state.tickTick?.connected != true ||
+            (autoSyncEnabled && targetProjectId.isNullOrBlank())) return false
+        val epoch = sessionEpoch
+        state = state.copy(tickTickBusy = true, tickTickMessage = null)
+        return try {
+            val body = JSONObject()
+                .put("targetProjectId", targetProjectId ?: JSONObject.NULL)
+                .put("autoSyncEnabled", autoSyncEnabled)
+            val r = withContext(Dispatchers.IO) {
+                request("/api/v1/ticktick/settings", "POST", body, authenticated = true)
+            }
+            if (epoch != sessionEpoch) return false
+            if (r.code != 200 ||
+                r.json.optString("schema") != "xiaoxu/ticktick-connection-v1") {
+                state = state.copy(tickTickMessage = when (r.code) {
+                    404 -> "目标清单不存在，请刷新清单后重新选择"
+                    409 -> "滴答清单连接状态已变化，请刷新后重试"
+                    else -> "自动接入设置未保存（HTTP " + r.code + "）"
+                })
+                return false
+            }
+            state = state.copy(
+                tickTick = parseTickTickConnection(r.json),
+                tickTickFresh = true,
+                tickTickMessage = if (autoSyncEnabled)
+                    "已开启：新识别的明确微信任务将自动进入校序并同步到目标清单"
+                else "自动接入已暂停；已存在的任务和手动同步不受影响"
+            )
+            true
+        } catch (_: Exception) {
+            if (epoch == sessionEpoch) state = state.copy(
+                tickTickMessage = "自动接入设置保存失败；原设置保持不变"
+            )
+            false
+        } finally {
+            if (epoch == sessionEpoch) state = state.copy(tickTickBusy = false)
+        }
+    }
+
+    suspend fun syncWechatTasksToTickTick(projectId: String): Boolean {
+        if (!state.authenticated || state.tickTickBusy ||
+            state.tickTick?.connected != true ||
+            state.tickTickProjects.none { it.id == projectId }) return false
+        val epoch = sessionEpoch
+        state = state.copy(tickTickBusy = true, tickTickMessage = "正在核对滴答清单并同步已审核微信任务")
+        return try {
+            val r = withContext(Dispatchers.IO) {
+                request("/api/v1/ticktick/sync", "POST",
+                    JSONObject().put("projectId", projectId), authenticated = true)
+            }
+            if (epoch != sessionEpoch) return false
+            if (r.code != 200 || r.json.optString("schema") != "xiaoxu/ticktick-sync-v1") {
+                state = state.copy(tickTickMessage = "同步未完成（HTTP " + r.code + "）；请先刷新状态，不要重复提交")
+                return false
+            }
+            val created = r.json.optInt("created", 0).coerceAtLeast(0)
+            val linked = r.json.optInt("linked", 0).coerceAtLeast(0)
+            val completed = r.json.optInt("completed", 0).coerceAtLeast(0)
+            val conflicts = r.json.optInt("conflicts", 0).coerceAtLeast(0)
+            val uncertain = r.json.optInt("uncertain", 0).coerceAtLeast(0)
+            val skipped = r.json.optInt("skipped", 0).coerceAtLeast(0)
+            val truncated = r.json.optBoolean("truncated")
+            val suffix = (if (conflicts + uncertain > 0)
+                "；" + conflicts + " 条冲突、" + uncertain + " 条结果待核对，未自动重试"
+                else "") + (if (truncated) "；本次处理上限 50 条，可再次手动同步剩余任务" else "")
+            state = state.copy(
+                tickTick = state.tickTick?.copy(
+                    lastSyncAt = Instant.now().toString(),
+                    lastSyncCreated = created,
+                    lastSyncLinked = linked + completed,
+                    lastSyncSkipped = skipped
+                ),
+                tickTickMessage = "同步完成：新建 " + created + "、已关联 " + linked +
+                    "、已完成 " + completed + "、跳过 " + skipped + suffix
+            )
+            state = state.copy(tickTickBusy = false)
+            refreshTickTick()
+            true
+        } catch (_: Exception) {
+            if (epoch == sessionEpoch) state = state.copy(
+                tickTickMessage = "同步响应异常，结果可能未确认；刷新滴答清单核对后再操作"
+            )
+            false
+        } finally {
+            if (epoch == sessionEpoch) state = state.copy(tickTickBusy = false)
+        }
+    }
+
+    suspend fun disconnectTickTick(): Boolean {
+        if (!state.authenticated || state.tickTickBusy) return false
+        val epoch = sessionEpoch
+        state = state.copy(tickTickBusy = true, tickTickMessage = null)
+        return try {
+            val r = withContext(Dispatchers.IO) {
+                request("/api/v1/ticktick", "DELETE", authenticated = true)
+            }
+            if (epoch != sessionEpoch) return false
+            if (r.code != 200 || r.json.optBoolean("connected")) {
+                state = state.copy(tickTickMessage = "断开连接未确认，请刷新状态")
+                return false
+            }
+            state = clearTickTickSnapshots().copy(
+                tickTick = TickTickConnection(connected = false),
+                tickTickFresh = true,
+                tickTickMessage = "已断开滴答清单连接；滴答端已有任务不会删除"
+            )
+            true
+        } catch (_: Exception) {
+            if (epoch == sessionEpoch) state = state.copy(tickTickMessage = "断开连接失败，请重试")
+            false
+        } finally {
+            if (epoch == sessionEpoch) state = state.copy(tickTickBusy = false)
+        }
+    }
+
     suspend fun addCloudTask(title: String): Boolean {
         if (!state.authenticated || title.isBlank() || title.trim().length > 120) return false
         return try {
@@ -949,8 +1143,7 @@ class CloudClient(context: Context) {
         } catch (_: Exception) { /* Always clear local token even if offline. */ }
         session.clear()
         state = state.copy(authenticated = false, authMessage = "已退出校序云端",
-            tasks = emptyList(), platforms = emptyList(), pendingWechatCount = null,
-            wechatCandidates = emptyList(), wechatError = null, wechatReviewingId = null,
+            tasks = emptyList(), platforms = emptyList(),
             privateError = null, lastSyncAt = null,
             secondClass = null, secondClassError = null, secondClassBusy = false)
     }

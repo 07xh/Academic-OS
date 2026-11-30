@@ -95,13 +95,11 @@ import kotlinx.coroutines.launch
  *
  * 数据边界：
  * - 不发起新请求、不解析新接口、不写数据库。唯一数据源是 CloudClient.state 里已有的
- *   notices（华水官方教务公告，CloudClient 已做 https/host/路径白名单）与
- *   pendingWechatCount（微信待审核候选的真实计数）。
+ *   notices（华水官方教务公告，CloudClient 已做 https/host/路径白名单）。
  * - 公告只有标题 / 分类 / 日期标签 / 原文链接，没有正文。因此"全文"sheet 不编造正文，
  *   只展示完整标题与来源信息，并提供跳转学校官网原文的入口。
- * - 微信候选经现有本人会话读取，App 原生审核只显示已接收的候选摘要，
- *   不伪造完整微信聊天记录；确认后由服务端创建普通云端任务。
- * - 使用统一原生蓝白视觉：紧凑标题、来源 Tab、搜索、四枚 pill、
+ * - 微信候选审核统一在网站管理台处理；Android 消息中心只展示官方公告。
+ * - 使用统一原生蓝白视觉：紧凑标题、搜索、官方公告分类 pill、
  *   图标 + 短句 + 右侧箭头；海报里的演示消息、角标与智能总结一律不落地。
  */
 
@@ -112,11 +110,10 @@ import kotlinx.coroutines.launch
 const val MSG_FILTER_ALL = "all"
 const val MSG_FILTER_NOTICE = "notice"
 const val MSG_FILTER_EXAM = "exam"
-const val MSG_FILTER_WECHAT = "wechat"
 
 data class MessageFilterOption(val key: String, val label: String)
 
-/** Official notice subfilters; WeChat is a separate source tab, not a notice category. */
+/** Official notice subfilters. */
 val MESSAGE_FILTERS = listOf(
     MessageFilterOption(MSG_FILTER_ALL, "全部公告"),
     MessageFilterOption(MSG_FILTER_NOTICE, "通知公告"),
@@ -127,25 +124,19 @@ val MESSAGE_FILTERS = listOf(
 private fun messageFilterIcon(key: String): ImageVector = when (key) {
     MSG_FILTER_NOTICE -> Icons.Outlined.MailOutline
     MSG_FILTER_EXAM -> Icons.Outlined.DateRange
-    MSG_FILTER_WECHAT -> Icons.Outlined.PersonOutline
     else -> Icons.Outlined.Inbox
 }
 
 fun noticeCategoryLabel(category: String): String =
     if (category == "exam") "考试安排" else "通知公告"
 
-/**
- * 搜索 + 来源筛选。
- * 微信待审核走独立数据源（只有计数），因此在该筛选项下公告列表恒为空，
- * 由界面单独渲染待审核卡片，而不是拿公告冒充微信消息。
- */
+/** Search and filter the official notice feed. */
 fun filterNotices(
     notices: List<AcademicNotice>,
     query: String,
     filterKey: String
 ): List<AcademicNotice> {
     val keyword = query.trim()
-    if (filterKey == MSG_FILTER_WECHAT) return emptyList()
     return notices.filter { notice ->
         val bySource = when (filterKey) {
             MSG_FILTER_NOTICE -> notice.category != "exam"
@@ -175,33 +166,9 @@ fun deriveMessagePhase(state: CloudUiState): MessagePhase {
     if (state.publicError != null) {
         return MessagePhase.Failed(state.publicError)
     }
-    // An owner login or WeChat count is NOT evidence that the public notice feed
-    // was fetched. Only the notice endpoint's fetchedAt can establish a verified empty.
+    // Only the public notice endpoint's fetchedAt can establish a verified empty.
     if (state.noticeFetchedAt.isNullOrBlank()) return MessagePhase.NotConnected
     return MessagePhase.Empty
-}
-
-/**
- * 待审核数量的真实文案；null 表示本次读取失败，不能当成 0。
- * wechatError != null 说明本次微信候选读取失败，count 是上次保留的缓存值，
- * 必须标注"（快照）"，不能冒充本次成功读取的数量。
- */
-fun pendingWechatLabel(count: Int?, authenticated: Boolean, wechatError: String? = null): String = when {
-    !authenticated -> "未连接校序云端，无法读取待审核数量"
-    count == null -> "本次未成功读取待审核数量"
-    wechatError != null -> "待审核候选 $count 条（快照，本次读取失败）"
-    count >= 30 -> "至少 30 条待审核候选（接口单次只返回前 30 条）"
-    else -> "待审核候选 $count 条"
-}
-
-/** 分区徽标用的短文案；完整口径仍由 pendingWechatLabel 表达，这里只是入口提示。 */
-fun pendingWechatShortLabel(count: Int?, authenticated: Boolean, wechatError: String? = null): String = when {
-    !authenticated -> "未连接云端"
-    count == null -> "数量未读取"
-    wechatError != null -> "$count（快照）"
-    count == 0 -> "无待审核"
-    count >= 30 -> "≥30 条待审核"
-    else -> "$count 条待审核"
 }
 
 // ---------------------------------------------------------------------------
@@ -257,14 +224,10 @@ fun MessageCenterPanel(
     }
 
     var query by rememberSaveable { mutableStateOf("") }
-    var sourceTab by rememberSaveable { mutableStateOf(MSG_FILTER_NOTICE) }
     var filterKey by rememberSaveable { mutableStateOf(MSG_FILTER_ALL) }
     var openedId by rememberSaveable { mutableStateOf<String?>(null) }
     var localSummaryExpanded by rememberSaveable { mutableStateOf(false) }
-    // Each source retains its own scroll position; switching from a long official list
-    // must never land mid-way through the much shorter WeChat review page.
     val officialListState = rememberLazyListState()
-    val wechatListState = rememberLazyListState()
 
     val refresh: () -> Unit = { scope.launch { client.refresh() } }
     val filtered = remember(state.notices, query, filterKey) {
@@ -286,12 +249,8 @@ fun MessageCenterPanel(
             candidate
         }
     }
-    val showWechat = sourceTab == MSG_FILTER_WECHAT
     val opened = state.notices.firstOrNull { (it.id.ifBlank { it.url }) == openedId }
 
-    // The two sources never masquerade as one another in the visible list.
-    val showOfficialSection = !showWechat &&
-        (phase is MessagePhase.Content || phase is MessagePhase.Empty)
 
     BoxWithConstraints(
         if (useStatusBarInset) Modifier.fillMaxSize().statusBarsPadding()
@@ -309,7 +268,7 @@ fun MessageCenterPanel(
             contentAlignment = Alignment.TopCenter
         ) {
             LazyColumn(
-                state = if (showWechat) wechatListState else officialListState,
+                state = officialListState,
                 modifier = Modifier.fillMaxHeight().xiaoxuPageWidth(XiaoxuPageLayout.ContentMaxWidth),
                 contentPadding = PaddingValues(
                     start = sidePadding,
@@ -333,42 +292,21 @@ fun MessageCenterPanel(
                     )
                 }
                 item {
-                    // One shared glass selector for real message sources, not a
-                    // Material TabRow with another visual system inside the page.
-                    val noticeTitle = "官方通知" +
-                        if (state.notices.isNotEmpty()) " (${state.notices.size})" else ""
-                    val wechatTitle = "微信审核" +
-                        if (state.authenticated && state.wechatError == null &&
-                            state.pendingWechatCount != null)
-                            " (${state.pendingWechatCount})" else ""
-                    XiaoxuSegmentedControl(
-                        options = listOf(
-                            XiaoxuSegmentOption(MSG_FILTER_NOTICE, noticeTitle),
-                            XiaoxuSegmentOption(MSG_FILTER_WECHAT, wechatTitle)
-                        ),
-                        selectedKey = sourceTab,
-                        onSelected = { sourceTab = it }
+                    MessageSearchField(
+                        query = query,
+                        onQueryChange = { query = it.take(60) }
                     )
                 }
-                if (!showWechat) {
-                    item {
-                        MessageSearchField(
-                            query = query,
-                            onQueryChange = { query = it.take(60) }
-                        )
-                    }
-                    item { FilterRow(selected = filterKey, onSelect = { filterKey = it }) }
-                    // 默认数量已经在来源选择器显示；仅筛选/搜索时补充命中数。
-                    if (query.isNotBlank() || filterKey != MSG_FILTER_ALL) item {
-                        MessageCountLine(
-                            filterKey = filterKey,
-                            matched = filtered.size,
-                            query = query,
-                            total = state.notices.size
-                        )
-                    }
+                item { FilterRow(selected = filterKey, onSelect = { filterKey = it }) }
+                if (query.isNotBlank() || filterKey != MSG_FILTER_ALL) item {
+                    MessageCountLine(
+                        filterKey = filterKey,
+                        matched = filtered.size,
+                        query = query,
+                        total = state.notices.size
+                    )
                 }
-                if (!showWechat && state.publicError != null && state.notices.isNotEmpty()) {
+                if (state.publicError != null && state.notices.isNotEmpty()) {
                     item {
                         MessageBanner(
                             icon = Icons.Outlined.Warning,
@@ -378,7 +316,7 @@ fun MessageCenterPanel(
                         )
                     }
                 }
-                if (!showWechat && state.noticesPartial && state.notices.isNotEmpty()) {
+                if (state.noticesPartial && state.notices.isNotEmpty()) {
                     item {
                         MessageBanner(
                             icon = Icons.Outlined.Info,
@@ -388,65 +326,36 @@ fun MessageCenterPanel(
                         )
                     }
                 }
-
-                if (!showWechat) {
-                    when (phase) {
-                        MessagePhase.Loading -> items(count = 3) { MessageSkeleton() }
-                        MessagePhase.NotConnected -> item {
-                            MessageBanner(
-                                icon = Icons.Outlined.Info,
-                                text = "尚未成功读取官方公告。可以点击右上角“刷新”；学校公开公告无需登录校序云端。",
-                                container = XiaoxuPalette.GlassCard,
-                                ink = XiaoxuPalette.Ink2
-                            )
-                        }
-                        is MessagePhase.Failed -> item {
-                            MessageErrorCard(phase.message, refresh, openWebsite)
-                        }
-                        else -> Unit
+                when (phase) {
+                    MessagePhase.Loading -> items(count = 3) { MessageSkeleton() }
+                    MessagePhase.NotConnected -> item {
+                        MessageBanner(
+                            icon = Icons.Outlined.Info,
+                            text = "尚未成功读取官方公告。可以点击右上角“刷新”；学校公开公告无需登录校序云端。",
+                            container = XiaoxuPalette.GlassCard,
+                            ink = XiaoxuPalette.Ink2
+                        )
                     }
+                    is MessagePhase.Failed -> item {
+                        MessageErrorCard(phase.message, refresh, openWebsite)
+                    }
+                    else -> Unit
                 }
-
-                if (showOfficialSection) {
-                    // Source tab shows the total; each notice retains its official-source
-                    // identity. Avoid a second full-width header before the first row.
-                    items(count = filtered.size, key = { index -> noticeKeys[index] }) { index ->
-                        val notice = filtered[index]
-                        NoticeCard(
-                            notice = notice,
-                            onClick = { openedId = notice.id.ifBlank { notice.url } }
-                        )
-                    }
-                    if (filtered.isEmpty()) {
-                        item { MessageEmptyHint(query = query.takeIf { it.isNotBlank() }) }
-                    }
+                // Official notice rows retain their source identity and stable keys.
+                items(count = filtered.size, key = { index -> noticeKeys[index] }) { index ->
+                    val notice = filtered[index]
+                    NoticeCard(
+                        notice = notice,
+                        onClick = { openedId = notice.id.ifBlank { notice.url } }
+                    )
                 }
-
-                if (showWechat) {
-                    item {
-                        SourceSectionHeader(
-                            icon = Icons.Outlined.PersonOutline,
-                            title = "微信候选",
-                            badge = "本人云端",
-                            detail = pendingWechatShortLabel(
-                                state.pendingWechatCount,
-                                state.authenticated,
-                                state.wechatError
-                            )
-                        )
-                    }
-                    item {
-                        WechatReviewPanel(
-                            client = client,
-                            pendingCount = state.pendingWechatCount,
-                            openWebsite = openWebsite
-                        )
-                    }
+                if (filtered.isEmpty()) {
+                    item { MessageEmptyHint(query = query.takeIf { it.isNotBlank() }) }
                 }
 
             }
         }
-        if (wide && !showWechat) {
+        if (wide) {
             Column(Modifier.weight(1f).fillMaxHeight()
                 .padding(top = 10.dp, end = 22.dp)) {
                 NoticeTabletDetailPane(
@@ -600,53 +509,8 @@ private fun MessageHeader(onRefresh: () -> Unit, onBack: (() -> Unit)?) {
         )
         XiaoxuToolbarAction(
             icon = Icons.Outlined.Refresh,
-            label = "刷新官方公告与待审核数量",
+            label = "刷新官方公告",
             onClick = onRefresh
-        )
-    }
-}
-
-/**
- * 来源分区标题：把"哪一份数据"写在列表前面，避免混合页面被当成同一个来源。
- */
-@Composable
-private fun SourceSectionHeader(
-    icon: ImageVector,
-    title: String,
-    badge: String,
-    detail: String
-) {
-    // 只用一行呈现来源、数量和身份：不在分段控件下重复堆标题+徽标两层。
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).heightIn(min = 44.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.weight(1f).semantics { heading() },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        SourceBadge(
-            text = badge,
-            tone = if (title == "微信候选") XiaoxuTone.Warning else XiaoxuTone.Brand
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = detail,
-            style = MaterialTheme.typography.labelSmall,
-            color = XiaoxuPalette.Ink3,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -734,7 +598,6 @@ private fun FilterRow(selected: String, onSelect: (String) -> Unit) {
                 isSelected = selected == option.key,
                 a11yLabel = when (option.key) {
                     MSG_FILTER_ALL -> "全部官方公告筛选"
-                    MSG_FILTER_WECHAT -> "微信候选筛选"
                     else -> option.label + "筛选"
                 },
                 onClick = { onSelect(option.key) }
@@ -803,8 +666,6 @@ private fun MessageCountLine(
 ) {
     val filterLabel = MESSAGE_FILTERS.firstOrNull { it.key == filterKey }?.label ?: "全部"
     val text = when {
-        filterKey == MSG_FILTER_WECHAT ->
-            "本人云端候选 · 逐条审核"
         query.isNotBlank() ->
             "命中 $matched 条"
         total == 0 ->
@@ -942,8 +803,8 @@ private fun SheetMetaRow(label: String, value: String) {
 private fun MessageEmptyHint(query: String?) {
     MessageBanner(
         icon = Icons.Outlined.Search,
-        text = if (query == null) "该筛选下没有已成功读取的官方公告。微信候选不在官方公告里，请切到“微信审核”查看。"
-        else "没有匹配“" + query.trim() + "”的官方公告；搜索只覆盖官方公告，不搜索微信候选。",
+        text = if (query == null) "该筛选下没有已成功读取的官方公告。微信候选请在校序网站后台查看。"
+        else "没有匹配“" + query.trim() + "”的官方公告；搜索只覆盖官方公告。",
         container = XiaoxuPalette.GlassCard,
         ink = XiaoxuPalette.Ink2
     )
