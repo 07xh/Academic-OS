@@ -1167,7 +1167,9 @@ def preview_lines(records: list[dict], limit: int = 10) -> list[str]:
     kind_labels = {"homework": "作业", "exam": "考试", "signup": "报名", "activity": "活动"}
     lines = []
     for item in records[:limit]:
-        deadline = item.get("deadline") or {}
+        deadline = item.get("deadline")
+        if not isinstance(deadline, dict):
+            deadline = {}
         if deadline.get("precision") == "date":
             deadline_label = str(deadline.get("date") or "")
         elif deadline.get("precision") == "ambiguous":
@@ -1210,8 +1212,10 @@ def preview_lines(records: list[dict], limit: int = 10) -> list[str]:
         if card_titles:
             suffix = f" 等 {len(cards)} 个" if len(cards) > len(card_titles) else ""
             resources.append("链接卡片：" + "、".join(card_titles) + suffix)
-        elif item.get("links"):
-            resources.append(f"安全链接：{len(item['links'])} 条")
+        else:
+            links = item.get("links") if isinstance(item.get("links"), list) else []
+            if links:
+                resources.append(f"安全链接：{len(links)} 条")
         if resources:
             lines.append("  " + "；".join(resources))
     if len(records) > limit:
