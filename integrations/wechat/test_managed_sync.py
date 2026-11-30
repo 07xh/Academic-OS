@@ -42,7 +42,7 @@ class ManagedSyncTests(unittest.TestCase):
                 patch.object(managed.bridge, "sync_to_ticktick") as upload:
             managed.run(self.config, self.key, "sync")
             self.assertEqual(read.call_args.args[0]["chats"], ["高数"])
-            self.assertEqual(upload.call_args.args[3]["制图"], 99)
+            self.assertEqual(upload.call_args.args[2]["制图"], 99)
             self.assertEqual(history[-1]["counts"], {self.first: 0})
             local.return_value = {"active": False}
             read.reset_mock()
