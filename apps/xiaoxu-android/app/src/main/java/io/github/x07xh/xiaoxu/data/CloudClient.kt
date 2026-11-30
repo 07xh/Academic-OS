@@ -59,13 +59,6 @@ internal fun trustedChaoxingPlatformStatus(
         it in ChaoxingPlatformStatuses
 }
 
-/** Parse the optional V1 link contract without making unrelated tasks fail. */
-private fun readCloudLinks(row: JSONObject): List<String> {
-    val values = row.optJSONArray("links") ?: return emptyList()
-    val raw = (0 until minOf(values.length(), 3)).mapNotNull { values.opt(it) as? String }
-    return safeCloudLinks(raw)
-}
-
 data class VerifiedLesson(
     val id: String, val term: String, val title: String, val teacher: String,
     val location: String, val weekday: Int, val startSection: Int,
@@ -100,7 +93,7 @@ data class CloudUiState(
     val noticeFetchedAt: String? = null, val noticesPartial: Boolean = false,
     val tasks: List<CloudTask> = emptyList(),
     // True only after the current owner-scoped assignments response was
-    // successfully parsed, independently of WeChat or school notices.
+    // successfully parsed, independently of school notices.
     val tasksFresh: Boolean = false,
     // Per-source freshness of the current authenticated API read, not school login proof.
     val connectionsFresh: Boolean = false,
@@ -403,8 +396,7 @@ class CloudClient(context: Context) {
                             ?.take(80)
                         add(CloudTask(o.getString("id"), o.optString("title").take(120),
                             o.optString("local_status"), o.optString("kind"), provider, due,
-                            revision, if (provider == "wechat") readCloudLinks(o) else emptyList(),
-                            sourceId, official, sourceCourse))
+                            revision, emptyList(), sourceId, official, sourceCourse))
                     }
                 }
                 pages.append(rows, r.json.getInt("limit"), r.json.getInt("offset"))
