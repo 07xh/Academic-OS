@@ -19,6 +19,7 @@ CLIENT_TZ = "Asia/Shanghai"
 REVIEW_TAG = "微信待审核"
 SOURCE_MARKER = "【校序微信消息ID:"
 MAX_RESPONSE = 2_000_000
+MAX_LINKS = 3
 
 
 class TickTickError(Exception):
