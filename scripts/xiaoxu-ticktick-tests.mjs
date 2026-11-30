@@ -16,7 +16,8 @@ import {
   formatWechatTask,
   unwrapTickTickToolResult,
   rowsFromTool,
-  normalizeTickTickBatchItem
+  normalizeTickTickBatchItem,
+  normalizeTickTickDashboardRows
 } from '../lib/academic-ticktick.mjs';
 import {classifyTickTickSchema} from './ensure-ticktick-schema.mjs';
 
@@ -557,4 +558,31 @@ test('batch_add_tasks legacy task-object response remains supported', () => {
       dueDate: '2026-12-03'
     }]}
   }, 0, task), {kind: 'created', taskId: 'legacy-created'});
+});
+
+test('read-only dashboard normalizes safe task fields and separates completed records', () => {
+  const result = normalizeTickTickDashboardRows([
+    {id:'open-1',title:'完成电路实验报告',dueDate:'2026-12-02'},
+    {id:'open-2',title:'无截止日期任务',status:0},
+    {id:'done-duplicate',title:'same id but open copy',status:0}
+  ], [
+    {id:'done-1',title:'已完成高数作业',completedTime:'2026-11-29T12:00:00+08:00',
+      content:'private notes must not be returned'},
+    {id:'done-duplicate',title:'同一任务已完成',completedTime:'2026-11-28T12:00:00+08:00'}
+  ]);
+  assert.deepEqual(result.openTasks.map(row=>row.id),['open-1','open-2']);
+  assert.deepEqual(result.completedTasks.map(row=>row.id),['done-1','done-duplicate']);
+  assert.equal(result.openTasks[0].dueDate,'2026-12-02');
+  assert.equal(result.openTasks[1].dueDate,null);
+  assert.equal(result.completedTasks[0].status,'completed');
+  assert.equal(result.completedTasks[0].completedAt,'2026-11-29T12:00:00+08:00');
+  assert.equal(Object.hasOwn(result.completedTasks[0],'content'),false,
+    'the read-only dashboard never exposes task descriptions or notes');
+});
+
+test('read-only dashboard reports truncation instead of implying a complete result', () => {
+  const openRows = Array.from({length:3},(_,i)=>({id:'open-'+i,title:'任务 '+i}));
+  const result = normalizeTickTickDashboardRows(openRows,[],{openLimit:2});
+  assert.equal(result.openTasks.length,2);
+  assert.equal(result.truncated,true);
 });
