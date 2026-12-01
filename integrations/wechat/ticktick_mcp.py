@@ -326,10 +326,20 @@ def _normalise_source_text(value):
 
 
 def _same_task_cycle(record, existing):
-    """Match a repeated create only when its assignment cycle is evidenced."""
+    """Match a replay by due date or exact source text, never by title alone."""
     deadline = record.get("deadline")
     precision = deadline.get("precision") if isinstance(deadline, dict) else "unknown"
     existing_day = _existing_due_day(existing)
+
+    content = str(existing.get("content") or existing.get("desc") or "")
+    normalized_content = _normalise_source_text(content)
+    source_messages = record.get("sourceMessages")
+    if not isinstance(source_messages, list) or not source_messages:
+        source_messages = [record.get("sourceMessage") or ""]
+    same_source = any(
+        len(normalized_source) >= 8 and normalized_source in normalized_content
+        for normalized_source in (_normalise_source_text(item) for item in source_messages[:8])
+    )
 
     if precision == "date":
         candidate_day = _valid_day(deadline.get("date"))
@@ -337,19 +347,7 @@ def _same_task_cycle(record, existing):
             return False
         if existing_day:
             return candidate_day == existing_day
-    elif existing_day:
-        return False
-
-    content = str(existing.get("content") or existing.get("desc") or "")
-    normalized_content = _normalise_source_text(content)
-    source_messages = record.get("sourceMessages")
-    if not isinstance(source_messages, list) or not source_messages:
-        source_messages = [record.get("sourceMessage") or ""]
-    for source in source_messages[:8]:
-        normalized_source = _normalise_source_text(source)
-        if len(normalized_source) >= 8 and normalized_source in normalized_content:
-            return True
-    return False
+    return same_source
 
 
 def _safe_links(value):
@@ -600,11 +598,22 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
         # same assignment cycle; a different due date remains a new task.
         if is_change or quoted_followup or _same_task_cycle(record, item):
             task_matches.append(item)
-        elif fail_if_cycle_unknown and _existing_due_day(item) is None:
-            # A stable task key proves the same semantic task, but a missing
-            # date means we cannot distinguish a replay from a new cycle.
-            # Stop instead of silently creating another copy.
-            ambiguous_task_matches.append(item)
+        elif fail_if_cycle_unknown:
+            deadline = record.get("deadline")
+            candidate_day = (
+                _valid_day(deadline.get("date"))
+                if isinstance(deadline, dict) and deadline.get("precision") == "date"
+                else None
+            )
+            existing_day = _existing_due_day(item)
+            clearly_different_cycle = bool(
+                candidate_day and existing_day and candidate_day != existing_day
+            )
+            if not clearly_different_cycle:
+                # A stable task key proves the same semantic task, but without
+                # two different, explicit due dates we cannot safely call this
+                # a new cycle. Stop rather than create a possible duplicate.
+                ambiguous_task_matches.append(item)
 
     for rows, completed in ((open_tasks, False), (completed_tasks, True)):
         for row in rows:
@@ -662,7 +671,10 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
                 or legacy_chat_marker in detail_content
             )
             if same_chat and (is_change or quoted_followup or _same_task_cycle(record, merged)):
-                add_task_match(row, detail, completed, legacy=True)
+                add_task_match(
+                    row, detail, completed, legacy=True,
+                    fail_if_cycle_unknown=not (is_change or quoted_followup),
+                )
 
     # Exact source/notice identifiers are unambiguous and take precedence.
     if len(exact_matches) == 1:
