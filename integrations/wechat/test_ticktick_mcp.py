@@ -606,6 +606,39 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(update["task_id"], "original-task")
         self.assertIn(ticktick_mcp._marker("new-message-id"), update["task"]["content"])
 
+    def test_same_source_text_matches_even_if_replayed_deadline_is_missing(self):
+        task_key = "t" * 43
+        chat_key = "c" * 43
+        record = {
+            **self.record,
+            "messageKey": "same-source-new-id",
+            "noticeKey": "same-source-new-notice-" + "n" * 20,
+            "taskKey": task_key,
+            "chatKey": chat_key,
+            "taskSubject": "高数作业",
+            "deadline": {"precision": "unknown"},
+            "sourceMessages": ["周五前提交高数作业"],
+        }
+        marker = ticktick_mcp._task_marker(task_key)
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.open_tasks = [{
+                "id": "existing-task-with-date",
+                "status": 0,
+                "title": "提交高数作业",
+                "dueDate": "2026-12-04T23:59:00+08:00",
+                "content": "来源：高数课程群\\n内容：周五前提交高数作业\\n" + marker,
+            }]
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(len(clients[0].created), 0)
+
     def test_same_task_key_with_unknown_existing_cycle_fails_closed(self):
         task_key = "t" * 43
         chat_key = "c" * 43
