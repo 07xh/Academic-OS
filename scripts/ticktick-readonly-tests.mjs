@@ -3,6 +3,7 @@ import {readTickTickBoard,TickTickReadError} from '../lib/ticktick-readonly.mjs'
 const env={TICKTICK_MCP_TOKEN:'test-token-value-that-is-not-real'};
 let calls=[];
 const fetchImpl=async(_url,options)=>{
+ assert.equal(options.redirect,'manual','Workers fetch must explicitly refuse to follow redirects');
  const body=JSON.parse(options.body);calls.push(body.method);
  if(body.method==='notifications/initialized')assert.equal(Object.hasOwn(body,'id'),false,'MCP notifications must not carry request IDs');
  const json=(result,session='test-session')=>new Response(JSON.stringify({jsonrpc:'2.0',id:body.id,result}),{
@@ -38,4 +39,23 @@ await assert.rejects(()=>readTickTickBoard(env,{fetchImpl:rejectedToken}),e=>
 const edgeFailure=async()=>{throw new TypeError('sanitized fixture: network error');};
 await assert.rejects(()=>readTickTickBoard(env,{fetchImpl:edgeFailure}),e=>
  e instanceof TickTickReadError&&e.code==='ticktick_connection_failed'&&e.status===424&&e.stage==='initialize');
+// workerd's native fetch rejects calls without the global receiver.
+const nativeFetch=globalThis.fetch;
+try{
+ globalThis.fetch=function(url,options){
+  assert.equal(this,globalThis,'Workers fetch must receive its global receiver');
+  return fetchImpl(url,options);
+ };
+ const workerResult=await readTickTickBoard(env);
+ assert.equal(workerResult.counts.total,2);
+}finally{
+ globalThis.fetch=nativeFetch;
+}
+let redirectAttempts=0;
+await assert.rejects(()=>readTickTickBoard(env,{fetchImpl:async(_url,options)=>{
+ redirectAttempts++;
+ assert.equal(options.redirect,'manual');
+ return new Response(null,{status:302,headers:{location:'https://other.example/'}});
+}}),e=>e.code==='ticktick_service_unavailable'&&e.stage==='initialize');
+assert.equal(redirectAttempts,1,'A redirect must not forward the bearer token');
 console.log('TickTick read-only MCP tests passed');
