@@ -42,7 +42,7 @@
      '<p class="empty">当前筛选没有任务。</p>')+
     (tasks.length>200?'<p class="tiny muted">当前显示前 200 条；完整任务请在滴答清单中查看。</p>':'')+
     '<p class="tiny muted">只读取清单、任务、截止日期和状态。校序不提供完成、编辑、删除或新建操作。已完成任务仅查询最近 30 天。</p>'
-    :'<p class="small muted">需要在 Cloudflare Pages 设置 TICKTICK_MCP_TOKEN Secret。未配置前不会显示虚假的连接状态。</p>')+
+    :'<p class="small muted">通过校序账号读取滴答清单中的任务。</p>')+
    '</section>';
  }
  function update(){const el=host();if(el)el.innerHTML=panel();}
@@ -52,7 +52,18 @@
   try{
    const response=await fetch('/api/v1/ticktick/readonly',{method:'GET',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{accept:'application/json'}});
    const body=await response.json().catch(()=>null);
-   if(!response.ok)throw Error(({ticktick_not_configured:'滴答 MCP 尚未配置，请设置 Cloudflare Secret。',ticktick_auth_failed:'滴答 MCP 令牌无效或已过期。',ticktick_service_unavailable:'滴答服务暂不可用。',ticktick_read_tool_unavailable:'当前滴答 MCP 缺少必要的只读工具。'}[body?.error])||'读取滴答任务失败，请稍后重试。');
+   if(!response.ok){
+    const messages={
+     ticktick_not_configured:'滴答看板缺少生产环境令牌配置。',
+     ticktick_auth_failed:'滴答拒绝了校序服务端的访问令牌。',
+     ticktick_service_unavailable:'滴答接口暂时不可用。',
+     ticktick_connection_failed:'校序服务端无法连接滴答。',
+     ticktick_read_tool_unavailable:'滴答缺少看板所需的只读工具。',
+     ticktick_tool_failed:'滴答执行只读查询失败。'
+    };
+    if(response.status===401||response.status===403)throw Error('校序登录状态已失效，请重新登录后刷新。');
+    throw Error(messages[body?.error]||(response.status>=500?'校序看板网关异常，请稍后刷新。':'读取滴答任务失败，请稍后重试。'));
+   }
    if(!body||body.readOnly!==true||!Array.isArray(body.tasks)||!Array.isArray(body.projects))throw Error('滴答接口返回格式不正确。');
    if(turn!==generation)return false;
    data=body;lastReadAt=Date.now();error='';return true;
