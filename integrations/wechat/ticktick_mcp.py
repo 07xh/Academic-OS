@@ -333,9 +333,11 @@ def _same_task_cycle(record, existing):
 
     if precision == "date":
         candidate_day = _valid_day(deadline.get("date"))
-        return bool(candidate_day and existing_day and candidate_day == existing_day)
-
-    if existing_day:
+        if not candidate_day:
+            return False
+        if existing_day:
+            return candidate_day == existing_day
+    elif existing_day:
         return False
 
     content = str(existing.get("content") or existing.get("desc") or "")
@@ -607,9 +609,17 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
                 exact_matches.append({**row, "_xiaoxuCompleted": completed})
                 continue
             if match_task_key and task_marker in content:
+                detail = None
                 item = {**row, "_xiaoxuCompleted": completed}
+                if not (is_change or quoted_followup) and _existing_due_day(item) is None:
+                    detail = _task_detail(client, row)
+                    detail = {
+                        key: value for key, value in (detail or {}).items()
+                        if value not in (None, "")
+                    }
+                    item = {**row, **detail, "_xiaoxuCompleted": completed}
                 if is_change or quoted_followup or _same_task_cycle(record, item):
-                    add_task_match(row, None, completed)
+                    add_task_match(row, detail, completed)
                 continue
 
             row_title = " ".join(str(row.get("title") or "").split()).casefold()
@@ -624,7 +634,11 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
                 or (detail or {}).get("desc")
                 or content
             )
-            merged = {**row, **(detail or {})}
+            detail = {
+                key: value for key, value in (detail or {}).items()
+                if value not in (None, "")
+            }
+            merged = {**row, **detail}
             if matches_source(detail_content):
                 exact_matches.append({**merged, "_xiaoxuCompleted": completed})
                 continue
