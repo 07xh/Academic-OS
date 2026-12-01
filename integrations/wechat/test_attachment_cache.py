@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
@@ -175,11 +176,12 @@ class AttachmentPreviewCacheTests(TestCase):
         with TemporaryDirectory() as temp:
             root = Path(temp)
             cache_path = root / "cache.json"
+            base_time = int(time.time()) - CACHE_MAX_ENTRIES - 20
             entries = {
                 f"key-{index:04d}-" + "x" * 40: {
                     "status": "ok",
                     "previewDpapi": "",
-                    "cachedAt": index + 1,
+                    "cachedAt": base_time + index,
                 }
                 for index in range(CACHE_MAX_ENTRIES + 10)
             }
