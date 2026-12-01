@@ -34,6 +34,12 @@ jobs:
           if ($runner -match '\$env:PYTHONPATH=.*deps') {
             throw "WeChat runner must not mix bundled deps in PYTHONPATH"
           }
+          if ($runner -match '\$python\s+-c\s+"from wechat_cli\.main') {
+            throw "WeChat runner must not launch a second Python process for version checking"
+          }
+          if ($runner -notmatch 'Start-Process' -or $runner -notmatch 'BelowNormal') {
+            throw "Scheduled WeChat collector must run at BelowNormal process priority"
+          }
           Import-Module ScheduledTasks -ErrorAction Stop
           $trigger = New-ScheduledTaskTrigger -Daily -At "00:00"
           $repeat = New-CimInstance -ClientOnly -Namespace "root/Microsoft/Windows/TaskScheduler" -ClassName "MSFT_TaskRepetitionPattern" -Property @{Interval="PT15M";Duration="P1D";StopAtDurationEnd=$false}
