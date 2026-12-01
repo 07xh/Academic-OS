@@ -48,6 +48,6 @@ test('bad task snapshot is rejected without changing existing tasks, second-clas
  await expect(page.locator('#toast')).toContainText('失败');
  expect(await tasks(page)).toEqual(saved);
  await page.goto('/#campus');
- await expect(page.getByRole('link',{name:/第二课堂/})).toHaveAttribute('href','https://dekt.ncwu.edu.cn/');
+ await expect(page.locator('#app').getByRole('link',{name:/第二课堂/})).toHaveAttribute('href','https://dekt.ncwu.edu.cn/');
  await expect(page.getByRole('heading',{name:'校园服务'})).toBeVisible();
 });

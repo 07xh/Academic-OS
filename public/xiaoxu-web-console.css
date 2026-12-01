@@ -275,3 +275,10 @@
 
 /* Keep card padding and narrow-screen controls aligned with the source prototype. */
 @media(max-width:767px){#app .card{padding:14px 16px}#app .card-header{gap:8px}#xuDomainTabs{margin-inline:16px}#app .heading h1{overflow-wrap:anywhere}}
+
+/* Source prototype's command palette rows, projected into the existing modal. */
+.xu-command-list{display:grid;gap:4px;margin-bottom:12px}
+.xu-command-list .xu-palette-item{display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:10px 12px;border:0;border-radius:var(--xu-radius-md);background:transparent;color:var(--xu-ink);text-align:left;cursor:pointer;font-size:14px}
+.xu-command-list .xu-palette-item:hover,.xu-command-list .xu-palette-item:focus-visible{background:var(--xu-surface-subtle)}
+.xu-home-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.xu-home-actions .primary{display:inline-flex;align-items:center;min-height:44px}

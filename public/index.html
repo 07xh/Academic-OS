@@ -367,25 +367,50 @@ function globalSearchIndex(){
  }
  return rows;
 }
+// Real command routes projected from the supplied UI prototype, not sample data.
+const XU_PALETTE_COMMANDS=Object.freeze([
+ ['ticktick','打开滴答清单只读看板','任务 滴答 ticktick'],
+ ['wechat-admin','打开微信采集管理后台','我的 微信 采集'],
+ ['timetable','打开本周课表','课表 课程'],
+ ['academic/notices','查看校内官方公告','学业 通知 公告'],
+ ['academic/grades','查看成绩','学业 教务 成绩'],
+ ['academic/exams','查看考试安排','学业 教务 考试'],
+ ['reconcile','打开任务对账','任务 对账'],
+ ['settings','打开数据连接','连接 设置'],
+ ['theme','切换深浅色主题','主题 外观 深色 浅色']
+]);
+function paletteCommands(query){
+ const terms=query.split(/\s+/).filter(Boolean);
+ const matches=XU_PALETTE_COMMANDS.filter(([,label,keywords])=>terms.every(term=>(label+' '+keywords).toLocaleLowerCase('zh-CN').includes(term)));
+ return matches.length?'<div class="xu-command-list" aria-label="快捷命令">'+matches.map(([id,label])=>'<button type="button" class="xu-palette-item" data-search-open="command" data-search-id="'+esc(id)+'"><span>'+esc(label)+'</span><span aria-hidden="true">→</span></button>').join('')+'</div>':'';
+}
 function renderGlobalSearchResults(raw){
  const host=$('globalSearchResults');if(!host)return;
  const query=String(raw||'').trim().normalize('NFKC').toLocaleLowerCase('zh-CN');
- if(!query){host.innerHTML=`<div class='search-empty'><strong>搜索你的个人资料</strong><span>支持任务、课程、生活资料、NFC 标签、场景入口与已加载的华水公开通知。</span><small>搜索在本地处理已加载内容，不上传关键词；官方通知仍通过现有可信来源获取。</small></div>`;return;}
+ const commandMarkup=paletteCommands(query);
+ if(!query){host.innerHTML=commandMarkup+`<div class='search-empty'><strong>搜索你的个人资料</strong><span>支持任务、课程、生活资料、NFC 标签、场景入口与已加载的华水公开通知。</span><small>搜索在本地处理已加载内容，不上传关键词；官方通知仍通过现有可信来源获取。</small></div>`;return;}
  const terms=query.split(/\s+/).filter(Boolean);
  const matches=globalSearchIndex().filter(row=>terms.every(term=>row.searchable.includes(term))).sort((a,b)=>Number(b.title.normalize('NFKC').toLocaleLowerCase('zh-CN').startsWith(query))-Number(a.title.normalize('NFKC').toLocaleLowerCase('zh-CN').startsWith(query))||a.title.localeCompare(b.title,'zh-CN'));
+ if(!matches.length&&commandMarkup){host.innerHTML=commandMarkup;return;}
  if(!matches.length){host.innerHTML=`<div class='search-empty'><strong>没有找到匹配内容</strong><span>试试更短的关键词，或检查是否已在对应页面登记。</span></div>`;return;}
  const labels={task:'任务',class:'每周课程',calendar:'日期课程',campus:'校园服务',nfc:'NFC 标签',reminder:'生活提醒',item:'个人物品',sceneLink:'场景入口',notice:'公开通知',academicRecord:'已授权学业'};
- host.innerHTML=matches.slice(0,40).map(row=>`<article class='search-result'><div class='search-result-main'><div class='search-result-title'>${badge(labels[row.type])}<strong>${esc(row.title)}</strong></div><small>${esc(row.detail)}</small></div><div class='search-result-actions'><button type='button' class='secondary' data-search-open='${row.type}' data-search-id='${esc(row.id)}'>打开</button>${row.editable?`<button type='button' class='action-link' data-search-edit='${row.type}' data-search-id='${esc(row.id)}'>编辑</button>`:''}</div></article>`).join('')+(matches.length>40?`<p class='tiny muted search-limit'>共找到 ${matches.length} 条，当前显示前 40 条。请继续输入缩小范围。</p>`:'');
+ host.innerHTML=commandMarkup+matches.slice(0,40).map(row=>`<article class='search-result'><div class='search-result-main'><div class='search-result-title'>${badge(labels[row.type])}<strong>${esc(row.title)}</strong></div><small>${esc(row.detail)}</small></div><div class='search-result-actions'><button type='button' class='secondary' data-search-open='${row.type}' data-search-id='${esc(row.id)}'>打开</button>${row.editable?`<button type='button' class='action-link' data-search-edit='${row.type}' data-search-id='${esc(row.id)}'>编辑</button>`:''}</div></article>`).join('')+(matches.length>40?`<p class='tiny muted search-limit'>共找到 ${matches.length} 条，当前显示前 40 条。请继续输入缩小范围。</p>`:'');
 }
 function openGlobalSearch(){
  const dialog=$('editor');
  if(dialog.open){if(dialog.classList.contains('search-editor'))$('globalSearchInput')?.focus();else toast('请先保存或关闭当前编辑窗口');return;}
- $('editorContent').innerHTML=`<section class='search-panel' aria-label='全站搜索'><div class='search-heading'><div><span class='eyebrow'>校序 · LOCAL SEARCH</span><h2>全站搜索</h2><p class='small muted'>在你的个人资料中快速定位内容</p></div><button type='button' class='secondary' data-action='close-modal'>关闭</button></div><label class='search-label' for='globalSearchInput'>搜索关键词</label><input id='globalSearchInput' type='search' maxlength='80' autocomplete='off' placeholder='例如：高数、耳机、书桌、学习标签'><div class='search-hint'><span>输入关键词即时筛选</span><kbd>Ctrl K / ⌘ K</kbd></div><div id='globalSearchResults' class='search-results' aria-live='polite'></div></section>`;
+ $('editorContent').innerHTML=`<section class='search-panel' aria-label='全站搜索'><div class='search-heading'><div><span class='eyebrow'>校序 · COMMAND PALETTE</span><h2>全站搜索</h2><p class='small muted'>搜索个人资料，或直接跳转页面与切换主题</p></div><button type='button' class='secondary' data-action='close-modal'>关闭</button></div><label class='search-label' for='globalSearchInput'>搜索关键词</label><input id='globalSearchInput' type='search' maxlength='80' autocomplete='off' placeholder='输入命令、课程、任务或公告关键词'><div class='search-hint'><span>输入关键词即时筛选</span><kbd>Ctrl K / ⌘ K</kbd></div><div id='globalSearchResults' class='search-results' aria-live='polite'></div></section>`;
  dialog.classList.remove('form-editor');dialog.classList.add('search-editor');dialog.setAttribute('aria-label','全站搜索');dialog.showModal();
  const input=$('globalSearchInput');let gsComp=false;input.addEventListener('compositionstart',()=>{gsComp=true;});input.addEventListener('compositionend',()=>{gsComp=false;renderGlobalSearchResults(input.value);});input.addEventListener('input',()=>{if(!gsComp)renderGlobalSearchResults(input.value);});
  renderGlobalSearchResults('');input.focus();
 }
 function navigateSearchResult(type,id,edit=false){
+ if(type==='command'){
+  if(!XU_PALETTE_COMMANDS.some(command=>command[0]===id))return;
+  $('editor').close();$('editor').classList.remove('search-editor');
+  if(id==='theme'){state.settings.theme=state.settings.theme==='light'?'dark':'light';persist();applyTheme();return;}
+  setPage(id);return;
+ }
  const pages={task:'tasks',class:'timetable',calendar:'timetable',campus:'campus',nfc:'nfc',reminder:'life',item:'life',sceneLink:'scenes',notice:'academic',academicRecord:'academic'};
  const targetPage=pages[type];if(!targetPage)return;
  if(type==='academicRecord'){
@@ -496,7 +521,7 @@ function dashboard(){
  const noticeStatusLine=showNoticeStatus?'<p class="small muted" role="status">'+esc(publicNoticeState())+'</p>':'';
  return `<section class="v4-hero x-v7-home-intro">
    <div class="xu-page-head"><div><h1>今日总览</h1><p class="x-v7-home-date">${esc(CAMPUSES[state.settings.campus].name)} · ${esc(fmtDate(today.date))} · ${WEEKDAYS[today.day]}</p></div>
-   <button type="button" class="secondary" data-action="home-layout">调整布局</button></div>
+   <div class="xu-home-actions"><a class="primary" href="#ticktick">打开滴答只读看板</a><button type="button" class="secondary" data-action="home-layout">调整布局</button></div></div>
   </section>
   <div class="xu-workbench xu-workbench-grid">
    <div class="xu-workbench-main">
