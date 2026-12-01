@@ -32,7 +32,7 @@ class MessageEnrichmentTests(unittest.TestCase):
     def test_parse_reference_reply_preserves_current_and_quoted_text_separately(self):
         xml = (
             "<msg><appmsg><title>延期到2026年12月4日</title><type>57</type>"
-            "<refermsg><type>1</type><displayname>张老师</displayname>"
+            "<refermsg><type>1</type><displayname>张老师</displayname><createtime>1793764800</createtime>"
             "<content>原定2026年12月7日前提交电气实验报告</content>"
             "</refermsg></appmsg></msg>"
         )
@@ -41,6 +41,7 @@ class MessageEnrichmentTests(unittest.TestCase):
             "kind": "text",
             "title": "延期到2026年12月4日",
             "quotedText": "原定2026年12月7日前提交电气实验报告",
+            "quotedSentTs": 1793764800,
             "quotedSenderName": "张老师",
         })
 

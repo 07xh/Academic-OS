@@ -192,7 +192,7 @@ class ManagedSyncTests(unittest.TestCase):
         upload.assert_called_once()
         reports = [item for item in history if item["op"] == "report"]
         self.assertEqual(reports[-1]["state"], "read_error")
-        self.assertEqual(reports[-1]["counts"], {self.first: 0, self.second: 0})
+        self.assertEqual(reports[-1]["counts"], {})
 
     def test_invalid_policy_refused_before_reading(self):
         self.policy["interval"] = 1

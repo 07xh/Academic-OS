@@ -17,8 +17,10 @@ from zipfile import ZipFile
 
 import zstandard as zstd
 
+import cache_safety
 import wechat_cli.main as upstream_main
-from wechat_cli.core import contacts, context, messages
+from wechat_cli.core import config as upstream_config
+from wechat_cli.core import contacts, context, db_cache, messages
 
 import collector as bridge
 
@@ -31,7 +33,10 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             root = Path(temp)
             db_storage = root / "account" / "db_storage"
             db_storage.mkdir(parents=True)
-            db_path = root / "message_1.db"
+            cache_dir = root / "cache"
+            cache_dir.mkdir()
+            db_path = cache_dir / "123456789abc.db"
+            legacy_db_path = str(Path(db_cache.DBCache.CACHE_DIR) / db_path.name)
             chat = "电气工程课程群"
             username = "course@chatroom"
             table = "Msg_" + hashlib.md5(username.encode("utf-8")).hexdigest()
@@ -89,6 +94,8 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             # _iter_table_contexts and SQL query code live. Only replace the
             # OS-specific AppContext and synthetic contact lookup boundary.
             with (
+                patch.object(upstream_config, "load_config", return_value={"db_dir": str(db_storage)}),
+                patch.object(cache_safety, "cache_directory", return_value=root / "cache"),
                 patch.object(context, "AppContext", return_value=app),
                 patch.object(contacts, "get_contact_names", return_value=names),
                 patch.object(contacts, "resolve_username", return_value=username),
@@ -102,6 +109,9 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             self.assertEqual(messages.decompress_content(compressed_content, 4), compressed_text)
             self.assertEqual(len(records), 1)
             record = records[0]
+            secret = b"synthetic-integration-key"
+            old_message_key = bridge.fingerprint(secret, "msg", chat, legacy_db_path + "/" + table, 1, sent)
+            self.assertEqual(record["candidateKey"], bridge.fingerprint(secret, "candidate", old_message_key, 0))
             self.assertEqual(record["senderName"], "张老师")
             self.assertEqual(record["kind"], "homework")
             self.assertEqual(record["deadline"], {"precision": "date", "date": "2026-11-06"})
@@ -164,6 +174,8 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             names = {"wxid_teacher": "张老师", username: chat}
 
             with (
+                patch.object(upstream_config, "load_config", return_value={"db_dir": str(db_storage)}),
+                patch.object(cache_safety, "cache_directory", return_value=root / "cache"),
                 patch.object(context, "AppContext", return_value=app),
                 patch.object(contacts, "get_contact_names", return_value=names),
                 patch.object(contacts, "resolve_username", return_value=username),
@@ -225,6 +237,8 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             )
             names = {"wxid_teacher": "张老师", username: chat}
             with (
+                patch.object(upstream_config, "load_config", return_value={"db_dir": str(db_storage)}),
+                patch.object(cache_safety, "cache_directory", return_value=root / "cache"),
                 patch.object(context, "AppContext", return_value=app),
                 patch.object(contacts, "get_contact_names", return_value=names),
                 patch.object(contacts, "resolve_username", return_value=username),
@@ -303,6 +317,8 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             # message_*.db shards. Only OS AppContext and contact lookup are
             # replaced with deterministic synthetic fixtures.
             with (
+                patch.object(upstream_config, "load_config", return_value={"db_dir": str(db_storage)}),
+                patch.object(cache_safety, "cache_directory", return_value=root / "cache"),
                 patch.object(context, "AppContext", return_value=app),
                 patch.object(contacts, "get_contact_names", return_value=names),
                 patch.object(contacts, "resolve_username", return_value=username),

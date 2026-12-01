@@ -523,7 +523,8 @@ class CollectorTests(TestCase):
                    "ticktickTokenDpapi": "ignored"}
             row = {"candidateKey": "a"*43, "sentAt": "2026-11-04T04:00:00Z"}
             try:
-                with patch.object(bridge, "load_config", return_value=cfg), \
+                with patch("managed_sync.local_settings", return_value=None), \
+                     patch.object(bridge, "load_config", return_value=cfg), \
                      patch.object(bridge, "opened", return_value=b"private-hmac"), \
                      patch.object(bridge, "ticktick_token", return_value="x" * 32), \
                      patch.object(bridge, "extract_groups",
@@ -534,7 +535,8 @@ class CollectorTests(TestCase):
                         bridge.main(["sync"])
                 self.assertFalse(bridge.STATE.exists(),
                                  "network failure must not advance the local checkpoint")
-                with patch.object(bridge, "load_config", return_value=cfg), \
+                with patch("managed_sync.local_settings", return_value=None), \
+                     patch.object(bridge, "load_config", return_value=cfg), \
                      patch.object(bridge, "opened", return_value=b"private-hmac"), \
                      patch.object(bridge, "ticktick_token", return_value="x" * 32), \
                      patch.object(bridge, "extract_groups",
@@ -691,6 +693,36 @@ class CollectorTests(TestCase):
                     self.assertEqual(records[0]["deadline"], {"precision": "date", "date": "2026-12-07"})
                 self.assertIn("电气实验报告" if case["expected_kind"] == "homework" else "学院活动",
                               records[0]["taskSubject"])
+
+    def test_reference_reply_uses_current_intent_and_original_task_identity(self):
+        ts = 1793764800
+        original_text = "请于明天前提交电气实验报告"
+
+        def collect(reply=None, quoted_ts=None):
+            row = {
+                "shard": "db/Msg_reference", "localId": 1, "sentTs": ts,
+                "kind": "text", "text": original_text if reply is None else reply,
+                "senderName": "张老师", "senderIdentity": "teacher",
+            }
+            if reply is not None:
+                row.update(quotedText=original_text, quotedSentTs=quoted_ts, sentTs=ts + 86400)
+            return bridge.extract_groups({"chats": ["课程群"]}, b"reference-identity", {},
+                                         reader=lambda *_: [row], now_ts=ts + 86500)[0]
+
+        original, = collect()
+        for reply in ("收到", "我已经交了", "谢谢", "怎么交作业", "我晚点交可以吗？"):
+            with self.subTest(reply=reply):
+                self.assertEqual(collect(reply), [])
+        cancelled, = collect("不用交了")
+        self.assertEqual(cancelled["action"], "cancel")
+        self.assertEqual(cancelled["taskKey"], original["taskKey"])
+        changed, = collect("延期到2026年12月4日")
+        self.assertEqual(changed["taskKey"], original["taskKey"])
+        self.assertEqual(changed["deadline"], {"precision": "date", "date": "2026-12-04"})
+        reminded, = collect("提醒一下，别忘了", ts)
+        self.assertEqual(reminded["deadline"], original["deadline"])
+        unanchored, = collect("提醒一下，别忘了")
+        self.assertEqual(unanchored["deadline"], {"precision": "unknown"})
 
     def test_one_group_failure_does_not_block_other_groups_or_advance_failed_cursor(self):
         ts = 1793764800

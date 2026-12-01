@@ -262,7 +262,10 @@ def run(config, secret, mode):
             bridge.save_json(CONTROL, {**local, "slot": slot_key})
         read_failed = any(str(note).startswith("群读取失败：") for note in notes)
         try:
-            report("read_error" if read_failed else "complete", counts=counts)
+            if read_failed:
+                report("read_error")
+            else:
+                report("complete", counts=counts)
         except bridge.BridgeError as exc:
             print(f"滴答同步和游标保存已成功，校序状态回执失败：{exc}", file=sys.stderr)
         return 0
