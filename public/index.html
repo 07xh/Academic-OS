@@ -655,7 +655,7 @@ function selectTimetableDay(chosen){
 }
 function timetable(){
  const p=now(),weekStart=addDays(p.date,-((p.day+6)%7)+timetableWeekOffset*7);
- return `${titleBlock('','我的课表')}
+ return `${titleBlock('','我的课表','单日与整周视图 · 本地导入与教务对照')}
  <div class="v42-schedule-toolbar"><div class="v42-segments" role="group" aria-label="课表视图">
  <button type="button" data-timetable-mode="day" aria-pressed="${timetableMode==='day'}" class="${timetableMode==='day'?'active':''}">单日</button>
  <button type="button" data-timetable-mode="week" aria-pressed="${timetableMode==='week'}" class="${timetableMode==='week'?'active':''}">整周</button>
@@ -869,7 +869,7 @@ function academicPage(){
  const tabs='<nav class="x-v7-secondary" aria-label="教务二级导航" role="tablist">'+ACADEMIC_TABS.map(t=>
   '<button type="button" role="tab" id="xu-tab-'+t.id+'" data-academic-tab="'+t.id+'" aria-controls="xu-academic-panel" aria-selected="'+(academicTab===t.id)+'" tabindex="'+(academicTab===t.id?'0':'-1')+'" class="'+(academicTab===t.id?'selected':'')+'">'+t.label+'</button>'
  ).join('')+'</nav>';
- return titleBlock('','教务中心')+tabs+'<div class="x-v7-academic-content" role="tabpanel" id="xu-academic-panel" aria-labelledby="xu-tab-'+academicTab+'">'+content+'</div>';
+ return titleBlock('','教务中心','官方通知 · 成绩与考试 · 第二课堂 · 校园服务')+tabs+'<div class="x-v7-academic-content" role="tabpanel" id="xu-academic-panel" aria-labelledby="xu-tab-'+academicTab+'">'+content+'</div>';
 }
 
 function campusOfficialLinks(){
@@ -939,7 +939,7 @@ function ticktickPage(){
 }
 function tasksPage(){
  const rows=taskListRows(),review=taskFilter==='review';
- return `${titleBlock('','我的任务')}
+ return `${titleBlock('','我的任务','待办 · 滴答清单 · 学习通审核 · 任务对账')}
  <section class="v4-task-toolbar" aria-label="任务视图"><div class="list-controls v4-filters">${[['all','全部'],['open','待完成'],['done','已完成'],['review','待确认']].map(([k,l])=>`<button type="button" class="filter-btn ${taskFilter===k?'active':''}" data-filter="${k}" aria-pressed="${taskFilter===k}">${l}</button>`).join('')}</div>
  <div class="button-row"><select data-task-source aria-label="任务来源" ${review?'hidden':''}>${[['all','全部来源'],['chaoxing','学习通'],['ncwu','青果教务'],['second_class','第二课堂'],['wechat','微信'],['manual','个人']].map(([id,label])=>`<option value="${id}" ${taskSource===id?'selected':''}>${label}</option>`).join('')}</select><details class="xu-task-tools"><summary>任务工具</summary><div class="xu-task-menu"><button type="button" class="action-link" data-page="settings">管理数据连接</button></div></details><button type="button" class="secondary v4-export" data-action="export-deadlines" ${review?'hidden':''}>添加到日历</button></div></section>
  <div ${review?'hidden':''} data-task-list-view><div class="xu-task-find"><label for="taskSearch">搜索任务</label><input id="taskSearch" type="search" maxlength="80" autocomplete="off" placeholder="按任务、课程或来源搜索" value="${esc(taskQuery)}"></div><div class="task-context"><span data-workspace-count aria-live="polite">${rows.length} 项任务</span><span class="muted">个人完成与平台提交分别记录 · 学习通未连接自动同步时仅展示已有数据</span></div>
@@ -1017,7 +1017,7 @@ function profilePage(){
  const ownerConnected=window.XiaoxuOwnerAuth?.connected?.()===true;
  const ownerDays=window.XiaoxuOwnerAuth?.durationDays?.()??7;
  const ownerCustom=window.XiaoxuOwnerAuth?.isCustomDuration?.()??![1,7,30].includes(ownerDays);
- return titleBlock('','我的')+'<section class="card v4-profile-card">'
+ return titleBlock('','我的','账户与偏好 · 数据连接 · 微信采集管理')+'<section class="card v4-profile-card">'
  +'<div class="v4-profile-head"><div><strong>账户与设备</strong></div></div>'
  +'<div class="v4-profile-links"><a href="/login/" class="v4-profile-link" data-owner-auth-open>'
  +'<span class="v4-profile-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg></span><span><strong data-owner-auth-entry-title>'+(ownerConnected?'云端已连接':'登录校序')+'</strong><small data-owner-auth-entry-subtitle>'+(ownerConnected?'查看或退出当前设备':'管理个人云端登录')+'</small></span><b>›</b></a>'

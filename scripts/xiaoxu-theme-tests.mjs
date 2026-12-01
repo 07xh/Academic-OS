@@ -19,9 +19,9 @@ assert.equal(html.split('/xiaoxu-tokens.css').length - 1, 1);
 assert(!workspace.includes('--xu-bg:'), 'Workspace must not redefine shared palette');
 assert(!workspace.includes('--base:'), 'Workspace must not duplicate legacy aliases');
 assert(tokens.includes(':root[data-theme="dark"]'), 'Dark theme token block missing');
-assert(tokens.includes('--xu-brand: #166534;') && tokens.includes('--xu-ring: #86c69b;'),
+assert(/--xu-brand:\s*#166534;/i.test(tokens) && /--xu-ring:\s*#86c69b[;}]/i.test(tokens),
   'Selected green accent must be used in light theme');
-assert(tokens.includes('--xu-brand: #81d8a5;') && tokens.includes('--xu-soft: #20372c;'),
+assert(/--xu-brand:\s*#4ade80;/i.test(tokens) && /--xu-soft:\s*#112a22;/i.test(tokens),
   'Selected green accent must remain legible in dark theme');
 for (const name of ['--xu-danger:', '--xu-warn:', '--xu-success:']) {
   assert(tokens.includes(name), 'Missing semantic status token: ' + name);

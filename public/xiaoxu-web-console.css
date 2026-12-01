@@ -77,7 +77,7 @@
   #xuDomainTabs::-webkit-scrollbar { display: none; }
 
   #xuDomainTabs .xu-tab {
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 14px;
     border: 0;
     border-bottom: 2px solid transparent;
@@ -124,6 +124,7 @@
 
   #app .card-header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
@@ -271,3 +272,6 @@
 .xu-wm-groups { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr)); gap:4px 12px; }
 .xu-wm-groups label { display:flex; align-items:start; gap:8px; padding:6px; overflow-wrap:anywhere; }
 .xu-wm-groups small { display:block; color:var(--xu-muted); }
+
+/* Keep card padding and narrow-screen controls aligned with the source prototype. */
+@media(max-width:767px){#app .card{padding:14px 16px}#app .card-header{gap:8px}#xuDomainTabs{margin-inline:16px}#app .heading h1{overflow-wrap:anywhere}}
