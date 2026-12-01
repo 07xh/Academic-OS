@@ -526,15 +526,19 @@ def classify(text: str, sent_ts: int, rules: dict | None = None) -> dict | None:
         ("activity", rules.get("extraActivity", [])),
     )
     # Cheap prefilter: ordinary chat messages skip the more detailed action,
-    # intent and category checks. Keep user-configured keywords fully supported.
-    custom_kind = next((
-        name for name, words in custom_rules
-        if isinstance(words, (list, tuple)) and any(
-            isinstance(word, str) and word and word.casefold() in folded for word in words
-        )
-    ), None)
-    if not TASK_WORDS.search(text) and custom_kind is None:
-        return None
+    # intent and category checks. Only inspect custom keywords when no built-in
+    # task signal exists, keeping the common path to one inexpensive regex.
+    default_signal = TASK_WORDS.search(text)
+    custom_kind = None
+    if not default_signal:
+        custom_kind = next((
+            name for name, words in custom_rules
+            if isinstance(words, (list, tuple)) and any(
+                isinstance(word, str) and word and word.casefold() in folded for word in words
+            )
+        ), None)
+        if custom_kind is None:
+            return None
     action = _event_action(text)
     if _non_actionable_personal_message(text, action):
         return None
