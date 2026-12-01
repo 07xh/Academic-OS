@@ -35,6 +35,8 @@ assert(/\.xu-tt2-tone-warn\s*\{[^}]*background:\s*var\(--xu-warn-soft\)[^}]*colo
   'TickTick warning status must use accessible light/dark semantic tokens');
 assert(/\.xu-tt2-tone-danger\s*\{[^}]*background:\s*var\(--xu-danger-soft\)[^}]*color:\s*var\(--xu-danger\)/s.test(ticktick),
   'TickTick danger status must use accessible light/dark semantic tokens');
+assert(/\.xu-tt2-error\s*\{[^}]*background:\s*var\(--xu-danger-soft\)[^}]*color:\s*var\(--xu-danger\)/s.test(ticktick),
+  'TickTick error banner must use accessible light/dark danger tokens');
 function tokenBlock(selector) {
   const match = tokens.match(selector);
   assert(match, 'Missing theme token block');
