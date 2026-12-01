@@ -179,6 +179,10 @@ class CollectorTests(TestCase):
 
         self.assertEqual(bridge.classify(first, ts)["kind"], "exam")
         self.assertEqual(bridge.classify(second, ts)["kind"], "exam")
+        self.assertEqual(
+            bridge.classify("项目材料清单请确认", ts, {"extraHomework": ["项目材料"]})["kind"],
+            "homework",
+        )
 
         rows = [
             {
