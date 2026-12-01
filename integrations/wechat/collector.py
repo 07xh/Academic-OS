@@ -28,6 +28,7 @@ import sys
 import time
 import urllib.parse
 
+from attachment_cache import AttachmentPreviewCache
 from attachment_text import extract_attachment_text
 from message_enrichment import parse_app_message, resolve_exact_local_file
 from task_subject import normalize_task_subject
@@ -54,7 +55,7 @@ TASK_RULES = (
 )
 TASK_WORDS = re.compile(r"作业|实验报告|课程报告|提交|上交|截止|ddl|考试|测验|互评|报名|签到|考核|作图|结课|打卡|登记|申请|预约|填报|活动|讲座|会议|竞赛|比赛|期中|期末|补考", re.I)
 IGNORE_TASK_WORDS = re.compile(r"已收齐", re.I)
-CANCEL_ACTION = re.compile(r"取消|作废|撤销|终止|不再举行|不再开展|无需提交|不需要提交|不用提交|不必提交|无需报名|不需要报名|不用报名|不再收取", re.I)
+CANCEL_ACTION = re.compile(r"取消|作废|撤销|终止|不再举行|不再开展|无需提交|不需要提交|不用提交|不必提交|(?:不用|无需|不必)(?:再)?交了|无需报名|不需要报名|不用报名|不再收取", re.I)
 CORRECTION_ACTION = re.compile(r"更正|修正|纠正|以.{1,12}为准|原定.{0,12}(?:有误|错误)", re.I)
 RESCHEDULE_ACTION = re.compile(r"延期|推迟|延后|顺延|改期|改到|调整到|调整为|更改为|变更为|截止(?:时间|日期)?(?:改为|改到|调整为|调整到)|延长(?:至|到)|提前(?:至|到)", re.I)
 # Link extraction keeps the URL body away from adjacent Chinese text: real
@@ -212,7 +213,7 @@ def _parse_short_calendar_date(month: int, day: int, sent: date) -> date | None:
     return parsed
 
 
-def due_date(text: str, sent_ts: int) -> dict:
+def due_date(text: str, sent_ts: int, *, absolute_only: bool = False) -> dict:
     """Parse the last explicit/relative date phrase in a message.
 
     A vague period such as "下周" is deliberately marked ambiguous; it is
@@ -335,6 +336,9 @@ def due_date(text: str, sent_ts: int) -> dict:
             return True
         return bool(re.search(r"(?:开启|开放|开通|开始|启动)(?:时间)?(?:为|是|在|于|：|:|\s)*$", text[left:start]))
 
+    if absolute_only:
+        explicit_dates = {match.span() for match in iso_matches}
+        candidates = [item for item in candidates if item[:2] in explicit_dates]
     candidates = [item for item in candidates if not is_opening_date(item)]
     if not candidates:
         return {"precision": "unknown"}
@@ -560,6 +564,10 @@ def _normalise_reader_event(row) -> dict:
                 "senderIdentity": str(row.get("senderIdentity") or row.get("sender_identity") or ""),
                 "attachment": row.get("attachment") if isinstance(row.get("attachment"), dict) else None,
                 "linkCard": row.get("linkCard") if isinstance(row.get("linkCard"), dict) else None,
+                "quotedText": str(row.get("quotedText") or ""),
+                "quotedSentTs": row.get("quotedSentTs"),
+                "quotedSenderName": str(row.get("quotedSenderName") or ""),
+                "displayText": str(row.get("displayText") or ""),
             }
         except (TypeError, ValueError) as exc:
             raise BridgeError("微信读取器返回了无效消息记录") from exc
@@ -570,6 +578,7 @@ def _normalise_reader_event(row) -> dict:
                 "shard": str(shard), "localId": int(local_id), "sentTs": int(sent_ts),
                 "kind": "text", "text": str(text or ""), "senderName": "",
                 "senderIdentity": "", "attachment": None, "linkCard": None,
+                "quotedText": "", "quotedSenderName": "", "displayText": "",
             }
         except (TypeError, ValueError) as exc:
             raise BridgeError("微信读取器返回了无效消息记录") from exc
@@ -748,8 +757,30 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
     duplicate_days = rules.get("duplicateWindowDays", 7)
     task_events, context_events = [], []
     for event in text_events:
-        action = _event_action(event["text"])
-        task = classify(event["text"], event["sentTs"], rules)
+        reply = event["text"]
+        sent_ts = event["sentTs"]
+        action = _event_action(reply)
+        quoted_text = str(event.get("quotedText") or "").strip()
+        if quoted_text and _non_actionable_personal_message(reply, action):
+            continue
+        task = classify(reply, sent_ts, rules)
+        reminder = re.search(r"提醒|别忘|不要忘|请记得|务必按时|请按时", reply)
+        if quoted_text and (action != "create" or (task is None and reminder)):
+            quoted_ts = event.get("quotedSentTs")
+            has_anchor = type(quoted_ts) is int and 0 < quoted_ts <= sent_ts
+            quoted_task = classify(quoted_text, quoted_ts if has_anchor else sent_ts, rules)
+            if quoted_task is not None:
+                reply_deadline = due_date(reply, sent_ts)
+                quoted_deadline = (
+                    quoted_task["deadline"] if has_anchor else due_date(quoted_text, sent_ts, absolute_only=True)
+                )
+                task = {
+                    **quoted_task,
+                    "action": action,
+                    "deadline": reply_deadline if reply_deadline["precision"] != "unknown" else quoted_deadline,
+                    "title": contract_text(redact_message(quoted_text + "\n" + reply), 120),
+                    "quotedSubject": quoted_text,
+                }
         if task is None:
             event["changeAction"] = action if action != "create" else ""
             context_events.append(event)
@@ -819,14 +850,20 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
         for event in all_text_events:
             if event["messageKey"] not in source_message_keys:
                 source_message_keys.append(event["messageKey"])
-            clean = redact_message(event["text"], 1200)
+            source_text = event.get("displayText") or event["text"]
+            clean = redact_message(source_text, 1200)
             if clean and clean not in seen_messages:
                 source_messages.append(clean)
                 seen_messages.add(clean)
             for url in event.get("task", {}).get("links", []):
                 if url not in links:
                     links.append(url)
-            parsed_deadline = due_date(event["text"], event["sentTs"])
+            parsed_deadline = (
+                event.get("task", {}).get("deadline")
+                if isinstance(event.get("task"), dict) else None
+            )
+            if not isinstance(parsed_deadline, dict) or parsed_deadline.get("precision") not in ("date", "ambiguous"):
+                parsed_deadline = due_date(event["text"], event["sentTs"])
             if parsed_deadline["precision"] in ("date", "ambiguous"):
                 deadline = parsed_deadline
             event_action = event.get("task", {}).get("action") or event.get("changeAction") or "create"
@@ -852,7 +889,8 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
 
         primary_key = primary["messageKey"]
         sender_name = next((item["senderName"] for item in all_text_events if item["senderName"]), "")
-        subject = _task_subject(primary["text"])
+        subject_source = primary["task"].get("quotedSubject", primary["text"])
+        subject = _task_subject(subject_source)
         task_key = fingerprint(secret, "task", group["chatKey"], primary["task"]["kind"], subject) if len(subject) >= 4 else ""
         if task_key:
             if deadline.get("precision") == "date":
@@ -907,88 +945,158 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
     config_rules = {**config_rules, "scope": scope}
     sender_roles = config.get("senderRoles") if isinstance(config.get("senderRoles"), list) else []
     if reader is None:
+        attachment_cache = AttachmentPreviewCache(
+            CONFIG.parent / "xiaoxu-attachment-preview-cache.json",
+            secret,
+            seal=sealed,
+            unseal=opened,
+        )
         # 复用已安装的 wechat-cli-plus 及其联系人/Name2Id 解析。
         # 读取全部新增文字消息和支持的文件/链接卡片，之后才执行本地任务规则。
+        from cache_safety import (
+            CacheBusyError, CacheSourceChangedError, exclusive_cache_lock, install_upstream_cache,
+        )
+        from wechat_cli.core.config import load_config as load_wechat_config
         from wechat_cli.core.context import AppContext
+        from wechat_cli.core.db_cache import DBCache
         from wechat_cli.core.contacts import get_contact_names
         from wechat_cli.core.messages import (
             _iter_table_contexts, _query_messages, _load_name2id_maps,
             _resolve_sender_label, decompress_content, _parse_message_content,
-            resolve_chat_context,
+            _format_app_message_text, resolve_chat_context,
         )
-        app = AppContext()
-        names = get_contact_names(app.cache, app.decrypted_dir)
+        from wechat_cli.main import _VERSION as WECHAT_CLI_VERSION
 
-        def reader(chat, cutoff):
-            ctx = resolve_chat_context(chat, app.msg_db_keys, app.cache, app.decrypted_dir)
-            if not ctx or not ctx["is_group"] or ctx["display_name"] != chat or not ctx["db_path"]:
-                raise BridgeError("所选群不存在、名称不唯一或没有可读历史；请在电脑上核对群名称")
-            total = 0
-            for table in _iter_table_contexts(ctx):
-                with closing(sqlite3.connect(table["db_path"])) as con:
-                    id_to_username = _load_name2id_maps(con)
-                    offset = 0
-                    while True:
-                        rows = _query_messages(con, table["table_name"], start_ts=cutoff,
-                                               limit=PAGE, offset=offset)
-                        total += len(rows)
-                        if total > MAX_ROWS_PER_CHAT:
-                            raise BridgeError("某个群消息量超过本轮安全上限；未推进游标，避免漏消息")
-                        for local_id, local_type, ts, sender_id, content, ct in rows:
-                            base_type = int(local_type) & 0xFFFFFFFF
-                            if base_type not in (1, 49):
-                                continue
-                            raw = decompress_content(content, ct)
-                            if not isinstance(raw, str):
-                                continue
-                            sender_from_content, body = _parse_message_content(raw, local_type, True)
-                            try:
-                                sender_row_id = int(sender_id)
-                            except (TypeError, ValueError):
-                                sender_row_id = -1
-                            sender_identity = id_to_username.get(sender_row_id, "") or sender_from_content
-                            sender_label = _resolve_sender_label(
-                                sender_row_id, sender_from_content, True, ctx["username"],
-                                ctx["display_name"], names, id_to_username, app.display_name_fn
-                            )
-                            sender_name = _public_sender_name(sender_label)
-                            shard = str(table["db_path"]) + "/" + str(table["table_name"])
-                            common = {
-                                "shard": shard, "localId": int(local_id), "sentTs": int(ts),
-                                "senderName": sender_name, "senderIdentity": sender_identity,
-                            }
-                            if base_type == 1:
-                                yield {**common, "kind": "text", "text": body}
-                                continue
-                            parsed = parse_app_message(
-                                body, local_type, int(ts), app.db_dir, extract_https_links
-                            )
-                            if not parsed:
-                                continue
-                            if parsed.get("title"):
-                                parsed["title"] = redact_message(parsed["title"], 180)
-                            if parsed.get("description"):
-                                parsed["description"] = redact_message(parsed["description"], 300)
-                            if parsed["kind"] == "file":
-                                raw_filename = parsed.get("name", "")
-                                local_file = resolve_exact_local_file(
-                                    app.db_dir, int(ts), raw_filename
+        if WECHAT_CLI_VERSION != "0.2.4":
+            raise BridgeError(
+                f"微信读取器版本不兼容：需要 0.2.4，当前为 {WECHAT_CLI_VERSION}"
+            )
+        cache_dir = install_upstream_cache(load_wechat_config()["db_dir"])
+        try:
+            with exclusive_cache_lock(cache_dir):
+                app = AppContext()
+                names = get_contact_names(app.cache, app.decrypted_dir)
+
+                def reader(chat, cutoff):
+                    ctx = resolve_chat_context(chat, app.msg_db_keys, app.cache, app.decrypted_dir)
+                    if not ctx or not ctx["is_group"] or ctx["display_name"] != chat or not ctx["db_path"]:
+                        raise BridgeError("所选群不存在、名称不唯一或没有可读历史；请在电脑上核对群名称")
+                    total = 0
+                    for table in _iter_table_contexts(ctx):
+                        with closing(sqlite3.connect(table["db_path"])) as con:
+                            id_to_username = _load_name2id_maps(con)
+                            offset = 0
+                            while True:
+                                rows = _query_messages(con, table["table_name"], start_ts=cutoff,
+                                                       limit=PAGE, offset=offset)
+                                total += sum(
+                                    1 for row in rows
+                                    if (int(row[1]) & 0xFFFFFFFF) in (1, 49)
                                 )
-                                parsed["localAvailable"] = local_file is not None
-                                if local_file is not None:
-                                    extracted = extract_attachment_text(local_file, parsed.get("extension", ""))
-                                    parsed["textStatus"] = extracted["status"]
-                                    if extracted.get("text"):
-                                        parsed["textPreview"] = redact_message(extracted["text"], 320)
-                                else:
-                                    parsed["textStatus"] = "local_missing"
-                                parsed["name"] = redact_message(raw_filename, 180)
-                                yield {**common, "kind": "file", "attachment": parsed}
-                            else:
-                                yield {**common, "kind": "link", "linkCard": parsed}
-                        if len(rows) < PAGE:
-                            break
-                        offset += len(rows)
+                                if total > MAX_ROWS_PER_CHAT:
+                                    raise BridgeError("某个群消息量超过本轮安全上限；未推进游标，避免漏消息")
+                                for local_id, local_type, ts, sender_id, content, ct in rows:
+                                    base_type = int(local_type) & 0xFFFFFFFF
+                                    if base_type not in (1, 49):
+                                        continue
+                                    raw = decompress_content(content, ct)
+                                    if not isinstance(raw, str):
+                                        continue
+                                    sender_from_content, body = _parse_message_content(raw, local_type, True)
+                                    try:
+                                        sender_row_id = int(sender_id)
+                                    except (TypeError, ValueError):
+                                        sender_row_id = -1
+                                    sender_identity = id_to_username.get(sender_row_id, "") or sender_from_content
+                                    sender_label = _resolve_sender_label(
+                                        sender_row_id, sender_from_content, True, ctx["username"],
+                                        ctx["display_name"], names, id_to_username, app.display_name_fn
+                                    )
+                                    sender_name = _public_sender_name(sender_label)
+                                    cache_path = Path(table["db_path"])
+                                    if cache_path.parent == cache_dir:
+                                        # Keep the same TickTick message IDs after moving the decrypted files.
+                                        cache_path = Path(DBCache.CACHE_DIR) / cache_path.name
+                                    shard = str(cache_path) + "/" + str(table["table_name"])
+                                    common = {
+                                        "shard": shard, "localId": int(local_id), "sentTs": int(ts),
+                                        "senderName": sender_name, "senderIdentity": sender_identity,
+                                    }
+                                    if base_type == 1:
+                                        yield {**common, "kind": "text", "text": body}
+                                        continue
+                                    parsed = parse_app_message(
+                                        body, local_type, int(ts), app.db_dir, extract_https_links
+                                    )
+                                    if not parsed:
+                                        continue
+                                    if parsed.get("title"):
+                                        title_limit = 180
+                                        parsed["title"] = redact_message(parsed["title"], title_limit)
+                                    if parsed.get("description"):
+                                        parsed["description"] = redact_message(parsed["description"], 300)
+                                    if parsed["kind"] == "text":
+                                        quoted_text = redact_message(parsed.get("quotedText") or "", 160)
+                                        quoted_sender = _public_sender_name(parsed.get("quotedSenderName") or "")
+                                        # Reuse the pinned upstream formatter for the human-readable
+                                        # quote representation. Keep current reply text separate so
+                                        # quoted dates cannot override the reply's deadline.
+                                        rendered = _format_app_message_text(
+                                            body, local_type, True, ctx["username"], ctx["display_name"],
+                                            names, app.display_name_fn,
+                                        )
+                                        yield {
+                                            **common,
+                                            "kind": "text",
+                                            "text": parsed.get("title") or "",
+                                            "quotedText": quoted_text,
+                                            "quotedSentTs": parsed.get("quotedSentTs"),
+                                            "quotedSenderName": quoted_sender,
+                                            "displayText": redact_message(
+                                                rendered or parsed.get("title") or "", 1600
+                                            ),
+                                        }
+                                    elif parsed["kind"] == "file":
+                                        raw_filename = parsed.get("name", "")
+                                        local_file = resolve_exact_local_file(
+                                            app.db_dir, int(ts), raw_filename
+                                        )
+                                        parsed["localAvailable"] = local_file is not None
+                                        if local_file is not None:
+                                            extracted = attachment_cache.get(
+                                                local_file,
+                                                parsed.get("extension", ""),
+                                                extract_attachment_text,
+                                                lambda value: redact_message(value, 320),
+                                            )
+                                            parsed["textStatus"] = extracted["status"]
+                                            if extracted.get("text"):
+                                                parsed["textPreview"] = extracted["text"]
+                                        else:
+                                            parsed["textStatus"] = "local_missing"
+                                        parsed["name"] = redact_message(raw_filename, 180)
+                                        yield {**common, "kind": "file", "attachment": parsed}
+                                    else:
+                                        yield {**common, "kind": "link", "linkCard": parsed}
+                                if len(rows) < PAGE:
+                                    break
+                                offset += len(rows)
+                records, next_cursors, summary = extract_groups(
+                    config, secret, cursors, reader=reader, now_ts=now_ts
+                )
+                cache_saved = attachment_cache.save()
+        except CacheBusyError as exc:
+            raise BridgeError("本机已有微信数据库读取正在运行；本轮未采集。") from exc
+        except CacheSourceChangedError as exc:
+            raise BridgeError("微信数据库在读取期间持续变化；本轮未推进游标，请稍后重试。") from exc
+
+        if attachment_cache.hits or attachment_cache.parses:
+            summary.append(
+                f"附件文本缓存：命中 {attachment_cache.hits}，重新解析 {attachment_cache.parses}"
+            )
+        if not cache_saved:
+            summary.append("附件文本缓存写入失败；不影响本轮读取，后续将重新解析未缓存附件")
+        return records, next_cursors, summary
 
     candidates, next_cursors, summary = [], dict(cursors), []
     for chat in config["chats"]:
@@ -998,41 +1106,51 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
         max_ts = old
         text_events, resource_events = [], []
         group_key = fingerprint(secret, "chat", chat)
-        for row in reader(chat, since):
-            event = _normalise_reader_event(row)
-            total += 1
-            if total > MAX_ROWS_PER_CHAT:
-                raise BridgeError("群消息量超过本轮上限；请缩小首次同步范围")
-            ts = int(event["sentTs"])
-            max_ts = max(max_ts, ts)
-            event["chatKey"] = group_key
-            event["chatLabel"] = contract_text(chat, 80)
-            identity = event.get("senderIdentity") or event.get("senderName")
-            event["senderKey"] = fingerprint(secret, "sender", chat, identity) if identity else ""
-            event["senderRole"] = next((
-                item["role"] for item in sender_roles
-                if isinstance(item, dict) and item.get("groupKey") == group_key
-                and isinstance(item.get("senderName"), str)
-                and item["senderName"].casefold() == str(event.get("senderName") or "").casefold()
-            ), "")
-            event["messageKey"] = fingerprint(
-                secret, "msg", chat, event["shard"], event["localId"], ts
+        try:
+            for row in reader(chat, since):
+                event = _normalise_reader_event(row)
+                total += 1
+                if total > MAX_ROWS_PER_CHAT:
+                    raise BridgeError("群消息量超过本轮上限；请缩小首次同步范围")
+                ts = int(event["sentTs"])
+                max_ts = max(max_ts, ts)
+                event["chatKey"] = group_key
+                event["chatLabel"] = contract_text(chat, 80)
+                identity = event.get("senderIdentity") or event.get("senderName")
+                event["senderKey"] = fingerprint(secret, "sender", chat, identity) if identity else ""
+                event["senderRole"] = next((
+                    item["role"] for item in sender_roles
+                    if isinstance(item, dict) and item.get("groupKey") == group_key
+                    and isinstance(item.get("senderName"), str)
+                    and item["senderName"].casefold() == str(event.get("senderName") or "").casefold()
+                ), "")
+                event["messageKey"] = fingerprint(
+                    secret, "msg", chat, event["shard"], event["localId"], ts
+                )
+                if event["kind"] == "text":
+                    text_total += 1
+                    scope_text = event["text"]
+                    if event.get("quotedText"):
+                        scope_text = str(event["quotedText"]) + "\n" + scope_text
+                    scope_status, scope_reason = evaluate_scope(scope_text, scope)
+                    if scope_status == "out_of_scope":
+                        scope_excluded += 1
+                        continue
+                    event["scopeStatus"] = scope_status
+                    event["scopeReason"] = scope_reason
+                    text_events.append(event)
+                elif event["kind"] in ("file", "link"):
+                    resource_total += 1
+                    resource_events.append(event)
+            candidates.extend(_merge_candidate_events(text_events, resource_events, secret, config_rules))
+            next_cursors[chat] = max_ts or now_ts
+            summary.append(f"已选群：扫描 {total} 条消息（文字 {text_total}，资料 {resource_total}，范围排除 {scope_excluded}）")
+        except BridgeError as exc:
+            # A failed chat keeps its previous cursor; other authorized chats
+            # continue and can still be synchronized in this run.
+            summary.append(
+                f"群读取失败：{contract_text(chat, 80)}；保留旧游标（{type(exc).__name__}）"
             )
-            if event["kind"] == "text":
-                text_total += 1
-                scope_status, scope_reason = evaluate_scope(event["text"], scope)
-                if scope_status == "out_of_scope":
-                    scope_excluded += 1
-                    continue
-                event["scopeStatus"] = scope_status
-                event["scopeReason"] = scope_reason
-                text_events.append(event)
-            elif event["kind"] in ("file", "link"):
-                resource_total += 1
-                resource_events.append(event)
-        candidates.extend(_merge_candidate_events(text_events, resource_events, secret, config_rules))
-        next_cursors[chat] = max_ts or now_ts
-        summary.append(f"已选群：扫描 {total} 条消息（文字 {text_total}，资料 {resource_total}，范围排除 {scope_excluded}）")
     unique = {item["candidateKey"]: item for item in candidates}
     ordered = sorted(unique.values(), key=lambda item: (int(item["sentAtTs"]), item["candidateKey"]))
     return _merge_duplicate_notices(ordered), next_cursors, summary

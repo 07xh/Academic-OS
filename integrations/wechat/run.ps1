@@ -24,6 +24,7 @@ if(!(Test-Path -LiteralPath $collector -PathType Leaf)){
 }
 # 覆盖父进程的旧 PYTHONPATH，确保不会加载 deps 中不匹配的原生扩展。
 $env:PYTHONPATH=$toolDir
+# wechat-cli-plus 版本断言由 collector.py 在创建 AppContext、读取数据库前执行，避免额外启动一次 Python。
 if($Command -eq "attachments-setup"){
  $requirements=Join-Path $PSScriptRoot "requirements-attachments.txt"
  if(!(Test-Path -LiteralPath $requirements -PathType Leaf)){
@@ -32,6 +33,20 @@ if($Command -eq "attachments-setup"){
  }
  & $python -m pip install --disable-pip-version-check --requirement $requirements
  exit $LASTEXITCODE
+}
+if($Command -eq "scheduled"){
+ # 仅后台定时采集降低 Python 进程优先级；手动 preview/sync 保持交互体验。
+ $arguments = '"' + $collector + '" scheduled'
+ $process = Start-Process -FilePath $python -ArgumentList $arguments -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
+ try {
+  if(-not $process.HasExited){
+   $process.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal
+  }
+ } catch {
+  Write-Warning "无法设置后台采集优先级；本轮继续执行：$($_.Exception.Message)"
+ }
+ $process.WaitForExit()
+ exit $process.ExitCode
 }
 & $python $collector $Command
 exit $LASTEXITCODE

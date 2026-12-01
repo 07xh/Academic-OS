@@ -17,8 +17,10 @@ from zipfile import ZipFile
 
 import zstandard as zstd
 
+import cache_safety
 import wechat_cli.main as upstream_main
-from wechat_cli.core import contacts, context, messages
+from wechat_cli.core import config as upstream_config
+from wechat_cli.core import contacts, context, db_cache, messages
 
 import collector as bridge
 
@@ -31,7 +33,10 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             root = Path(temp)
             db_storage = root / "account" / "db_storage"
             db_storage.mkdir(parents=True)
-            db_path = root / "message_1.db"
+            cache_dir = root / "cache"
+            cache_dir.mkdir()
+            db_path = cache_dir / "123456789abc.db"
+            legacy_db_path = str(Path(db_cache.DBCache.CACHE_DIR) / db_path.name)
             chat = "电气工程课程群"
             username = "course@chatroom"
             table = "Msg_" + hashlib.md5(username.encode("utf-8")).hexdigest()
@@ -89,6 +94,8 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             # _iter_table_contexts and SQL query code live. Only replace the
             # OS-specific AppContext and synthetic contact lookup boundary.
             with (
+                patch.object(upstream_config, "load_config", return_value={"db_dir": str(db_storage)}),
+                patch.object(cache_safety, "cache_directory", return_value=root / "cache"),
                 patch.object(context, "AppContext", return_value=app),
                 patch.object(contacts, "get_contact_names", return_value=names),
                 patch.object(contacts, "resolve_username", return_value=username),
@@ -102,6 +109,9 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             self.assertEqual(messages.decompress_content(compressed_content, 4), compressed_text)
             self.assertEqual(len(records), 1)
             record = records[0]
+            secret = b"synthetic-integration-key"
+            old_message_key = bridge.fingerprint(secret, "msg", chat, legacy_db_path + "/" + table, 1, sent)
+            self.assertEqual(record["candidateKey"], bridge.fingerprint(secret, "candidate", old_message_key, 0))
             self.assertEqual(record["senderName"], "张老师")
             self.assertEqual(record["kind"], "homework")
             self.assertEqual(record["deadline"], {"precision": "date", "date": "2026-11-06"})
@@ -117,6 +127,139 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             self.assertEqual(next_cursors[chat], sent + 40)
             self.assertTrue(any("文字 1，资料 2" in item for item in summary))
 
+
+    def test_upstream_024_reference_reply_becomes_change_notice_with_current_deadline(self):
+        self.assertEqual(upstream_main._VERSION, "0.2.4")
+
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            db_storage = root / "account" / "db_storage"
+            db_storage.mkdir(parents=True)
+            db_path = root / "message_1.db"
+            chat = "电气工程课程群"
+            username = "course@chatroom"
+            table = "Msg_" + hashlib.md5(username.encode("utf-8")).hexdigest()
+            sent = int(datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc).timestamp())
+
+            reference_xml = (
+                "wxid_teacher:\n<msg><appmsg><title>延期到2026年12月4日</title>"
+                "<type>57</type><refermsg><type>1</type><displayname>张老师</displayname>"
+                "<content>原定2026年12月7日前提交电气实验报告</content>"
+                "</refermsg></appmsg></msg>"
+            )
+            with closing(sqlite3.connect(db_path)) as con, con:
+                con.execute("CREATE TABLE Name2Id (user_name TEXT)")
+                con.execute("INSERT INTO Name2Id(rowid, user_name) VALUES (1, ?)", ("wxid_teacher",))
+                con.execute(
+                    f"CREATE TABLE [{table}] (local_id INTEGER, local_type INTEGER, "
+                    "create_time INTEGER, real_sender_id INTEGER, message_content TEXT, "
+                    "WCDB_CT_message_content INTEGER)"
+                )
+                con.execute(
+                    f"INSERT INTO [{table}] VALUES (?, ?, ?, ?, ?, ?)",
+                    (1, (57 << 32) | 49, sent, 1, reference_xml, 0),
+                )
+
+            class SyntheticCache:
+                def get(self, relative_path):
+                    return str(db_path) if relative_path == "message/message_1.db" else None
+
+            app = SimpleNamespace(
+                msg_db_keys=["message/message_1.db"],
+                cache=SyntheticCache(),
+                decrypted_dir=str(root / "decrypted"),
+                db_dir=str(db_storage),
+                display_name_fn=lambda value, names: names.get(value, value),
+            )
+            names = {"wxid_teacher": "张老师", username: chat}
+
+            with (
+                patch.object(upstream_config, "load_config", return_value={"db_dir": str(db_storage)}),
+                patch.object(cache_safety, "cache_directory", return_value=root / "cache"),
+                patch.object(context, "AppContext", return_value=app),
+                patch.object(contacts, "get_contact_names", return_value=names),
+                patch.object(contacts, "resolve_username", return_value=username),
+            ):
+                records, next_cursors, summary = bridge.extract_groups(
+                    {"chats": [chat]}, b"synthetic-reference-key", {},
+                    now_ts=sent + 3600,
+                )
+
+            self.assertEqual(len(records), 1)
+            record = records[0]
+            self.assertEqual(record["action"], "reschedule")
+            self.assertEqual(record["deadline"], {"precision": "date", "date": "2026-12-04"})
+            self.assertIn("电气实验报告", record["taskSubject"])
+            self.assertIn("2026年12月7日", record["sourceMessage"])
+            self.assertIn("延期到2026年12月4日", record["sourceMessage"])
+            self.assertEqual(record["senderName"], "张老师")
+            self.assertEqual(next_cursors[chat], sent)
+            self.assertTrue(any("文字 1" in item for item in summary))
+
+    def test_upstream_query_cap_ignores_non_text_message_rows(self):
+        self.assertEqual(upstream_main._VERSION, "0.2.4")
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            db_storage = root / "account" / "db_storage"
+            db_storage.mkdir(parents=True)
+            db_path = root / "message_1.db"
+            chat = "活跃年级大群"
+            username = "grade@chatroom"
+            table = "Msg_" + hashlib.md5(username.encode("utf-8")).hexdigest()
+            sent = int(datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc).timestamp())
+
+            with closing(sqlite3.connect(db_path)) as con, con:
+                con.execute("CREATE TABLE Name2Id (user_name TEXT)")
+                con.execute("INSERT INTO Name2Id(rowid, user_name) VALUES (1, ?)", ("wxid_teacher",))
+                con.execute(
+                    f"CREATE TABLE [{table}] (local_id INTEGER, local_type INTEGER, "
+                    "create_time INTEGER, real_sender_id INTEGER, message_content TEXT, "
+                    "WCDB_CT_message_content INTEGER)"
+                )
+                rows = [
+                    (index + 1, 3, sent + 100, 1, "ignored media row", 0)
+                    for index in range(1501)
+                ]
+                rows.append((2000, 1, sent + 200, 1,
+                             "wxid_teacher:\n请于12月4日前提交电气实验报告", 0))
+                con.executemany(f"INSERT INTO [{table}] VALUES (?, ?, ?, ?, ?, ?)", rows)
+
+            class SyntheticCache:
+                def get(self, relative_path):
+                    return str(db_path) if relative_path == "message/message_1.db" else None
+
+            app = SimpleNamespace(
+                msg_db_keys=["message/message_1.db"],
+                cache=SyntheticCache(),
+                decrypted_dir=str(root / "decrypted"),
+                db_dir=str(db_storage),
+                display_name_fn=lambda value, names: names.get(value, value),
+            )
+            names = {"wxid_teacher": "张老师", username: chat}
+            with (
+                patch.object(upstream_config, "load_config", return_value={"db_dir": str(db_storage)}),
+                patch.object(cache_safety, "cache_directory", return_value=root / "cache"),
+                patch.object(context, "AppContext", return_value=app),
+                patch.object(contacts, "get_contact_names", return_value=names),
+                patch.object(contacts, "resolve_username", return_value=username),
+            ):
+                records, next_cursors, summary = bridge.extract_groups(
+                    {"chats": [chat]}, b"synthetic-large-chat-key", {},
+                    now_ts=sent + 3600,
+                )
+
+            self.assertEqual(len(records), 1)
+            self.assertEqual(records[0]["senderName"], "张老师")
+            self.assertEqual(next_cursors[chat], sent + 200)
+            self.assertTrue(any("文字 1" in item for item in summary))
+
+    def test_runtime_rejects_unpinned_wechat_cli_plus_version(self):
+        with patch.object(upstream_main, "_VERSION", "0.2.5"):
+            with self.assertRaisesRegex(bridge.BridgeError, "需要 0.2.4"):
+                bridge.extract_groups(
+                    {"chats": ["课程群"]}, b"synthetic-version-key", {},
+                    now_ts=1793764800,
+                )
 
     def test_upstream_024_reads_same_chat_across_multiple_message_db_shards(self):
         self.assertEqual(upstream_main._VERSION, "0.2.4")
@@ -174,6 +317,8 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             # message_*.db shards. Only OS AppContext and contact lookup are
             # replaced with deterministic synthetic fixtures.
             with (
+                patch.object(upstream_config, "load_config", return_value={"db_dir": str(db_storage)}),
+                patch.object(cache_safety, "cache_directory", return_value=root / "cache"),
                 patch.object(context, "AppContext", return_value=app),
                 patch.object(contacts, "get_contact_names", return_value=names),
                 patch.object(contacts, "resolve_username", return_value=username),

@@ -39,12 +39,18 @@ def _exact_local_file(db_storage_dir: str, sent_ts: int, filename: str) -> Path 
     if filename in (".", "..") or "/" in filename or "\\" in filename:
         return None
     try:
-        month = datetime.fromtimestamp(int(sent_ts)).strftime("%Y-%m")
-        base = (Path(db_storage_dir).parent / "msg" / "file" / month).resolve()
-        candidate = (base / filename).resolve(strict=True)
-        if candidate.parent != base or not candidate.is_file():
-            return None
-        return candidate
+        sent_date = datetime.fromtimestamp(int(sent_ts))
+        year, month = sent_date.year, sent_date.month
+        next_month = f"{year + 1:04d}-01" if month == 12 else f"{year:04d}-{month + 1:02d}"
+        for month_name in (sent_date.strftime("%Y-%m"), next_month):
+            base = (Path(db_storage_dir).parent / "msg" / "file" / month_name).resolve()
+            try:
+                candidate = (base / filename).resolve(strict=True)
+            except FileNotFoundError:
+                continue
+            if candidate.parent == base and candidate.is_file():
+                return candidate
+        return None
     except (OSError, ValueError, TypeError):
         return None
 
@@ -56,7 +62,7 @@ def parse_app_message(
     db_storage_dir: str = "",
     link_extractor=None,
 ) -> dict | None:
-    """解析微信网页卡片(type 5)、文件(type 6)和小程序卡片(type 33/36/44)。"""
+    """解析微信网页/文件/小程序卡片及引用回复(type 57)。"""
     try:
         numeric_type = int(local_type)
     except (TypeError, ValueError):
@@ -87,6 +93,27 @@ def parse_app_message(
             size_bytes = None
     except ValueError:
         size_bytes = None
+
+    if app_type == 57:
+        reference = appmsg.find(".//refermsg")
+        quoted_text = _clean(
+            reference.findtext("content") if reference is not None else "", 160
+        )
+        quoted_sender = _clean(
+            reference.findtext("displayname") if reference is not None else "", 80
+        )
+        raw_quoted_ts = reference.findtext("createtime", "") if reference is not None else ""
+        quoted_ts = int(raw_quoted_ts) if re.fullmatch(r"[0-9]{1,10}", raw_quoted_ts) else None
+        reference_title = _clean(appmsg.findtext("title"), 1200)
+        if not reference_title and not quoted_text:
+            return None
+        return {
+            "kind": "text",
+            "title": reference_title,
+            "quotedText": quoted_text,
+            "quotedSentTs": quoted_ts,
+            "quotedSenderName": quoted_sender,
+        }
 
     if app_type == 6:
         if not title:

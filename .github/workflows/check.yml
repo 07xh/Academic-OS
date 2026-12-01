@@ -16,6 +16,15 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install upstream WeChat CLI Plus 0.2.4 for synthetic cache tests
+        run: |
+          python -m pip install "git+https://github.com/maomao3334/wechat-cli-plus.git@75a322dd09c7c498536d10ff6935c5d52fd5fd2b"
+          python -c "from wechat_cli.main import _VERSION; assert _VERSION == '0.2.4', _VERSION"
+      - name: Windows process-safe cache tests (synthetic only)
+        run: python -m unittest discover -s integrations/wechat -p 'test_cache_safety.py'
       - name: Validate optional Windows schedule script without registering tasks
         shell: powershell
         run: |
@@ -33,6 +42,12 @@ jobs:
           }
           if ($runner -match '\$env:PYTHONPATH=.*deps') {
             throw "WeChat runner must not mix bundled deps in PYTHONPATH"
+          }
+          if ($runner -match '\$python\s+-c\s+"from wechat_cli\.main') {
+            throw "WeChat runner must not launch a second Python process for version checking"
+          }
+          if ($runner -notmatch 'Start-Process' -or $runner -notmatch 'BelowNormal') {
+            throw "Scheduled WeChat collector must run at BelowNormal process priority"
           }
           Import-Module ScheduledTasks -ErrorAction Stop
           $trigger = New-ScheduledTaskTrigger -Daily -At "00:00"
