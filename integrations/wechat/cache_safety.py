@@ -54,7 +54,9 @@ def exclusive_cache_lock(cache_dir):
                 msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
             except OSError as exc:
                 raise CacheBusyError("another collector owns this cache") from exc
-            unlock = lambda: msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+            def unlock():
+                stream.seek(0)
+                msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
         elif os.name == "posix":
             import fcntl
 
