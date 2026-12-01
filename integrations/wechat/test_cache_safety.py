@@ -121,7 +121,7 @@ class CacheSafetyTests(unittest.TestCase):
             second = cache.get("message/message_1.db")
 
         self.assertEqual(len(calls), 2)
-        self.assertNotEqual(first, second)
+        self.assertEqual(first, second)
         self.assertTrue(Path(second).read_bytes().endswith(b":wal:wal-v1"))
 
     def test_failed_rebuild_does_not_replace_last_good_cache(self):
