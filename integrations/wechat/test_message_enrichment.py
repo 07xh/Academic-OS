@@ -29,6 +29,55 @@ class MessageEnrichmentTests(unittest.TestCase):
             "url": "https://school.example/submit",
         })
 
+    def test_parse_reference_reply_preserves_current_and_quoted_text_separately(self):
+        xml = (
+            "<msg><appmsg><title>延期到2026年12月4日</title><type>57</type>"
+            "<refermsg><type>1</type><displayname>张老师</displayname>"
+            "<content>原定2026年12月7日前提交电气实验报告</content>"
+            "</refermsg></appmsg></msg>"
+        )
+        result = parse_app_message(xml, (57 << 32) | 49, self.ts)
+        self.assertEqual(result, {
+            "kind": "text",
+            "title": "延期到2026年12月4日",
+            "quotedText": "原定2026年12月7日前提交电气实验报告",
+            "quotedSenderName": "张老师",
+        })
+
+    def test_file_sent_at_month_end_is_found_in_next_month_download_directory(self):
+        with TemporaryDirectory() as temp:
+            db_storage_dir = Path(temp) / "db_storage"
+            db_storage_dir.mkdir(parents=True)
+            sent_date = datetime.fromtimestamp(self.ts)
+            next_month = (
+                f"{sent_date.year + 1:04d}-01"
+                if sent_date.month == 12
+                else f"{sent_date.year:04d}-{sent_date.month + 1:02d}"
+            )
+            file_dir = db_storage_dir.parent / "msg" / "file" / next_month
+            file_dir.mkdir(parents=True)
+            (file_dir / "跨月下载的实验报告.pdf").write_bytes(b"synthetic-pdf")
+            xml = (
+                "<msg><appmsg><title>跨月下载的实验报告.pdf</title><type>6</type>"
+                "<appattach><fileext>pdf</fileext><totallen>13</totallen>"
+                "</appattach></appmsg></msg>"
+            )
+            result = parse_app_message(xml, 49, self.ts, str(db_storage_dir))
+            self.assertTrue(result["localAvailable"])
+            self.assertEqual(result["name"], "跨月下载的实验报告.pdf")
+
+    def test_reference_quote_is_truncated_to_160_characters(self):
+        quoted = "原始通知" + ("补充内容" * 60)
+        xml = (
+            "<msg><appmsg><title>顺延到下周一</title><type>57</type>"
+            f"<refermsg><type>1</type><displayname>张老师</displayname><content>{quoted}</content>"
+            "</refermsg></appmsg></msg>"
+        )
+        result = parse_app_message(xml, (57 << 32) | 49, self.ts)
+        self.assertEqual(result["kind"], "text")
+        self.assertEqual(len(result["quotedText"]), 160)
+        self.assertEqual(result["title"], "顺延到下周一")
+
     def test_parse_file_metadata_and_exact_local_path(self):
         with TemporaryDirectory() as temp:
             db_storage_dir = Path(temp) / "db_storage"

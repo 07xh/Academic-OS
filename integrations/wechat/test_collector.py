@@ -647,5 +647,73 @@ class CollectorTests(TestCase):
         self.assertIn("本人职务匹配", records[0]["priorityReason"])
 
 
+    def test_reference_reply_cancellation_and_reminder_reach_rules(self):
+        ts = 1793764800
+        cases = (
+            {
+                "text": "活动取消",
+                "quotedText": "原定2026年12月5日参加学院活动",
+                "expected_action": "cancel",
+                "expected_kind": "activity",
+            },
+            {
+                "text": "提醒一下，别忘了",
+                "quotedText": "原定2026年12月7日前提交电气实验报告",
+                "expected_action": "create",
+                "expected_kind": "homework",
+            },
+        )
+        for index, case in enumerate(cases, 1):
+            with self.subTest(text=case["text"]):
+                def reader(chat, cutoff):
+                    yield {
+                        "shard": "db/Msg_reference",
+                        "localId": index,
+                        "sentTs": ts,
+                        "kind": "text",
+                        "text": case["text"],
+                        "quotedText": case["quotedText"],
+                        "senderName": "张老师",
+                        "senderIdentity": "teacher",
+                    }
+
+                records, _, _ = bridge.extract_groups(
+                    {"chats": ["课程群"]},
+                    b"reference-reply-rules-test",
+                    {},
+                    reader=reader,
+                    now_ts=ts + 100,
+                )
+                self.assertEqual(len(records), 1)
+                self.assertEqual(records[0]["action"], case["expected_action"])
+                self.assertEqual(records[0]["kind"], case["expected_kind"])
+                if case["text"].startswith("提醒"):
+                    self.assertEqual(records[0]["deadline"], {"precision": "date", "date": "2026-12-07"})
+                self.assertIn("电气实验报告" if case["expected_kind"] == "homework" else "学院活动",
+                              records[0]["taskSubject"])
+
+    def test_one_group_failure_does_not_block_other_groups_or_advance_failed_cursor(self):
+        ts = 1793764800
+
+        def reader(chat, cutoff):
+            if chat == "暂时不可读的群":
+                raise bridge.BridgeError("synthetic group failure")
+            yield ("shard/Msg", 7, ts, "11月6日前提交电气实验报告")
+
+        records, next_state, notes = bridge.extract_groups(
+            {"chats": ["暂时不可读的群", "正常课程群"]},
+            b"group-isolation-test-key",
+            {"暂时不可读的群": ts - 100, "正常课程群": 0},
+            reader=reader,
+            now_ts=ts + 10,
+        )
+
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["chatLabel"], "正常课程群")
+        self.assertEqual(next_state["暂时不可读的群"], ts - 100)
+        self.assertEqual(next_state["正常课程群"], ts)
+        self.assertTrue(any("群读取失败：暂时不可读的群" in note for note in notes))
+
+
 if __name__ == "__main__":
     main()

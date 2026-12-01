@@ -168,6 +168,32 @@ class ManagedSyncTests(unittest.TestCase):
             {"key": self.first, "label": "高数"}, {"key": self.second, "label": "制图"}
         ]}])
 
+    def test_partial_group_failure_reports_read_error_after_successful_ticktick_sync(self):
+        history = []
+
+        def request(_config, _token, payload):
+            history.append(payload)
+            if payload["op"] == "poll":
+                return {"revision": 3, "policy": self.policy, "request": 0}
+            return {"acknowledged": True}
+
+        notes = ["群读取失败：制图；保留旧游标（BridgeError）"]
+        with patch.object(managed, "managed_lock", return_value=nullcontext()), \
+                patch.object(managed, "local_settings", return_value={"active": True}), \
+                patch.object(managed, "request", side_effect=request), \
+                patch.object(managed.bridge, "opened", return_value=b"wxu_" + b"q" * 43), \
+                patch.object(managed.bridge, "read_state", return_value={}), \
+                patch.object(managed.bridge, "extract_groups",
+                             return_value=([], {"高数": 100, "制图": 200}, notes)), \
+                patch.object(managed.bridge, "sync_to_ticktick") as upload, \
+                patch.object(managed.bridge, "save_json"):
+            managed.run(self.config, self.key, "sync")
+
+        upload.assert_called_once()
+        reports = [item for item in history if item["op"] == "report"]
+        self.assertEqual(reports[-1]["state"], "read_error")
+        self.assertEqual(reports[-1]["counts"], {self.first: 0, self.second: 0})
+
     def test_invalid_policy_refused_before_reading(self):
         self.policy["interval"] = 1
         with self.assertRaises(managed.bridge.BridgeError):
