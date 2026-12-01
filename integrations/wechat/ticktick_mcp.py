@@ -670,7 +670,7 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
                 (chat_marker and chat_marker in detail_content)
                 or legacy_chat_marker in detail_content
             )
-            if same_chat and (is_change or quoted_followup or _same_task_cycle(record, merged)):
+            if same_chat:
                 add_task_match(
                     row, detail, completed, legacy=True,
                     fail_if_cycle_unknown=not (is_change or quoted_followup),
