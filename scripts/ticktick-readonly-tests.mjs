@@ -3,6 +3,7 @@ import {readTickTickBoard,TickTickReadError} from '../lib/ticktick-readonly.mjs'
 const env={TICKTICK_MCP_TOKEN:'test-token-value-that-is-not-real'};
 let calls=[];
 const fetchImpl=async(_url,options)=>{
+ assert.equal(options.redirect,'manual','Workers fetch must explicitly refuse to follow redirects');
  const body=JSON.parse(options.body);calls.push(body.method);
  if(body.method==='notifications/initialized')assert.equal(Object.hasOwn(body,'id'),false,'MCP notifications must not carry request IDs');
  const json=(result,session='test-session')=>new Response(JSON.stringify({jsonrpc:'2.0',id:body.id,result}),{
@@ -50,4 +51,11 @@ try{
 }finally{
  globalThis.fetch=nativeFetch;
 }
+let redirectAttempts=0;
+await assert.rejects(()=>readTickTickBoard(env,{fetchImpl:async(_url,options)=>{
+ redirectAttempts++;
+ assert.equal(options.redirect,'manual');
+ return new Response(null,{status:302,headers:{location:'https://other.example/'}});
+}}),e=>e.code==='ticktick_service_unavailable'&&e.stage==='initialize');
+assert.equal(redirectAttempts,1,'A redirect must not forward the bearer token');
 console.log('TickTick read-only MCP tests passed');
