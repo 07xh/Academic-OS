@@ -39,21 +39,16 @@
   </header>
   <nav class="main-nav x-v7-primary-nav" id="sidebarNav" aria-label="主导航">
     <span class="xu-webnav-heading" aria-hidden="true">校园工作台</span>
-    <button type="button" data-page="dashboard" class="nav-link active"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10h-5v-7H9v7H3z"/></svg>总览</button>
-    <button type="button" data-page="timetable" class="nav-link"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18M7 14h3m4 0h3"/></svg>课表</button>
-    <button type="button" data-page="academic" class="nav-link"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 19V7l8-4 8 4v12M2 21h20M9 21v-6h6v6"/></svg>教务</button>
-    <button type="button" data-page="tasks" class="nav-link"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="17" rx="2"/><path d="m8 11 2 2 4-4M8 17h8"/></svg>任务</button>
-    <button type="button" data-page="profile" class="nav-link"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>我的</button>
-    <a href="#review" class="nav-link xu-web-only" data-console-route="review" data-active="false"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 5h14v10H9l-4 4V5Z"/><path d="M9 10h6"/></svg>消息审核</a>
-    <a href="#reconcile" class="nav-link xu-web-only" data-console-route="reconcile"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M9 10v9m6-9v9"/></svg>任务对账</a>
-    <a href="#wechat-admin" class="nav-link xu-web-only" data-console-route="wechat-admin"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4V5Zm4 5h8m-8 3h5"/></svg>微信采集管理</a>
-    <a href="#ticktick" class="nav-link xu-web-only" data-console-route="ticktick"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 9h8M8 13h8M8 17h5"/></svg>滴答清单</a>
-    <a href="#campus" class="nav-link xu-web-only" data-console-route="campus"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a16 16 0 0 1 0 18 16 16 0 0 1 0-18Z"/></svg>校园服务</a>
-    <a href="#settings" class="nav-link xu-web-only" data-console-route="settings"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 10h8M8 14h8"/></svg>数据连接</a>
-    <button type="button" id="xuRailToggle" class="xu-rail-toggle-btn" title="展开/收起侧边栏" aria-label="展开或收起侧边栏">⇄</button>
+    <button type="button" data-page="dashboard" class="nav-link xu-nav-item active"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10h-5v-7H9v7H3z"/></svg>总览</button>
+    <button type="button" data-page="timetable" class="nav-link xu-nav-item"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18M7 14h3m4 0h3"/></svg>课表</button>
+    <button type="button" data-page="academic" class="nav-link xu-nav-item"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 19V7l8-4 8 4v12M2 21h20M9 21v-6h6v6"/></svg>学业</button>
+    <button type="button" data-page="tasks" class="nav-link xu-nav-item"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="17" rx="2"/><path d="m8 11 2 2 4-4M8 17h8"/></svg>任务</button>
+    <button type="button" data-page="profile" class="nav-link xu-nav-item"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg>我的</button>
+
   </nav>
   <div class="workspace">
     <div id="offlineBanner" class="offline-banner" role="status" aria-live="polite" hidden>当前离线：已保存的课程、任务和个人场景仍可使用；天气与外部服务暂不可用。</div>
+    <nav id="xuDomainTabs" class="xu-domain-tabs xu-tabs" aria-label="二级导航" hidden></nav>
     <main id="app" tabindex="-1"></main>
 
   </div>
@@ -500,14 +495,10 @@ function dashboard(){
  const showNoticeStatus=!noticeFeed?.length||noticeStatus==='error'||noticeStatus==='stale'||XiaoxuNotices.isStaleFeed(noticeUpdatedAt);
  const noticeStatusLine=showNoticeStatus?'<p class="small muted" role="status">'+esc(publicNoticeState())+'</p>':'';
  return `<section class="v4-hero x-v7-home-intro">
-   <div class="xu-page-head"><div><h1>校园工作台</h1><p class="x-v7-home-date">${esc(CAMPUSES[state.settings.campus].name)} · ${esc(fmtDate(today.date))} · ${WEEKDAYS[today.day]}</p></div>
+   <div class="xu-page-head"><div><h1>今日总览</h1><p class="x-v7-home-date">${esc(CAMPUSES[state.settings.campus].name)} · ${esc(fmtDate(today.date))} · ${WEEKDAYS[today.day]}</p></div>
    <button type="button" class="secondary" data-action="home-layout">调整布局</button></div>
   </section>
-  <section class="card xu-audit-entry">
-   <div><h2 class="card-title">任务对账</h2><p class="small muted">并排核对个人完成标记和学习通作业记录，筛选后导出表格。</p></div>
-   <div class="button-row"><a class="secondary" href="#wechat-admin">微信采集管理</a><a class="primary" href="#reconcile">打开对账表</a></div>
-  </section>
-  <div class="xu-workbench">
+  <div class="xu-workbench xu-workbench-grid">
    <div class="xu-workbench-main">
     ${essentials.length?'<div class="home-widget-grid v4-main-widgets x-v7-home-grid">'+essentials.map(id=>homeWidgetContent(id,{courses,date,next,tabs})).join('')+'</div>':''}
     ${extras.length?'<details class="v4-expansion x-v7-optional-widgets"><summary>更多个人信息</summary><div class="home-widget-grid v4-extra-widgets">'+extras.map(id=>homeWidgetContent(id)).join('')+'</div></details>':''}
@@ -519,6 +510,9 @@ function dashboard(){
      <a class="action-link" href="#academic/exams">考试安排</a>
      <a class="action-link" href="#academic/grades">成绩查询</a>
      <a class="action-link" href="#settings">数据连接</a>
+     <a class="action-link" href="#ticktick">滴答清单</a>
+     <a class="action-link" href="#reconcile">任务对账</a>
+     <a class="action-link" href="#wechat-admin">微信采集管理</a>
     </nav>
    </aside>
   </div>`;
@@ -1250,18 +1244,26 @@ function render(){const previousApp=$('app');const focusedEl=document.activeElem
    if(ok&&page==='settings')render();
   }).catch(()=>{if(page==='settings')render();});
  }
+// Source prototype: five domains; existing route/data handlers remain authoritative.
+const XU_DOMAIN_TABS=Object.freeze({
+ tasks:[['tasks','待办清单'],['ticktick','滴答清单'],['review','学习通审核'],['reconcile','任务对账']],
+ profile:[['profile','账户与偏好'],['settings','数据连接'],['wechat-admin','微信采集管理'],['nfc','NFC'],['scenes','场景'],['life','生活']],
+ academic:[['academic/notices','官方通知'],['academic/grades','成绩'],['academic/exams','考试'],['academic/second','第二课堂'],['academic/services','校园服务'],['campus','服务目录']]
+});
 function updateWebNav(){
- const nav=$('sidebarNav');
+ const nav=$('sidebarNav'),owner=XiaoxuWebRouter.selected(page);
  const direct=page==='tasks'&&taskFilter==='review'?'review':page;
- const owner=XiaoxuWebRouter.selected(page);
- const hasDirectLink=nav.querySelector('[data-console-route="'+direct+'"]');
  for(const link of nav.querySelectorAll('.nav-link')){
-  const current=link.dataset.page===owner||link.dataset.consoleRoute===direct;
+  const current=link.dataset.page===owner;
   link.classList.toggle('active',current);
-  const currentPage=link.dataset.consoleRoute===direct||(!hasDirectLink&&link.dataset.page===owner);
-  link.setAttribute('aria-current',currentPage?'page':current?'location':'false');
-  if(link.dataset.consoleRoute==='review')link.dataset.active=String(current);
+  link.setAttribute('aria-current',current?'page':'false');
  }
+ const tabs=$('xuDomainTabs');
+ // The existing academic tablist already implements keyboard navigation.
+ const choices=owner==='academic'&&page==='academic'?[]:(XU_DOMAIN_TABS[owner]||[]);
+ const markup=choices.map(([route,label])=>'<a class="xu-tab" href="#'+route+'" data-domain-route="'+route+'" aria-current="'+(route===direct?'page':'false')+'">'+label+'</a>').join('');
+ if(tabs.innerHTML!==markup)tabs.innerHTML=markup;
+ tabs.hidden=!choices.length;
 }
 function applyWebRoute(route){
  if(route.taskFilter!==null)taskFilter=route.taskFilter;
@@ -1598,22 +1600,7 @@ document.addEventListener('input',e=>{
  const results=$('publicNoticeList');
  if(results)results.innerHTML=publicNoticeList();
 });
-(function initSlimRail(){
- const toggle=$('xuRailToggle');
- let slim=true;
- try{slim=localStorage.getItem('xiaoxu-slim-rail-v1')!=='0';}catch{}
- function applyRail(){
-  document.body.classList.toggle('xu-slim-rail',slim);
-  toggle.setAttribute('aria-expanded',String(!slim));
- }
- for(const link of $('sidebarNav').querySelectorAll('.nav-link'))link.title=link.textContent.trim();
- applyRail();
- toggle.addEventListener('click',()=>{
-  slim=!slim;
-  applyRail();
-  try{localStorage.setItem('xiaoxu-slim-rail-v1',slim?'1':'0');}catch{}
- });
-})();
+
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openGlobalSearch();}});
 $('taskImportInput').addEventListener('change',async e=>{
  const file=e.target.files?.[0];if(!file)return;

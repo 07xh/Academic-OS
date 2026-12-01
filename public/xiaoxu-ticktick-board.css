@@ -5,33 +5,6 @@
   }
 }
 
-.xu-rail-toggle-btn { display: none; }
-
-@media (min-width: 1180px) {
-  body.xu-slim-rail .shell {
-    grid-template-columns: calc(68px + clamp(16px, 2vw, 28px)) minmax(0, 1fr);
-  }
-  body.xu-slim-rail #sidebarNav { padding-inline: 8px; }
-  body.xu-slim-rail #sidebarNav .xu-webnav-heading { display: none; }
-  body.xu-slim-rail #sidebarNav .nav-link {
-    justify-content: center;
-    padding-inline: 0;
-    font-size: 0;
-    gap: 0;
-  }
-  .xu-rail-toggle-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 34px;
-    border-radius: 10px;
-    border: 1px solid var(--xu-line);
-    background: transparent;
-    color: var(--xu-muted);
-    cursor: pointer;
-  }
-}
-
 .xu-tt2-shell {
   --tt-bg: var(--card, #ffffff);
   --tt-surface: var(--bg-soft, #f8fafc);

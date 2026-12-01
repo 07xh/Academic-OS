@@ -20,12 +20,12 @@ const positions = pages.map(page => navMarkup.indexOf('data-page="'+page+'"'));
 assert(positions.every(v => v > -1), 'Missing a primary route');
 assert(positions.every((value,i) => i === 0 || value > positions[i-1]),
   'DOM and keyboard order must follow the five-page information architecture');
-assert(navMarkup.indexOf('data-console-route="review"') > positions[4],
-  'Additional desktop-only links must follow the five main pages');
+assert.equal((navMarkup.match(/data-page=/g)||[]).length,5);
+assert(!navMarkup.includes('data-console-route='),'Secondary pages must not be primary navigation entries');
+assert(html.includes('id="xuDomainTabs"'),'Secondary navigation is available on every viewport');
 assert(!/\border\s*:\s*none\s*;\s*display\s*:\s*none\s*;/.test(web), 'Unexpected CSS');
-assert(/grid-template-columns\s*:\s*minmax\(0,\s*240px\)/.test(web), 'Desktop grid sidebar missing');
-assert(web.includes('position:sticky') && !web.includes('position:fixed'),
-  'Desktop sidebar must use sticky in-flow positioning rather than fixed overlay');
+assert(/grid-template-columns\s*:\s*228px\s+minmax/.test(web), 'Prototype desktop grid sidebar missing');
+assert(web.includes('position:sticky')&&web.includes('position:fixed'),'Desktop sticky sidebar and mobile fixed pill are both required');
 assert(!/\border\s*:\s*0\s*;\s*order\s*:/.test(web) && !/\border\s*:\s*0\s*;\s*order\s*:/.test(workspace),
   'Visual reordering is no longer allowed');
 assert(!/\.x-v7-header\s+\.nav-link/.test(workspace), 'Navigation CSS must not require header ancestry');

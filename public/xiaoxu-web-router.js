@@ -11,7 +11,7 @@
  });
  const navOwners=Object.freeze({
   campus:'academic',scenes:'profile',nfc:'profile',life:'profile',
-  settings:'profile',study:'timetable',reconcile:'tasks','wechat-admin':'tasks'
+  settings:'profile',study:'timetable',reconcile:'tasks',ticktick:'tasks','wechat-admin':'profile'
  });
  const academicTabs=new Set(['notices','grades','exams','second','services']);
  function resolve(target){
