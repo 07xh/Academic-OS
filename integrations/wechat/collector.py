@@ -792,7 +792,8 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
                 independent_reply = bool(
                     task and quoted_subject and reply_subject
                     and reply_subject != quoted_subject
-                    and not has_followup_detail and action == "create"
+                    and not has_followup_detail and not reminder and not reply_links
+                    and action == "create"
                 )
                 related_task_text = bool(
                     task and (not reply_subject or reply_subject == quoted_subject)
