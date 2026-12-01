@@ -565,7 +565,17 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
     # Exact source/notice identifiers are unambiguous and take precedence.
     if exact_matches:
         return exact_matches[0]
-    if match_task_key and task_matches:
+    if quoted_followup and task_matches:
+        # A task key deliberately ignores the deadline so that a quoted
+        # reschedule can find its original task. If several recurring tasks
+        # share that key, neither active/completed status nor title is enough
+        # to identify the quoted occurrence safely.
+        if len(task_matches) == 1:
+            return task_matches[0]
+        raise TickTickError(
+            "引用回复匹配到多个同主题任务；为避免误更新或重复创建，本轮已停止，请人工核对"
+        )
+    if is_change and task_matches:
         active = [
             item for item in task_matches
             if item.get("_xiaoxuCompleted") is False and item.get("status") in (None, 0)
@@ -573,19 +583,11 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
         if len(active) == 1:
             return active[0]
         if len(active) > 1:
-            # A quoted follow-up must not become a second task just because
-            # multiple recurring assignments share the same normalized subject.
-            if quoted_followup:
-                raise TickTickError(
-                    "引用回复匹配到多个同主题任务；为避免重复创建，本轮已停止，请人工核对"
-                )
+            # Several recurring assignments share the same normalized subject.
+            # Do not guess which one a change notice refers to.
             return None
         if len(task_matches) == 1:
             return task_matches[0]
-        if quoted_followup:
-            raise TickTickError(
-                "引用回复无法唯一定位原任务；为避免重复创建，本轮已停止，请人工核对"
-            )
     return None
 
 
