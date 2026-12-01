@@ -32,6 +32,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from attachment_cache import AttachmentPreviewCache
 from attachment_text import extract_attachment_text
 from message_enrichment import parse_app_message, resolve_exact_local_file
 
@@ -978,7 +979,14 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
     scope = config.get("scope") if isinstance(config.get("scope"), dict) else {}
     config_rules = {**config_rules, "scope": scope}
     sender_roles = config.get("senderRoles") if isinstance(config.get("senderRoles"), list) else []
+    attachment_cache = None
     if reader is None:
+        attachment_cache = AttachmentPreviewCache(
+            CONFIG.parent / "xiaoxu-attachment-preview-cache.json",
+            secret,
+            seal=sealed,
+            unseal=opened,
+        )
         # 复用已安装的 wechat-cli-plus 及其联系人/Name2Id 解析。
         # 读取全部新增文字消息和支持的文件/链接卡片，之后才执行本地任务规则。
         from wechat_cli.core.context import AppContext
@@ -1077,10 +1085,15 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                                 )
                                 parsed["localAvailable"] = local_file is not None
                                 if local_file is not None:
-                                    extracted = extract_attachment_text(local_file, parsed.get("extension", ""))
+                                    extracted = attachment_cache.get(
+                                        local_file,
+                                        parsed.get("extension", ""),
+                                        extract_attachment_text,
+                                        lambda value: redact_message(value, 320),
+                                    )
                                     parsed["textStatus"] = extracted["status"]
                                     if extracted.get("text"):
-                                        parsed["textPreview"] = redact_message(extracted["text"], 320)
+                                        parsed["textPreview"] = extracted["text"]
                                 else:
                                     parsed["textStatus"] = "local_missing"
                                 parsed["name"] = redact_message(raw_filename, 180)
@@ -1144,6 +1157,14 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
             summary.append(
                 f"群读取失败：{contract_text(chat, 80)}；保留旧游标（{type(exc).__name__}）"
             )
+    if attachment_cache is not None:
+        cache_saved = attachment_cache.save()
+        if attachment_cache.hits or attachment_cache.parses:
+            summary.append(
+                f"附件文本缓存：命中 {attachment_cache.hits}，重新解析 {attachment_cache.parses}"
+            )
+        if not cache_saved:
+            summary.append("附件文本缓存写入失败；不影响本轮读取，后续将重新解析未缓存附件")
     unique = {item["candidateKey"]: item for item in candidates}
     ordered = sorted(unique.values(), key=lambda item: (int(item["sentAtTs"]), item["candidateKey"]))
     return _merge_duplicate_notices(ordered), next_cursors, summary
