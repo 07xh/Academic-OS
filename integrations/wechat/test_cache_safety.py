@@ -2,6 +2,8 @@
 import json
 import os
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -48,12 +50,27 @@ class CacheSafetyTests(unittest.TestCase):
         self.assertEqual(first, same)
         self.assertNotEqual(first, second)
 
-    def test_lock_rejects_a_second_collector_and_releases_after_exit(self):
+    def test_lock_rejects_a_second_process_and_releases_after_exit(self):
         directory = self.root / "cache"
+        probe = (
+            "import sys\\n"
+            "from cache_safety import CacheBusyError, exclusive_cache_lock\\n"
+            "try:\\n"
+            "    with exclusive_cache_lock(sys.argv[1]):\\n"
+            "        print('ACQUIRED')\\n"
+            "except CacheBusyError:\\n"
+            "    print('BUSY')\\n"
+        )
         with exclusive_cache_lock(directory):
-            with self.assertRaises(CacheBusyError):
-                with exclusive_cache_lock(directory):
-                    self.fail("second reader must not enter")
+            result = subprocess.run(
+                [sys.executable, "-c", probe, str(directory)],
+                cwd=Path(__file__).parent,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.strip(), "BUSY")
         with exclusive_cache_lock(directory):
             pass
 
