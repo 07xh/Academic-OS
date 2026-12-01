@@ -17,7 +17,9 @@ from zipfile import ZipFile
 
 import zstandard as zstd
 
+import cache_safety
 import wechat_cli.main as upstream_main
+from wechat_cli.core import config as upstream_config
 from wechat_cli.core import contacts, context, messages
 
 import collector as bridge
@@ -89,6 +91,8 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             # _iter_table_contexts and SQL query code live. Only replace the
             # OS-specific AppContext and synthetic contact lookup boundary.
             with (
+                patch.object(upstream_config, "load_config", return_value={"db_dir": str(db_storage)}),
+                patch.object(cache_safety, "cache_directory", return_value=root / "cache"),
                 patch.object(context, "AppContext", return_value=app),
                 patch.object(contacts, "get_contact_names", return_value=names),
                 patch.object(contacts, "resolve_username", return_value=username),
@@ -174,6 +178,8 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             # message_*.db shards. Only OS AppContext and contact lookup are
             # replaced with deterministic synthetic fixtures.
             with (
+                patch.object(upstream_config, "load_config", return_value={"db_dir": str(db_storage)}),
+                patch.object(cache_safety, "cache_directory", return_value=root / "cache"),
                 patch.object(context, "AppContext", return_value=app),
                 patch.object(contacts, "get_contact_names", return_value=names),
                 patch.object(contacts, "resolve_username", return_value=username),
