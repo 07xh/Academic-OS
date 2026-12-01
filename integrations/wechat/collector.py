@@ -907,88 +907,109 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
     config_rules = {**config_rules, "scope": scope}
     sender_roles = config.get("senderRoles") if isinstance(config.get("senderRoles"), list) else []
     if reader is None:
-        # 复用已安装的 wechat-cli-plus 及其联系人/Name2Id 解析。
-        # 读取全部新增文字消息和支持的文件/链接卡片，之后才执行本地任务规则。
-        from wechat_cli.core.context import AppContext
-        from wechat_cli.core.contacts import get_contact_names
-        from wechat_cli.core.messages import (
-            _iter_table_contexts, _query_messages, _load_name2id_maps,
-            _resolve_sender_label, decompress_content, _parse_message_content,
-            resolve_chat_context,
+        # The upstream reader still owns key lookup and SQLCipher/WAL crypto.
+        # Isolate its cache by the real DB directory and serialize every
+        # AppContext/cache operation across collector processes.
+        from cache_safety import (
+            CacheBusyError, CacheSourceChangedError,
+            exclusive_cache_lock, install_upstream_cache,
         )
-        app = AppContext()
-        names = get_contact_names(app.cache, app.decrypted_dir)
+        from wechat_cli.core.config import load_config as load_wechat_config
 
-        def reader(chat, cutoff):
-            ctx = resolve_chat_context(chat, app.msg_db_keys, app.cache, app.decrypted_dir)
-            if not ctx or not ctx["is_group"] or ctx["display_name"] != chat or not ctx["db_path"]:
-                raise BridgeError("所选群不存在、名称不唯一或没有可读历史；请在电脑上核对群名称")
-            total = 0
-            for table in _iter_table_contexts(ctx):
-                with closing(sqlite3.connect(table["db_path"])) as con:
-                    id_to_username = _load_name2id_maps(con)
-                    offset = 0
-                    while True:
-                        rows = _query_messages(con, table["table_name"], start_ts=cutoff,
-                                               limit=PAGE, offset=offset)
-                        total += len(rows)
-                        if total > MAX_ROWS_PER_CHAT:
-                            raise BridgeError("某个群消息量超过本轮安全上限；未推进游标，避免漏消息")
-                        for local_id, local_type, ts, sender_id, content, ct in rows:
-                            base_type = int(local_type) & 0xFFFFFFFF
-                            if base_type not in (1, 49):
-                                continue
-                            raw = decompress_content(content, ct)
-                            if not isinstance(raw, str):
-                                continue
-                            sender_from_content, body = _parse_message_content(raw, local_type, True)
-                            try:
-                                sender_row_id = int(sender_id)
-                            except (TypeError, ValueError):
-                                sender_row_id = -1
-                            sender_identity = id_to_username.get(sender_row_id, "") or sender_from_content
-                            sender_label = _resolve_sender_label(
-                                sender_row_id, sender_from_content, True, ctx["username"],
-                                ctx["display_name"], names, id_to_username, app.display_name_fn
-                            )
-                            sender_name = _public_sender_name(sender_label)
-                            shard = str(table["db_path"]) + "/" + str(table["table_name"])
-                            common = {
-                                "shard": shard, "localId": int(local_id), "sentTs": int(ts),
-                                "senderName": sender_name, "senderIdentity": sender_identity,
-                            }
-                            if base_type == 1:
-                                yield {**common, "kind": "text", "text": body}
-                                continue
-                            parsed = parse_app_message(
-                                body, local_type, int(ts), app.db_dir, extract_https_links
-                            )
-                            if not parsed:
-                                continue
-                            if parsed.get("title"):
-                                parsed["title"] = redact_message(parsed["title"], 180)
-                            if parsed.get("description"):
-                                parsed["description"] = redact_message(parsed["description"], 300)
-                            if parsed["kind"] == "file":
-                                raw_filename = parsed.get("name", "")
-                                local_file = resolve_exact_local_file(
-                                    app.db_dir, int(ts), raw_filename
-                                )
-                                parsed["localAvailable"] = local_file is not None
-                                if local_file is not None:
-                                    extracted = extract_attachment_text(local_file, parsed.get("extension", ""))
-                                    parsed["textStatus"] = extracted["status"]
-                                    if extracted.get("text"):
-                                        parsed["textPreview"] = redact_message(extracted["text"], 320)
-                                else:
-                                    parsed["textStatus"] = "local_missing"
-                                parsed["name"] = redact_message(raw_filename, 180)
-                                yield {**common, "kind": "file", "attachment": parsed}
-                            else:
-                                yield {**common, "kind": "link", "linkCard": parsed}
-                        if len(rows) < PAGE:
-                            break
-                        offset += len(rows)
+        upstream_config = load_wechat_config()
+        cache_dir = install_upstream_cache(upstream_config["db_dir"])
+        try:
+            with exclusive_cache_lock(cache_dir):
+                from wechat_cli.core.context import AppContext
+                from wechat_cli.core.contacts import get_contact_names
+                from wechat_cli.core.messages import (
+                    _iter_table_contexts, _query_messages, _load_name2id_maps,
+                    _resolve_sender_label, decompress_content, _parse_message_content,
+                    resolve_chat_context,
+                )
+                app = AppContext()
+                names = get_contact_names(app.cache, app.decrypted_dir)
+
+                def upstream_reader(chat, cutoff):
+                    ctx = resolve_chat_context(chat, app.msg_db_keys, app.cache, app.decrypted_dir)
+                    if not ctx or not ctx["is_group"] or ctx["display_name"] != chat or not ctx["db_path"]:
+                        raise BridgeError("所选群不存在、名称不唯一或没有可读历史；请在电脑上核对群名称")
+                    total = 0
+                    for table in _iter_table_contexts(ctx):
+                        with closing(sqlite3.connect(table["db_path"])) as con:
+                            id_to_username = _load_name2id_maps(con)
+                            offset = 0
+                            while True:
+                                rows = _query_messages(con, table["table_name"], start_ts=cutoff,
+                                                       limit=PAGE, offset=offset)
+                                total += len(rows)
+                                if total > MAX_ROWS_PER_CHAT:
+                                    raise BridgeError("某个群消息量超过本轮安全上限；未推进游标，避免漏消息")
+                                for local_id, local_type, ts, sender_id, content, ct in rows:
+                                    base_type = int(local_type) & 0xFFFFFFFF
+                                    if base_type not in (1, 49):
+                                        continue
+                                    raw = decompress_content(content, ct)
+                                    if not isinstance(raw, str):
+                                        continue
+                                    sender_from_content, body = _parse_message_content(raw, local_type, True)
+                                    try:
+                                        sender_row_id = int(sender_id)
+                                    except (TypeError, ValueError):
+                                        sender_row_id = -1
+                                    sender_identity = id_to_username.get(sender_row_id, "") or sender_from_content
+                                    sender_label = _resolve_sender_label(
+                                        sender_row_id, sender_from_content, True, ctx["username"],
+                                        ctx["display_name"], names, id_to_username, app.display_name_fn
+                                    )
+                                    sender_name = _public_sender_name(sender_label)
+                                    shard = str(table["db_path"]) + "/" + str(table["table_name"])
+                                    common = {
+                                        "shard": shard, "localId": int(local_id), "sentTs": int(ts),
+                                        "senderName": sender_name, "senderIdentity": sender_identity,
+                                    }
+                                    if base_type == 1:
+                                        yield {**common, "kind": "text", "text": body}
+                                        continue
+                                    parsed = parse_app_message(
+                                        body, local_type, int(ts), app.db_dir, extract_https_links
+                                    )
+                                    if not parsed:
+                                        continue
+                                    if parsed.get("title"):
+                                        parsed["title"] = redact_message(parsed["title"], 180)
+                                    if parsed.get("description"):
+                                        parsed["description"] = redact_message(parsed["description"], 300)
+                                    if parsed["kind"] == "file":
+                                        raw_filename = parsed.get("name", "")
+                                        local_file = resolve_exact_local_file(
+                                            app.db_dir, int(ts), raw_filename
+                                        )
+                                        parsed["localAvailable"] = local_file is not None
+                                        if local_file is not None:
+                                            extracted = extract_attachment_text(local_file, parsed.get("extension", ""))
+                                            parsed["textStatus"] = extracted["status"]
+                                            if extracted.get("text"):
+                                                parsed["textPreview"] = redact_message(extracted["text"], 320)
+                                        else:
+                                            parsed["textStatus"] = "local_missing"
+                                        parsed["name"] = redact_message(raw_filename, 180)
+                                        yield {**common, "kind": "file", "attachment": parsed}
+                                    else:
+                                        yield {**common, "kind": "link", "linkCard": parsed}
+                                if len(rows) < PAGE:
+                                    break
+                                offset += len(rows)
+
+                # Recursive entry with an injected reader keeps the lock held
+                # through every group/shard query without locking test readers.
+                return extract_groups(
+                    config, secret, cursors, reader=upstream_reader, now_ts=now_ts
+                )
+        except CacheBusyError as exc:
+            raise BridgeError("本机已有微信数据库读取正在运行；本轮未采集。") from exc
+        except CacheSourceChangedError as exc:
+            raise BridgeError("微信数据库在读取期间持续变化；本轮未推进游标，请稍后重试。") from exc
 
     candidates, next_cursors, summary = [], dict(cursors), []
     for chat in config["chats"]:
