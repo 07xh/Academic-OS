@@ -34,5 +34,19 @@ if($Command -eq "attachments-setup"){
  & $python -m pip install --disable-pip-version-check --requirement $requirements
  exit $LASTEXITCODE
 }
+if($Command -eq "scheduled"){
+ # 仅后台定时采集降低 Python 进程优先级；手动 preview/sync 保持交互体验。
+ $arguments = '"' + $collector + '" scheduled'
+ $process = Start-Process -FilePath $python -ArgumentList $arguments -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
+ try {
+  if(-not $process.HasExited){
+   $process.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal
+  }
+ } catch {
+  Write-Warning "无法设置后台采集优先级；本轮继续执行：$($_.Exception.Message)"
+ }
+ $process.WaitForExit()
+ exit $process.ExitCode
+}
 & $python $collector $Command
 exit $LASTEXITCODE
