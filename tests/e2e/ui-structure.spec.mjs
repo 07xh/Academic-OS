@@ -4,7 +4,7 @@ test('V7 uses one top-only navigation on desktop and mobile', async ({page})=>{
  await page.goto('/');
  const nav=page.locator('#sidebarNav');
  await expect(nav).toBeVisible();
- await expect(nav.locator('button')).toHaveCount(5);
+ await expect(nav.locator('button[data-page]')).toHaveCount(5);
  await expect(page.locator('.sidebar,.mobile-tabs')).toHaveCount(0);
  for(const id of ['dashboard','timetable','academic','tasks','profile'])
   await expect(nav.locator('[data-page="'+id+'"]')).toHaveCount(1);

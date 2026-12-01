@@ -6,9 +6,21 @@ test('desktop gets workspace sidebar; mobile retains five-button navigation',asy
  const sidebar=page.locator('#sidebarNav');
  const review=sidebar.locator('a[href="#review"]');
  const connection=sidebar.locator('a[href="#settings"]');
+ const toggle=sidebar.locator('#xuRailToggle');
+ const heading=sidebar.locator('.xu-webnav-heading');
  const desktop=page.viewportSize().width>=1180;
  if(desktop){
-  await expect(page.locator('.xu-webnav-heading')).toBeVisible();
+  await expect(toggle).toHaveAttribute('aria-expanded','false');
+  await expect(heading).toBeHidden();
+  expect((await sidebar.boundingBox()).width).toBeCloseTo(68);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded','true');
+  await expect(heading).toBeVisible();
+  await page.reload();
+  await expect(toggle).toHaveAttribute('aria-expanded','true');
+  await expect(heading).toBeVisible();
+  await toggle.click();
+  await expect(heading).toBeHidden();
   await expect(sidebar.locator('button[data-page]')).toHaveCount(5);
   await expect(sidebar).toHaveCSS('position','sticky');
   await expect(review).toBeVisible();
@@ -25,7 +37,8 @@ test('desktop gets workspace sidebar; mobile retains five-button navigation',asy
   await expect(page).toHaveURL(/#settings$/);
   await expect(connection).toHaveAttribute('aria-current','page');
  }else{
-  await expect(page.locator('.xu-webnav-heading')).toBeHidden();
+  await expect(toggle).toBeHidden();
+  await expect(heading).toBeHidden();
   await expect(sidebar.locator('button[data-page]')).toHaveCount(5);
   await expect(review).toBeHidden();
   await expect(connection).toBeHidden();
