@@ -31,6 +31,10 @@ assert(academic.includes('color:var(--xu-danger)'), 'Error component must use se
 assert(/--tt-accent:\s*var\(--xu-brand/.test(ticktick), 'TickTick accent must consume the shared brand token');
 assert(/\.xu-tt2-tone-done\s*\{[^}]*color:\s*var\(--tt-accent\)/s.test(ticktick),
   'TickTick completed-state text must follow the active light/dark brand token');
+assert(/\.xu-tt2-tone-warn\s*\{[^}]*background:\s*var\(--xu-warn-soft\)[^}]*color:\s*var\(--xu-warn\)/s.test(ticktick),
+  'TickTick warning status must use accessible light/dark semantic tokens');
+assert(/\.xu-tt2-tone-danger\s*\{[^}]*background:\s*var\(--xu-danger-soft\)[^}]*color:\s*var\(--xu-danger\)/s.test(ticktick),
+  'TickTick danger status must use accessible light/dark semantic tokens');
 assert(html.includes("const theme=state.settings.theme==='dark'?'dark':'light';") &&
   html.includes('root.dataset.theme=theme;') &&
   html.includes("root.classList.toggle('theme-light',theme==='light');"),

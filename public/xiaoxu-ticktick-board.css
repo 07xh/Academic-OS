@@ -383,13 +383,13 @@ html[data-theme="dark"] .xu-tt2-shell,
 }
 
 .xu-tt2-tone-warn {
-  background: rgba(245, 158, 11, 0.14);
-  color: #b45309;
+  background: var(--xu-warn-soft);
+  color: var(--xu-warn);
 }
 
 .xu-tt2-tone-danger {
-  background: rgba(239, 68, 68, 0.14);
-  color: #dc2626;
+  background: var(--xu-danger-soft);
+  color: var(--xu-danger);
 }
 
 .xu-tt2-tone-done {
