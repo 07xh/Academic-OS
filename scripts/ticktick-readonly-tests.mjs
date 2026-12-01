@@ -32,4 +32,10 @@ assert.equal(calls.filter(x=>x==='tools/call').length,3);
 assert.equal(calls.includes('tools/call')&&calls.includes('notifications/initialized'),true);
 assert.equal(calls.some(x=>x==='create_task'||x==='complete_task'||x==='create_project'),false);
 await assert.rejects(()=>readTickTickBoard({}, {fetchImpl}),e=>e instanceof TickTickReadError&&e.code==='ticktick_not_configured');
+const rejectedToken=async()=>new Response('unauthorized',{status:401});
+await assert.rejects(()=>readTickTickBoard(env,{fetchImpl:rejectedToken}),e=>
+ e instanceof TickTickReadError&&e.code==='ticktick_auth_failed'&&e.status===424&&e.stage==='initialize');
+const edgeFailure=async()=>{throw new TypeError('sanitized fixture: network error');};
+await assert.rejects(()=>readTickTickBoard(env,{fetchImpl:edgeFailure}),e=>
+ e instanceof TickTickReadError&&e.code==='ticktick_connection_failed'&&e.status===424&&e.stage==='initialize');
 console.log('TickTick read-only MCP tests passed');
