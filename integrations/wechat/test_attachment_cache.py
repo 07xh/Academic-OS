@@ -161,6 +161,11 @@ class AttachmentPreviewCacheTests(TestCase):
                 value = source.read_text(encoding="utf-8")
                 if len(calls) == 1:
                     source.write_text("changed while reading", encoding="utf-8")
+                    changed = source.stat()
+                    os.utime(
+                        source,
+                        ns=(changed.st_atime_ns, changed.st_mtime_ns + 2_000_000_000),
+                    )
                 return {"status": "ok", "text": value}
 
             cache = AttachmentPreviewCache(
