@@ -54,8 +54,8 @@ function contrast(foreground, background) {
   const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
   return (values[0] + 0.05) / (values[1] + 0.05);
 }
-const lightTokens = tokenBlock(/:root,\\s*:root\\[data-theme="light"\\]\\s*\\{([^}]+)\\}/i);
-const darkTokens = tokenBlock(/:root\\[data-theme="dark"\\]\\s*\\{([^}]+)\\}/i);
+const lightTokens = tokenBlock(/:root,\s*:root\[data-theme="light"\]\s*\{([^}]+)\}/i);
+const darkTokens = tokenBlock(/:root\[data-theme="dark"\]\s*\{([^}]+)\}/i);
 for (const [theme, block] of [['light', lightTokens], ['dark', darkTokens]]) {
   for (const [foreground, background, label] of [
     ['--xu-brand', '--xu-soft', 'completed'],
