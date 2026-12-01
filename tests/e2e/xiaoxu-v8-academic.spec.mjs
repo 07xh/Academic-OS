@@ -3,7 +3,7 @@ import {test,expect} from '@playwright/test';
 test('V8.1 academic tabs expose accessible panel and do not invent records',async({page})=>{
  await page.goto('/#academic');
  const tabs=page.locator('.x-v7-secondary [role="tab"]');
- await expect(tabs).toHaveCount(5);
+ await expect(tabs).toHaveCount(6);
  await expect(page.locator('.x-v8-academic-intro')).toHaveCount(0);
  await expect(page.locator('[role="tabpanel"]')).toHaveAttribute('aria-labelledby','xu-tab-notices');
  await page.locator('[data-academic-tab="grades"]').click();
@@ -18,8 +18,10 @@ test('V8.1 academic tabs expose accessible panel and do not invent records',asyn
  await expect(page.locator('#xu-tab-exams')).toBeFocused();
  await expect(page.locator('[role="tabpanel"]')).toContainText('尚未连接本人账号');
  await page.locator('#xu-tab-exams').press('End');
- await expect(page.locator('#xu-tab-services')).toBeFocused();
- await page.locator('#xu-tab-services').press('Home');
+ await expect(page.locator('#xu-tab-campus')).toBeFocused();
+ await expect(page).toHaveURL(/#campus$/);
+ await expect(page.locator('[role="tabpanel"]')).toHaveAttribute('aria-labelledby','xu-tab-campus');
+ await page.locator('#xu-tab-campus').press('Home');
  await expect(page.locator('#xu-tab-notices')).toBeFocused();
 });
 

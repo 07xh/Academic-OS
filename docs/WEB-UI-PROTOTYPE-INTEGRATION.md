@@ -4,3 +4,9 @@ The supplied HTML contains hard-coded courses, grade, exam, task and WeChat exam
 
 ## Second CI evidence and follow-up
 Exact head 5acabfc: syntax, security, logic, Android static, second-class read-only and WeChat checks passed. E2E: 295 passed, 15 failed (310 total). Failures were old homepage wording/entry locators, strict duplicate Second Class link name, primary/secondary review-current semantics, and equal adjacent desktop bounds. Update tests to assert the new hierarchy while keeping all original task import, audit export, no-private-read, device control and keyboard assertions. Add real route/theme commands to the existing local search dialog; no parallel search engine, mock data or new API. The full undo queue and page-by-page parity still need acceptance. New CI must pass before merge.
+
+## Prototype undo migration
+Reuse the single existing persisted local task completion state. Immediate saves remain durable; a five-second in-memory undo queue is scoped to local personal task flags only. Each task gets one current operation, independent tasks retain independent undo, and replaced or expired objects cannot be reverted. No cloud/official/TickTick mutation added. Save failure restores the previous in-memory state. Added real local browser tests, not yet verified on the new head.
+
+## Unified academic tabs compatibility
+Keep the latest concurrent compact rail and unified six-tab academic navigation. Update two older regression cases to check six accessible entries and actual End/Home focus, including the campus directory panel. These are contract corrections, not skipped tests. Current CI must validate the combined head; no production data or deploy workflow changes.

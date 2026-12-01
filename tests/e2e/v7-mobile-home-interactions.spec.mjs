@@ -92,3 +92,31 @@ test('home responsive task widgets and dark theme keep content visible',async({p
  await expect(page.locator('.x-v91-next-summary strong')).toBeVisible();
  await expect(page.locator('.x-v7-day-chip.selected')).toBeVisible();
 });
+
+test('local task changes persist immediately and two undo entries remain independent',async({page})=>{
+ await seed(page);
+ await page.goto('/#tasks');
+ await page.locator('[data-task-toggle="ux-t1"]').check();
+ await page.locator('[data-task-toggle="ux-t2"]').check();
+ await expect(page.locator('#xuUndoStack .xu-undo-toast')).toHaveCount(2);
+ expect((await stored(page)).tasks.map(t=>t.done)).toEqual([true,true]);
+ await page.getByRole('button',{name:'撤销任务操作：真实本地作业一'}).click();
+ expect((await stored(page)).tasks.map(t=>t.done)).toEqual([false,true]);
+ await expect(page.locator('#xuUndoStack .xu-undo-toast')).toHaveCount(1);
+ await page.getByRole('button',{name:'撤销任务操作：真实本地作业二'}).click();
+ expect((await stored(page)).tasks.map(t=>t.done)).toEqual([false,false]);
+ await expect(page.locator('#xuUndoStack')).toBeHidden();
+ await page.reload();
+ expect((await stored(page)).tasks.map(t=>t.done)).toEqual([false,false]);
+});
+test('a newer task change invalidates its previous undo; expired undo cannot change data',async({page})=>{
+ await seed(page);
+ await page.goto('/#tasks');
+ const first=page.locator('[data-task-toggle="ux-t1"]');
+ await first.check();
+ await first.uncheck();
+ await expect(page.locator('#xuUndoStack .xu-undo-toast')).toHaveCount(1);
+ await expect(page.locator('#xuUndoStack')).toContainText('已恢复');
+ await expect(page.locator('#xuUndoStack')).toBeHidden({timeout:7000});
+ expect((await stored(page)).tasks[0].done).toBe(false);
+});

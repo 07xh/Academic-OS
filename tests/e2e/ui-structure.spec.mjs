@@ -13,7 +13,7 @@ test('V7 uses one top-only navigation on desktop and mobile', async ({page})=>{
  await expect(nav.locator('[data-page="timetable"]')).toHaveAttribute('aria-current','page');
  await nav.locator('[data-page="academic"]').click();
  await expect(page).toHaveURL(/#academic$/);
- await expect(page.locator('.x-v7-secondary [role="tab"]')).toHaveCount(5);
+ await expect(page.locator('.x-v7-secondary [role="tab"]')).toHaveCount(6);
  await page.locator('[data-academic-tab="grades"]').click();
  await expect(page.locator('#app')).toContainText('尚未连接本人账号');
  await page.locator('[data-academic-tab="second"]').click();

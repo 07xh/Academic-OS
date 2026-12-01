@@ -72,6 +72,7 @@
 </dialog>
 <dialog id="editor" class="editor"><div id="editorContent"></div></dialog>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
+<div id="xuUndoStack" class="xu-undo-stack" aria-label="近期任务操作" hidden></div>
 <input id="icsInput" type="file" accept=".ics,text/calendar" hidden>
 <input id="importInput" type="file" accept="application/json,.json" hidden>
 <input id="taskImportInput" type="file" accept="application/json,.json" hidden>
@@ -344,6 +345,60 @@ const nfc={phase:'idle',message:'尚未开始扫描',controller:null,reader:null
 function persist(){try{localStorage.setItem(STORAGE,JSON.stringify(state));return true;}catch(err){console.error('保存 DORM OS 数据失败',err);toast('本地保存失败，请立即导出备份并检查浏览器存储空间');return false;}}
 function log(text){state.events.push({at:new Date().toISOString(),text});state.events=state.events.slice(-80);}
 function toast(message){const node=$('toast');node.textContent=message;node.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>node.classList.remove('show'),3400);}
+/* Prototype undo interaction: only local personal completion state, never TickTick
+ * or official submission status. Commit immediately; undo is an independent,
+ * short-lived compensating local update, not a second persisted task store. */
+const xuLocalUndo=new Map();
+function removeLocalUndo(id){
+ const entry=xuLocalUndo.get(id);
+ if(!entry)return;
+ clearTimeout(entry.timer);
+ entry.node.remove();
+ xuLocalUndo.delete(id);
+ $('xuUndoStack').hidden=xuLocalUndo.size===0;
+}
+function showLocalUndo(task,previous,applied){
+ removeLocalUndo(task.id);
+ const stack=$('xuUndoStack'),row=document.createElement('div');
+ row.className='xu-undo-toast';
+ const message=document.createElement('span');
+ message.setAttribute('role','status');
+ message.textContent=(applied?'已完成：':'已恢复：')+task.title;
+ const button=document.createElement('button');
+ button.type='button';button.className='xu-toast-undo';button.textContent='撤销';
+ button.setAttribute('aria-label','撤销任务操作：'+task.title);
+ const entry={task,previous,applied,node:row,deadline:performance.now()+5000,timer:null};
+ button.addEventListener('click',()=>{
+  if(xuLocalUndo.get(task.id)!==entry)return;
+  removeLocalUndo(task.id);
+  const current=state.tasks.find(item=>item.id===task.id);
+  if(performance.now()>entry.deadline||current!==task||current.done!==applied)return;
+  const events=state.events.slice();
+  current.done=previous;
+  log('撤销个人任务状态：'+current.title);
+  if(!persist()){current.done=applied;state.events=events;return;}
+  render();toast('已撤销个人任务操作');
+ });
+ row.append(message,button);stack.append(row);stack.hidden=false;
+ xuLocalUndo.set(task.id,entry);
+ entry.timer=setTimeout(()=>{if(xuLocalUndo.get(task.id)===entry)removeLocalUndo(task.id);},5000);
+}
+function setLocalTaskDone(control){
+ const task=state.tasks.find(item=>item.id===control.dataset.taskToggle);
+ if(!task)return;
+ const previous=Boolean(task.done),applied=Boolean(control.checked);
+ if(previous===applied)return;
+ const events=state.events.slice();
+ task.done=applied;
+ log((applied?'完成':'恢复')+'任务：'+task.title);
+ if(!persist()){task.done=previous;state.events=events;control.checked=previous;return;}
+ showLocalUndo(task,previous,applied);
+ if(page==='dashboard'){
+  control.closest('.x-v7-task-preview')?.classList.add('is-completing');
+  setTimeout(()=>{if(page==='dashboard')render();},200);
+ }else render();
+}
+
 function download(name,content,type='application/json'){const blob=new Blob([content],{type:`${type};charset=utf-8`});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 const now=()=>chinaParts();
 const nameMap=XiaoxuWebRouter.names;
@@ -1614,7 +1669,7 @@ function clickAction(action){
 document.addEventListener('click',e=>{const summary=e.target.closest('.v41-tag-more summary');if(summary){const details=summary.parentElement;expandedNfcTagMenu=details.open?'':details.dataset.tagMenu;}});
 document.addEventListener('click',e=>{const target=e.target.closest('[data-action], [data-search-open], [data-search-edit], [data-home-widget-toggle], [data-home-widget-up], [data-home-widget-down], [data-nfc-filter], [data-timetable-mode], [data-timetable-week], [data-timetable-day], [data-home-day], [data-academic-tab], [data-notice-filter], [data-notice-read], [data-notice-open], [data-life-tab], [data-life-more], [data-page], [data-scene], [data-task-edit], [data-task-delete], [data-class-edit], [data-class-delete], [data-campus-link-delete], [data-filter], [data-tag-edit], [data-tag-delete], [data-tag-write], [data-tag-copy], [data-tag-test], [data-reminder-edit], [data-reminder-delete], [data-item-edit], [data-item-delete], [data-timer-duration], [data-scene-link-edit], [data-scene-link-delete]');if(!target)return;
   if(target.dataset.homeWidgetToggle){if(!homeLayoutDraft)return;const id=target.dataset.homeWidgetToggle,hidden=new Set(homeLayoutDraft.hidden);if(hidden.has(id))hidden.delete(id);else if(HOME_WIDGETS.filter(x=>!hidden.has(x.id)).length<=1){toast('至少保留一个首页模块');return;}else hidden.add(id);homeLayoutDraft.hidden=[...hidden];renderHomeLayoutDialog();}else if(target.dataset.homeWidgetUp||target.dataset.homeWidgetDown){if(!homeLayoutDraft)return;const id=target.dataset.homeWidgetUp||target.dataset.homeWidgetDown,index=homeLayoutDraft.order.indexOf(id),next=index+(target.dataset.homeWidgetUp?-1:1);if(index>=0&&next>=0&&next<homeLayoutDraft.order.length){[homeLayoutDraft.order[index],homeLayoutDraft.order[next]]=[homeLayoutDraft.order[next],homeLayoutDraft.order[index]];renderHomeLayoutDialog();}}else if(target.dataset.searchOpen){navigateSearchResult(target.dataset.searchOpen,target.dataset.searchId,false);}else if(target.dataset.searchEdit){navigateSearchResult(target.dataset.searchEdit,target.dataset.searchId,true);}else if(target.dataset.page){e.preventDefault();setPage(target.dataset.page);}else if(target.dataset.homeDay!==undefined){const offset=Number(target.dataset.homeDay);if(Number.isInteger(offset)&&offset>=0&&offset<=2){homeDayOffset=offset;render();}}else if(target.dataset.academicTab){selectAcademicTab(target.dataset.academicTab);}else if(target.dataset.noticeRead){markNoticeRead(target.dataset.noticeRead);}else if(target.dataset.noticeOpen){markNoticeRead(target.dataset.noticeOpen,true);}else if(target.dataset.noticeFilter){selectNoticeFilter(target.dataset.noticeFilter);}else if(target.dataset.nfcFilter){nfcTagFilter=target.dataset.nfcFilter;render();}else if(target.dataset.timetableMode){setTimetableMode(target.dataset.timetableMode);}else if(target.dataset.timetableWeek!==undefined){shiftTimetableWeek(Number(target.dataset.timetableWeek));}else if(target.dataset.timetableDay!==undefined){selectTimetableDay(Number(target.dataset.timetableDay));}else if(target.dataset.lifeTab){lifeTab=target.dataset.lifeTab==='items'?'items':'reminders';expandedLifeMenu='';render();}else if(target.dataset.lifeMore){expandedLifeMenu=expandedLifeMenu===target.dataset.lifeMore?'':target.dataset.lifeMore;render();}else if(target.dataset.action)clickAction(target.dataset.action);else if(target.dataset.filter){selectTaskFilter(target.dataset.filter);}else if(target.dataset.timerDuration){timerSetDuration(Number(target.dataset.timerDuration));}else if(target.dataset.scene){const onHome=page==='dashboard';activateScene(target.dataset.scene,'网页按钮');if(onHome)setPage('scenes');toast('网站场景已切换');}else if(target.dataset.sceneLinkEdit)sceneLinkDialog(target.dataset.sceneLinkEdit);else if(target.dataset.sceneLinkDelete){const item=state.sceneLinks.find(x=>x.id===target.dataset.sceneLinkDelete);if(item&&confirm('删除场景入口「'+item.name+'」？')){state.sceneLinks=state.sceneLinks.filter(x=>x.id!==item.id);log('删除场景入口：'+item.name);persist();render();}}else if(target.dataset.tagEdit)tagDialog(target.dataset.tagEdit);else if(target.dataset.tagWrite)writeNfcTag(target.dataset.tagWrite);else if(target.dataset.tagCopy)copyTagLink(target.dataset.tagCopy);else if(target.dataset.tagTest)testTagLink(target.dataset.tagTest);else if(target.dataset.tagDelete){const t=state.nfcTags.find(x=>x.id===target.dataset.tagDelete);if(t&&confirm(`删除标签配置「${t.name}」？此操作不会擦除实体标签。`)){state.nfcTags=state.nfcTags.filter(x=>x.id!==t.id);persist();render();}}else if(target.dataset.reminderEdit)reminderDialog(target.dataset.reminderEdit);else if(target.dataset.itemEdit)itemDialog(target.dataset.itemEdit);else if(target.dataset.reminderDelete){const r=state.reminders.find(x=>x.id===target.dataset.reminderDelete);if(r&&confirm(`删除提醒「${r.text}」？`)){state.reminders=state.reminders.filter(x=>x.id!==r.id);expandedLifeMenu='';log(`删除提醒：${r.text}`);persist();render();}}else if(target.dataset.itemDelete){const item=state.items.find(x=>x.id===target.dataset.itemDelete);if(item&&confirm(`删除物品「${item.name}」？`)){state.items=state.items.filter(x=>x.id!==item.id);expandedLifeMenu='';log(`删除物品：${item.name}`);persist();render();}}else if(target.dataset.taskEdit)taskDialog(target.dataset.taskEdit);else if(target.dataset.classEdit)classDialog(target.dataset.classEdit);else if(target.dataset.taskDelete){const t=state.tasks.find(x=>x.id===target.dataset.taskDelete);if(t&&confirm(`删除任务「${t.title}」？`)){state.tasks=state.tasks.filter(x=>x.id!==t.id);log(`删除任务：${t.title}`);persist();render();}}else if(target.dataset.campusLinkDelete){const link=state.campusLinks.find(x=>x.id===target.dataset.campusLinkDelete);if(link&&confirm(`删除校园服务「${link.name}」？`)){state.campusLinks=state.campusLinks.filter(x=>x.id!==link.id);persist();render();toast('服务入口已删除');}}else if(target.dataset.classDelete){const c=state.classes.find(x=>x.id===target.dataset.classDelete);if(c&&confirm(`删除课程「${c.subject}」？`)){state.classes=state.classes.filter(x=>x.id!==c.id);log(`删除课程：${c.subject}`);persist();render();}}});
-document.addEventListener('change',e=>{const el=e.target;if(el.matches('[data-task-source]')){selectTaskSource(el.value);}else if(el.matches('[data-audit-filter]')){updateAuditFilter(el);}else if(el.matches('[data-away-check]')){const key=el.dataset.awayCheck;if(!AWAY_ITEMS.some(x=>x.id===key))return;const today=now().date;const checked=new Set(awayChecksForDate(state.awayChecklist,today));if(el.checked)checked.add(key);else checked.delete(key);state.awayChecklist={date:today,checked:[...checked]};persist();render();}else if(el.matches('[data-reminder-toggle]')){const r=state.reminders.find(x=>x.id===el.dataset.reminderToggle);if(r){r.done=el.checked;persist();render();}}else if(el.matches('[data-task-toggle]')){const t=state.tasks.find(x=>x.id===el.dataset.taskToggle);if(t){t.done=el.checked;log(`${t.done?'完成':'恢复'}任务：${t.title}`);persist();if(page==='dashboard'){el.closest('.x-v7-task-preview')?.classList.add('is-completing');toast('已更新个人任务状态');setTimeout(()=>{if(page==='dashboard')render();},200);}else render();}}else if(el.id==='campusSelect'){state.settings.campus=el.value in CAMPUSES?el.value:'jianghuai';persist();weather=null;loadWeather();render();fetchWeather();}else if(el.id==='themeSelect'){state.settings.theme=el.value==='light'?'light':'dark';persist();applyTheme();}});
+document.addEventListener('change',e=>{const el=e.target;if(el.matches('[data-task-source]')){selectTaskSource(el.value);}else if(el.matches('[data-audit-filter]')){updateAuditFilter(el);}else if(el.matches('[data-away-check]')){const key=el.dataset.awayCheck;if(!AWAY_ITEMS.some(x=>x.id===key))return;const today=now().date;const checked=new Set(awayChecksForDate(state.awayChecklist,today));if(el.checked)checked.add(key);else checked.delete(key);state.awayChecklist={date:today,checked:[...checked]};persist();render();}else if(el.matches('[data-reminder-toggle]')){const r=state.reminders.find(x=>x.id===el.dataset.reminderToggle);if(r){r.done=el.checked;persist();render();}}else if(el.matches('[data-task-toggle]')){setLocalTaskDone(el);}else if(el.id==='campusSelect'){state.settings.campus=el.value in CAMPUSES?el.value:'jianghuai';persist();weather=null;loadWeather();render();fetchWeather();}else if(el.id==='themeSelect'){state.settings.theme=el.value==='light'?'light':'dark';persist();applyTheme();}});
 document.addEventListener('submit',e=>{if(e.target.id==='modalForm'){e.preventDefault();processForm(e.target);}});
 
 document.addEventListener('keydown', e=>{

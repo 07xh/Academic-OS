@@ -292,3 +292,11 @@
 .xu-command-list .xu-palette-item:hover,.xu-command-list .xu-palette-item:focus-visible{background:var(--xu-surface-subtle)}
 .xu-home-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
 .xu-home-actions .primary{display:inline-flex;align-items:center;min-height:44px}
+
+/* Reuse prototype's stacked undo toast; leave existing generic status toast intact. */
+.xu-undo-stack[hidden]{display:none!important}
+.xu-undo-stack{position:fixed;right:20px;bottom:84px;z-index:201;display:grid;gap:8px;width:min(360px,calc(100vw - 32px));max-height:40dvh;overflow-y:auto}
+.xu-undo-toast{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px 8px 16px;border-radius:var(--xu-radius-md);background:var(--xu-ink);color:var(--xu-bg);font-size:13px;box-shadow:var(--xu-shadow)}
+.xu-undo-toast span{min-width:0;overflow-wrap:anywhere}
+.xu-undo-toast .xu-toast-undo{flex:none;min-height:44px;padding:4px 10px;border:1px solid currentColor;border-radius:var(--xu-radius-md);background:transparent;color:inherit;font-weight:700;cursor:pointer}
+@media(max-width:767px){.xu-undo-stack{right:12px;bottom:calc(160px + env(safe-area-inset-bottom,0px));width:min(360px,calc(100vw - 24px))}}
