@@ -25,14 +25,14 @@ test('five primary domains and real secondary routes on desktop, tablet and phon
   await expect(tabs.getByRole('tab')).toHaveCount(6);
   await expect(tabs.getByRole('tab',{name:'通知',exact:true})).toHaveAttribute('aria-selected','true');
   await tabs.getByRole('tab',{name:'考试',exact:true}).click();
-  await expect(page).toHaveURL(/#academic\\/exams$/);
+  await expect(page).toHaveURL(/#academic\/exams$/);
   await tabs.getByRole('tab',{name:'服务目录'}).click();
   await expect(page).toHaveURL(/#campus$/);
   await expect(tabs.getByRole('tab')).toHaveCount(6);
   await expect(tabs.getByRole('tab',{name:'服务目录'})).toHaveAttribute('aria-selected','true');
   await tabs.getByRole('tab',{name:'服务目录'}).focus();
   await page.keyboard.press('Home');
-  await expect(page).toHaveURL(/#academic\\/notices$/);
+  await expect(page).toHaveURL(/#academic\/notices$/);
   await expect(tabs.getByRole('tab',{name:'通知',exact:true})).toBeFocused();
   await expect(page.locator('#app .x-v7-secondary')).toHaveCount(0);
   expect(await tabs.evaluate(el=>getComputedStyle(el).marginBottom)).toBe('0px');

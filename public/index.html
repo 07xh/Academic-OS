@@ -904,7 +904,7 @@ function campusOfficialLinks(){
 function campusPage(){
  const found=state.campusLinks.length;
  return `${titleBlock('','校园服务')}
- <div class="page-grid" role="tabpanel" id="xu-campus-panel" aria-labelledby="xu-tab-campus">
+ <div class="page-grid" role="tabpanel" id="xu-academic-panel" aria-labelledby="xu-tab-campus">
  <section class="card"><div class="card-header"><span class="card-title">华水校园服务</span></div>
  ${campusOfficialLinks()}</section>
  <section class="card"><div class="card-header"><span class="card-title">我的快捷入口</span><button type="button" data-action="add-campus-link" class="action-link">＋ 添加</button></div>
@@ -1289,13 +1289,22 @@ function updateWebNav(){
   const selected=route===direct;
   if(academic){
    const id=route==='campus'?'campus':route.slice(9);
-   return '<button type="button" role="tab" class="xu-tab'+(selected?' selected':'')+'" id="xu-tab-'+id+'" data-academic-tab="'+id+'" data-domain-route="'+route+'" aria-controls="'+(id==='campus'?'xu-campus-panel':'xu-academic-panel')+'" aria-selected="'+selected+'" aria-current="'+(selected?'page':'false')+'" tabindex="'+(selected?'0':'-1')+'">'+label+'</button>';
+   return '<button type="button" role="tab" class="xu-tab'+(selected?' selected':'')+'" id="xu-tab-'+id+'" data-academic-tab="'+id+'" data-domain-route="'+route+'" aria-controls="xu-academic-panel" aria-selected="'+selected+'" aria-current="'+(selected?'page':'false')+'" tabindex="'+(selected?'0':'-1')+'">'+label+'</button>';
   }
   return '<a class="xu-tab" href="#'+route+'" data-domain-route="'+route+'" aria-current="'+(selected?'page':'false')+'">'+label+'</a>';
  }).join('');
- if(tabs.innerHTML!==markup){tabs.innerHTML=markup;if(focused)tabs.querySelector('[aria-current="page"]')?.focus({preventScroll:true});}
+ const changed=tabs.innerHTML!==markup;
+ if(changed)tabs.innerHTML=markup;
  tabs.hidden=!choices.length;
- if(academic&&choices.length)tabs.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+ if(changed){
+  const active=tabs.querySelector('[aria-current="page"]');
+  if(focused)active?.focus({preventScroll:true});
+  if(active){
+   const box=active.getBoundingClientRect(),rail=tabs.getBoundingClientRect();
+   if(box.left<rail.left)tabs.scrollLeft+=box.left-rail.left;
+   else if(box.right>rail.right)tabs.scrollLeft+=box.right-rail.right;
+  }
+ }
 }
 function applyWebRoute(route){
  if(route.taskFilter!==null)taskFilter=route.taskFilter;
