@@ -771,6 +771,9 @@ def _merge_duplicate_notices(records: list[dict]) -> list[dict]:
             if source_key not in source_keys:
                 source_keys.append(source_key)
         target["sourceMessageKeys"] = source_keys[:20]
+        target["quotedFollowup"] = bool(
+            target.get("quotedFollowup") or record.get("quotedFollowup")
+        )
         if not target.get("senderName") and record.get("senderName"):
             target["senderName"] = record["senderName"]
         if int(record.get("priority") or 0) > int(target.get("priority") or 0):
@@ -801,18 +804,60 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
     for event in text_events:
         action = _event_action(event["text"])
         quoted_text = str(event.get("quotedText") or "").strip()
-        classification_text = event["text"]
         if quoted_text:
-            classification_text = quoted_text + "\n" + event["text"]
-        task = classify(classification_text, event["sentTs"], rules)
-        if task is not None and quoted_text:
-            task["action"] = action
-            reply_deadline = due_date(event["text"], event["sentTs"])
-            task["deadline"] = (
-                reply_deadline if reply_deadline["precision"] in ("date", "ambiguous")
-                else due_date(quoted_text, event["sentTs"])
-            )
-            task["title"] = contract_text(redact_message(classification_text), 120)
+            # A reference reply belongs to the quoted task, not to a new task
+            # whose identity is polluted by words such as "收到" or "我已提交".
+            quoted_task = classify(quoted_text, event["sentTs"], rules)
+            reply_task = classify(event["text"], event["sentTs"], rules)
+            if quoted_task is None:
+                task = reply_task
+            else:
+                reply_deadline = due_date(event["text"], event["sentTs"])
+                has_new_deadline = (
+                    reply_deadline["precision"] in ("date", "ambiguous")
+                    and reply_deadline != quoted_task.get("deadline")
+                )
+                reply_links = extract_https_links(event["text"])
+                has_followup_detail = bool(FOLLOWUP_WORDS.search(event["text"]))
+                quoted_subject = _task_subject(quoted_text)
+                reply_subject = _task_subject(event["text"])
+                independent_reply = bool(
+                    reply_task and quoted_subject and reply_subject
+                    and reply_subject != quoted_subject
+                    and not has_followup_detail and action == "create"
+                )
+                related_task_text = bool(
+                    reply_task and (not reply_subject or reply_subject == quoted_subject)
+                )
+                if independent_reply:
+                    # A quoted reply can still contain a genuinely different task.
+                    task = reply_task
+                elif action == "create" and not (
+                    has_new_deadline or reply_links or has_followup_detail or related_task_text
+                ):
+                    # Acknowledgements, completion reports, questions and empty
+                    # reminders are context, never standalone task candidates.
+                    task = None
+                else:
+                    task = dict(quoted_task)
+                    task["action"] = (
+                        action if action != "create"
+                        else ("reschedule" if has_new_deadline else "create")
+                    )
+                    task["deadline"] = (
+                        reply_deadline
+                        if reply_deadline["precision"] in ("date", "ambiguous")
+                        else quoted_task.get("deadline", {"precision": "unknown"})
+                    )
+                    task["links"] = list(dict.fromkeys([
+                        *(quoted_task.get("links") or []), *reply_links
+                    ]))
+                    # Keep the original task wording as the canonical subject.
+                    task["title"] = contract_text(redact_message(quoted_text), 120)
+                    event["quotedFollowup"] = True
+                    event["taskSubjectSource"] = quoted_text
+        else:
+            task = classify(event["text"], event["sentTs"], rules)
         if task is None:
             event["changeAction"] = action if action != "create" else ""
             context_events.append(event)
@@ -921,9 +966,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
 
         primary_key = primary["messageKey"]
         sender_name = next((item["senderName"] for item in all_text_events if item["senderName"]), "")
-        subject_source = primary["text"]
-        if primary.get("quotedText"):
-            subject_source = str(primary.get("quotedText")) + "\n" + subject_source
+        subject_source = primary.get("taskSubjectSource") or primary["text"]
         subject = _task_subject(subject_source)
         task_key = fingerprint(secret, "task", group["chatKey"], primary["task"]["kind"], subject) if len(subject) >= 4 else ""
         if task_key:
@@ -946,6 +989,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
             "sourceMessageKeys": source_message_keys[:20],
             "taskKey": task_key,
             "noticeKey": notice_key,
+            "quotedFollowup": any(item.get("quotedFollowup") is True for item in task_events),
             "taskSubject": subject,
             "action": action,
             "actionAtTs": action_ts if action_ts >= 0 else None,
