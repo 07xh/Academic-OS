@@ -642,50 +642,71 @@ class CollectorTests(TestCase):
         self.assertIn("本人职务匹配", records[0]["priorityReason"])
 
 
-    def test_reference_reply_cancellation_and_reminder_reach_rules(self):
+    def test_reference_acknowledgements_questions_and_completion_reports_do_not_create_tasks(self):
         ts = 1793764800
-        cases = (
-            {
-                "text": "活动取消",
-                "quotedText": "原定2026年12月5日参加学院活动",
-                "expected_action": "cancel",
-                "expected_kind": "activity",
-            },
-            {
-                "text": "提醒一下，别忘了",
-                "quotedText": "原定2026年12月7日前提交电气实验报告",
-                "expected_action": "create",
-                "expected_kind": "homework",
-            },
-        )
-        for index, case in enumerate(cases, 1):
-            with self.subTest(text=case["text"]):
-                def reader(chat, cutoff):
-                    yield {
-                        "shard": "db/Msg_reference",
-                        "localId": index,
-                        "sentTs": ts,
-                        "kind": "text",
-                        "text": case["text"],
-                        "quotedText": case["quotedText"],
-                        "senderName": "张老师",
-                        "senderIdentity": "teacher",
-                    }
+        original = "原定2026年12月7日前提交电气实验报告"
+        rows = [
+            {"shard": "db/Msg_reference", "localId": 1, "sentTs": ts,
+             "kind": "text", "text": original, "senderName": "张老师",
+             "senderIdentity": "teacher"},
+            {"shard": "db/Msg_reference", "localId": 2, "sentTs": ts + 5,
+             "kind": "text", "text": "收到", "quotedText": original,
+             "senderName": "李同学", "senderIdentity": "student-1"},
+            {"shard": "db/Msg_reference", "localId": 3, "sentTs": ts + 10,
+             "kind": "text", "text": "我已提交实验报告", "quotedText": original,
+             "senderName": "王同学", "senderIdentity": "student-2"},
+            {"shard": "db/Msg_reference", "localId": 4, "sentTs": ts + 15,
+             "kind": "text", "text": "老师请问作业怎么交？", "quotedText": original,
+             "senderName": "赵同学", "senderIdentity": "student-3"},
+            {"shard": "db/Msg_reference", "localId": 5, "sentTs": ts + 20,
+             "kind": "text", "text": "提醒一下，别忘了", "quotedText": original,
+             "senderName": "孙同学", "senderIdentity": "student-4"},
+        ]
 
-                records, _, _ = bridge.extract_groups(
-                    {"chats": ["课程群"]},
-                    b"reference-reply-rules-test",
-                    {},
-                    reader=reader,
-                    now_ts=ts + 100,
-                )
-                self.assertEqual(len(records), 1)
-                self.assertEqual(records[0]["action"], case["expected_action"])
-                self.assertEqual(records[0]["kind"], case["expected_kind"])
-                if case["text"].startswith("提醒"):
-                    self.assertEqual(records[0]["deadline"], {"precision": "date", "date": "2026-12-07"})
-                self.assertIn("电气实验报告" if case["expected_kind"] == "homework" else "学院活动",
-                              records[0]["taskSubject"])
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["课程群"]}, b"reference-reply-rules-test", {},
+            reader=lambda chat, cutoff: iter(rows), now_ts=ts + 100,
+        )
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["taskSubject"], "电气实验报告")
+        self.assertEqual(records[0]["sourceMessageKeys"], [
+            bridge.fingerprint(b"reference-reply-rules-test", "msg",
+                               "课程群", "db/Msg_reference", 1, ts)
+        ])
+        self.assertFalse(records[0].get("quotedFollowup", False))
+
+    def test_reference_supplement_and_reschedule_keep_the_original_task_key(self):
+        ts = 1793764800
+        original = "原定2026年12月7日前提交电气实验报告"
+        rows = [
+            {"shard": "db/Msg_reference", "localId": 1, "sentTs": ts,
+             "kind": "text", "text": original, "senderName": "张老师",
+             "senderIdentity": "teacher"},
+            {"shard": "db/Msg_reference", "localId": 2, "sentTs": ts + 20,
+             "kind": "text",
+             "text": "补充：请使用新模板 https://school.example/new-template",
+             "quotedText": original, "senderName": "李同学",
+             "senderIdentity": "student-1"},
+            {"shard": "db/Msg_reference", "localId": 3, "sentTs": ts + 30,
+             "kind": "text", "text": "延期到2026年12月4日",
+             "quotedText": original, "senderName": "王同学",
+             "senderIdentity": "student-2"},
+        ]
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["课程群"]}, b"reference-reply-rules-test", {},
+            reader=lambda chat, cutoff: iter(rows), now_ts=ts + 100,
+        )
+        self.assertEqual(len(records), 2)
+        original_task, reschedule = records
+        self.assertTrue(original_task["quotedFollowup"])
+        self.assertIn("https://school.example/new-template", original_task["links"])
+        self.assertEqual(len(original_task["sourceMessageKeys"]), 2)
+        self.assertEqual(reschedule["action"], "reschedule")
+        self.assertTrue(reschedule["quotedFollowup"])
+        self.assertEqual(reschedule["deadline"], {"precision": "date", "date": "2026-12-04"})
+        self.assertEqual(original_task["taskKey"], reschedule["taskKey"])
+        self.assertEqual(original_task["taskSubject"], reschedule["taskSubject"])
 
     def test_one_group_failure_does_not_block_other_groups_or_advance_failed_cursor(self):
         ts = 1793764800
