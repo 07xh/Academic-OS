@@ -721,8 +721,22 @@ class CollectorTests(TestCase):
         self.assertEqual(changed["deadline"], {"precision": "date", "date": "2026-12-04"})
         reminded, = collect("提醒一下，别忘了", ts)
         self.assertEqual(reminded["deadline"], original["deadline"])
+        self.assertEqual(reminded["taskKey"], original["taskKey"])
+        self.assertTrue(reminded["quotedFollowup"])
         unanchored, = collect("提醒一下，别忘了")
         self.assertEqual(unanchored["deadline"], {"precision": "unknown"})
+
+        task_word_reminder, = collect("提醒一下，别忘了提交", ts)
+        self.assertEqual(task_word_reminder["taskKey"], original["taskKey"])
+        self.assertEqual(task_word_reminder["taskSubject"], original["taskSubject"])
+        self.assertTrue(task_word_reminder["quotedFollowup"])
+
+        supplemented, = collect(
+            "补充：请使用新模板 https://school.example/template", ts
+        )
+        self.assertEqual(supplemented["taskKey"], original["taskKey"])
+        self.assertTrue(supplemented["quotedFollowup"])
+        self.assertIn("https://school.example/template", supplemented["links"])
 
     def test_one_group_failure_does_not_block_other_groups_or_advance_failed_cursor(self):
         ts = 1793764800
