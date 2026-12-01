@@ -35,6 +35,38 @@ assert(/\.xu-tt2-tone-warn\s*\{[^}]*background:\s*var\(--xu-warn-soft\)[^}]*colo
   'TickTick warning status must use accessible light/dark semantic tokens');
 assert(/\.xu-tt2-tone-danger\s*\{[^}]*background:\s*var\(--xu-danger-soft\)[^}]*color:\s*var\(--xu-danger\)/s.test(ticktick),
   'TickTick danger status must use accessible light/dark semantic tokens');
+function tokenBlock(selector) {
+  const match = tokens.match(selector);
+  assert(match, 'Missing theme token block');
+  return match[1];
+}
+function token(block, name) {
+  const match = block.match(new RegExp(name + ':\\s*(#[0-9a-f]{6})', 'i'));
+  assert(match, 'Missing color token: ' + name);
+  return match[1];
+}
+function luminance(hex) {
+  const channels = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+    .map(value => value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+  return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+}
+function contrast(foreground, background) {
+  const values = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+  return (values[0] + 0.05) / (values[1] + 0.05);
+}
+const lightTokens = tokenBlock(/:root,\\s*:root\\[data-theme="light"\\]\\s*\\{([^}]+)\\}/i);
+const darkTokens = tokenBlock(/:root\\[data-theme="dark"\\]\\s*\\{([^}]+)\\}/i);
+for (const [theme, block] of [['light', lightTokens], ['dark', darkTokens]]) {
+  for (const [foreground, background, label] of [
+    ['--xu-brand', '--xu-soft', 'completed'],
+    ['--xu-warn', '--xu-warn-soft', 'warning'],
+    ['--xu-danger', '--xu-danger-soft', 'danger']
+  ]) {
+    const ratio = contrast(token(block, foreground), token(block, background));
+    assert(ratio >= 4.5, theme + ' ' + label + ' status text contrast below WCAG AA: ' + ratio.toFixed(2));
+  }
+}
+
 assert(html.includes("const theme=state.settings.theme==='dark'?'dark':'light';") &&
   html.includes('root.dataset.theme=theme;') &&
   html.includes("root.classList.toggle('theme-light',theme==='light');"),
