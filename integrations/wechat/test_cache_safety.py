@@ -53,13 +53,13 @@ class CacheSafetyTests(unittest.TestCase):
     def test_lock_rejects_a_second_process_and_releases_after_exit(self):
         directory = self.root / "cache"
         probe = (
-            "import sys\\n"
-            "from cache_safety import CacheBusyError, exclusive_cache_lock\\n"
-            "try:\\n"
-            "    with exclusive_cache_lock(sys.argv[1]):\\n"
-            "        print('ACQUIRED')\\n"
-            "except CacheBusyError:\\n"
-            "    print('BUSY')\\n"
+            "import sys\n"
+            "from cache_safety import CacheBusyError, exclusive_cache_lock\n"
+            "try:\n"
+            "    with exclusive_cache_lock(sys.argv[1]):\n"
+            "        print('ACQUIRED')\n"
+            "except CacheBusyError:\n"
+            "    print('BUSY')\n"
         )
         with exclusive_cache_lock(directory):
             result = subprocess.run(
