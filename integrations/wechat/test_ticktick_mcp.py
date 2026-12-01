@@ -500,6 +500,76 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(result["duplicates"], 1)
         self.assertIn(("get_task_by_id", {"id": "existing-task"}), clients[0].calls)
 
+    def test_quoted_followup_uses_original_task_key_even_when_action_is_create(self):
+        task_key = "t" * 43
+        chat_key = "c" * 43
+        record = {
+            **self.record,
+            "messageKey": "quoted-followup-message",
+            "sourceMessageKeys": ["quoted-followup-message"],
+            "noticeKey": "quoted-followup-notice-" + "n" * 20,
+            "taskKey": task_key,
+            "chatKey": chat_key,
+            "taskSubject": "高数作业",
+            "quotedFollowup": True,
+            "action": "create",
+            "title": "周五前提交高数作业",
+            "sourceMessage": "补充：请使用新的实验报告模板",
+            "sourceMessages": ["补充：请使用新的实验报告模板"],
+        }
+        task_marker = ticktick_mcp._task_marker(task_key)
+        chat_marker = ticktick_mcp._chat_marker(chat_key)
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.open_tasks = [{
+                "id": "original-task", "status": 0, "projectId": "project-review",
+                "title": "提交高数作业",
+                "content": "来源：高数课程群\\n内容：周五前提交高数作业\\n"
+                           + task_marker + "\\n" + chat_marker,
+            }]
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(result["updated"], 1)
+        update = next(args for name, args in clients[0].calls if name == "update_task")
+        self.assertEqual(update["task_id"], "original-task")
+        self.assertIn(ticktick_mcp._marker("quoted-followup-message"), update["task"]["content"])
+        self.assertIn("再次通知：", update["task"]["content"])
+        self.assertIn("补充：请使用新的实验报告模板", update["task"]["content"])
+
+    def test_ambiguous_quoted_followup_fails_closed_instead_of_creating_duplicate(self):
+        task_key = "t" * 43
+        chat_key = "c" * 43
+        record = {
+            **self.record,
+            "messageKey": "ambiguous-quoted-reply",
+            "taskKey": task_key,
+            "chatKey": chat_key,
+            "taskSubject": "高数作业",
+            "quotedFollowup": True,
+            "action": "create",
+        }
+        marker = ticktick_mcp._task_marker(task_key)
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.open_tasks = [
+                {"id": "task-one", "status": 0, "title": "提交高数作业", "content": marker},
+                {"id": "task-two", "status": 0, "title": "提交高数作业", "content": marker},
+            ]
+            clients.append(client)
+            return client
+
+        with self.assertRaisesRegex(ticktick_mcp.TickTickError, "引用回复匹配到多个同主题任务"):
+            ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(clients[0].created, [])
+
     def test_same_subject_with_a_different_deadline_is_a_new_assignment(self):
         task_key = "t" * 43
         chat_key = "c" * 43
