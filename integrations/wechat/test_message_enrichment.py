@@ -1,5 +1,6 @@
 """纯合成数据测试微信链接卡片和文件元数据解析。"""
 from datetime import datetime
+import html
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -32,8 +33,8 @@ class MessageEnrichmentTests(unittest.TestCase):
     def test_parse_reference_reply_preserves_current_and_quoted_text_separately(self):
         xml = (
             "<msg><appmsg><title>延期到2026年12月4日</title><type>57</type>"
-            "<refermsg><type>1</type><displayname>张老师</displayname>"
-            "<content>原定2026年12月7日前提交电气实验报告</content>"
+            f"<refermsg><type>1</type><displayname>张老师</displayname><createtime>{self.ts}</createtime>"
+            "<content>wxid_teacher:\n原定2026年12月7日前提交电气实验报告</content>"
             "</refermsg></appmsg></msg>"
         )
         result = parse_app_message(xml, (57 << 32) | 49, self.ts)
@@ -42,6 +43,7 @@ class MessageEnrichmentTests(unittest.TestCase):
             "title": "延期到2026年12月4日",
             "quotedText": "原定2026年12月7日前提交电气实验报告",
             "quotedSenderName": "张老师",
+            "quotedSentTs": self.ts,
         })
 
     def test_file_sent_at_month_end_is_found_in_next_month_download_directory(self):
@@ -66,8 +68,8 @@ class MessageEnrichmentTests(unittest.TestCase):
             self.assertTrue(result["localAvailable"])
             self.assertEqual(result["name"], "跨月下载的实验报告.pdf")
 
-    def test_reference_quote_is_truncated_to_160_characters(self):
-        quoted = "原始通知" + ("补充内容" * 60)
+    def test_reference_quote_is_bounded_to_1200_characters(self):
+        quoted = "原始通知" + ("补充内容" * 400)
         xml = (
             "<msg><appmsg><title>顺延到下周一</title><type>57</type>"
             f"<refermsg><type>1</type><displayname>张老师</displayname><content>{quoted}</content>"
@@ -75,8 +77,37 @@ class MessageEnrichmentTests(unittest.TestCase):
         )
         result = parse_app_message(xml, (57 << 32) | 49, self.ts)
         self.assertEqual(result["kind"], "text")
-        self.assertEqual(len(result["quotedText"]), 160)
+        self.assertEqual(len(result["quotedText"]), 1200)
         self.assertEqual(result["title"], "顺延到下周一")
+
+    def test_nested_type49_file_quote_is_rendered_as_title_not_raw_xml(self):
+        nested = "<msg><appmsg><title>2026学年评优汇总表.xlsx</title><type>6</type></appmsg></msg>"
+        xml = (
+            "<msg><appmsg><title>这个表格周五前交</title><type>57</type><refermsg>"
+            "<type>49</type><displayname>班长</displayname>"
+            f"<createtime>{self.ts}</createtime><content>{html.escape(nested)}</content>"
+            "</refermsg></appmsg></msg>"
+        )
+        result = parse_app_message(xml, (57 << 32) | 49, self.ts)
+        self.assertEqual(result["quotedText"], "2026学年评优汇总表.xlsx")
+        self.assertEqual(result["quotedSentTs"], self.ts)
+        self.assertNotIn("<msg", result["quotedText"])
+        self.assertNotIn("<appmsg", result["quotedText"])
+
+    def test_nested_type49_link_quote_keeps_only_validated_human_text_and_url(self):
+        nested = (
+            "<msg><appmsg><title>作业提交入口</title><des>在线提交</des><type>5</type>"
+            "<url>https://school.example/submit</url></appmsg></msg>"
+        )
+        xml = (
+            "<msg><appmsg><title>请按入口提交</title><type>57</type><refermsg>"
+            "<type>49</type><content>" + html.escape(nested) +
+            "</content></refermsg></appmsg></msg>"
+        )
+        result = parse_app_message(xml, (57 << 32) | 49, self.ts, link_extractor=self.safe_links)
+        self.assertIn("作业提交入口", result["quotedText"])
+        self.assertIn("https://school.example/submit", result["quotedText"])
+        self.assertNotIn("<msg", result["quotedText"])
 
     def test_parse_file_metadata_and_exact_local_path(self):
         with TemporaryDirectory() as temp:

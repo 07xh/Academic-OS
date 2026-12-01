@@ -131,8 +131,12 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             table = "Msg_" + hashlib.md5(username.encode("utf-8")).hexdigest()
             sent = int(datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc).timestamp())
 
+            reply_title = (
+                "延期说明" + "补充内容" * 40 +
+                "截止日期改为2026年12月20日，入口 https://school.example/submit"
+            )
             reference_xml = (
-                "wxid_teacher:\n<msg><appmsg><title>延期到2026年12月4日</title>"
+                "wxid_teacher:\n<msg><appmsg><title>" + reply_title + "</title>"
                 "<type>57</type><refermsg><type>1</type><displayname>张老师</displayname>"
                 "<content>原定2026年12月7日前提交电气实验报告</content>"
                 "</refermsg></appmsg></msg>"
@@ -176,10 +180,13 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             self.assertEqual(len(records), 1)
             record = records[0]
             self.assertEqual(record["action"], "reschedule")
-            self.assertEqual(record["deadline"], {"precision": "date", "date": "2026-12-04"})
-            self.assertIn("电气实验报告", record["taskSubject"])
+            self.assertGreater(len(reply_title), 180)
+            self.assertEqual(record["deadline"], {"precision": "date", "date": "2026-12-20"})
+            self.assertEqual(record["taskSubject"], "电气实验报告")
             self.assertIn("2026年12月7日", record["sourceMessage"])
-            self.assertIn("延期到2026年12月4日", record["sourceMessage"])
+            self.assertIn("截止日期改为2026年12月20日", record["sourceMessage"])
+            self.assertIn("https://school.example/submit", record["links"])
+            self.assertNotIn("https://school.example/submit", record["sourceMessage"])
             self.assertEqual(record["senderName"], "张老师")
             self.assertEqual(next_cursors[chat], sent)
             self.assertTrue(any("文字 1" in item for item in summary))

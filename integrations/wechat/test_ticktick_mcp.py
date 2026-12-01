@@ -1,6 +1,7 @@
 import unittest
 
 import ticktick_mcp
+from task_subject import normalize_task_subject
 
 
 class FakeClient:
@@ -117,6 +118,15 @@ class TickTickMcpTests(unittest.TestCase):
         expected = ticktick_mcp._normalise_task_subject("提交电工实验报告")
         self.assertEqual(ticktick_mcp._normalise_task_subject("3天后前提交电工实验报告"), expected)
         self.assertEqual(ticktick_mcp._normalise_task_subject("3天后之前提交电工实验报告"), expected)
+def test_source_and_ticktick_subject_normalization_share_stop_words(self):
+        source = normalize_task_subject("请在学习通完成测验")
+        ticktick = normalize_task_subject("请在学习通完成测验", strip_review_prefix=True)
+        self.assertEqual(source, "学习通测验")
+        self.assertEqual(source, ticktick)
+        ordinary = normalize_task_subject("图书馆门前集合")
+        self.assertIn("门前", ordinary)
+        self.assertEqual(ordinary, normalize_task_subject("图书馆门前集合", strip_review_prefix=True))
+
 
     def test_safe_links_reject_credentials_and_secret_parameters(self):
         self.assertEqual(ticktick_mcp._safe_links([

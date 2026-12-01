@@ -9,6 +9,7 @@ from unittest.mock import patch
 import importlib.util
 import json
 import ticktick_mcp
+import managed_sync
 
 path = Path(__file__).parent / "collector.py"
 spec = importlib.util.spec_from_file_location("xiaoxu_bridge_test_target", path)
@@ -712,7 +713,132 @@ class CollectorTests(TestCase):
         self.assertEqual(records[0]["chatLabel"], "正常课程群")
         self.assertEqual(next_state["暂时不可读的群"], ts - 100)
         self.assertEqual(next_state["正常课程群"], ts)
-        self.assertTrue(any("群读取失败：暂时不可读的群" in note for note in notes))
+        failure_note = next(note for note in notes if "群读取失败：暂时不可读的群" in note)
+        self.assertIn("synthetic group failure", failure_note)
+        self.assertNotIn("BridgeError", failure_note)
+def test_reference_acknowledgements_completions_and_questions_do_not_create_tasks(self):
+        ts = int(datetime(2026, 12, 1, 10, tzinfo=bridge.CHINA).timestamp())
+        quoted = "请同学们2026年12月4日前提交高数实验报告"
+        rows = [
+            {"shard": "db/Msg_reference", "localId": 1, "sentTs": ts,
+             "kind": "text", "text": quoted, "senderName": "张老师", "senderIdentity": "teacher"},
+            {"shard": "db/Msg_reference", "localId": 2, "sentTs": ts + 10,
+             "kind": "text", "text": "收到", "quotedText": quoted, "quotedSentTs": ts,
+             "senderName": "同学甲", "senderIdentity": "student-a"},
+            {"shard": "db/Msg_reference", "localId": 3, "sentTs": ts + 20,
+             "kind": "text", "text": "我已提交", "quotedText": quoted, "quotedSentTs": ts,
+             "senderName": "同学乙", "senderIdentity": "student-b"},
+            {"shard": "db/Msg_reference", "localId": 4, "sentTs": ts + 30,
+             "kind": "text", "text": "老师请问实验报告怎么提交？", "quotedText": quoted,
+             "quotedSentTs": ts, "senderName": "同学丙", "senderIdentity": "student-c"},
+            {"shard": "db/Msg_reference", "localId": 5, "sentTs": ts + 40,
+             "kind": "text", "text": "谢谢老师，辛苦了", "quotedText": quoted,
+             "quotedSentTs": ts, "senderName": "同学丁", "senderIdentity": "student-d"},
+        ]
+
+        def reader(_chat, _cutoff):
+            yield from rows
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["高数课程群"]}, b"reference-ack-filter-test",
+            {}, reader=reader, now_ts=ts + 100,
+        )
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["taskSubject"], "高数实验报告")
+        self.assertEqual(len(records[0]["sourceMessageKeys"]), 1)
+        for acknowledgement in ("收到", "我已提交", "怎么提交", "谢谢老师"):
+            self.assertNotIn(acknowledgement, records[0]["sourceMessage"])
+
+    def test_reference_reminder_uses_original_message_timestamp_for_relative_date(self):
+        quoted_ts = int(datetime(2026, 12, 1, 10, tzinfo=bridge.CHINA).timestamp())
+        reply_ts = int(datetime(2026, 12, 3, 10, tzinfo=bridge.CHINA).timestamp())
+        row = {
+            "shard": "db/Msg_reference", "localId": 1, "sentTs": reply_ts,
+            "kind": "text", "text": "提醒一下，别忘了",
+            "quotedText": "明天交高数作业", "quotedSentTs": quoted_ts,
+            "senderName": "张老师", "senderIdentity": "teacher",
+        }
+
+        def reader(_chat, _cutoff):
+            yield row
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["高数课程群"]}, b"quoted-relative-date-test",
+            {}, reader=reader, now_ts=reply_ts + 10,
+        )
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["deadline"], {"precision": "date", "date": "2026-12-02"})
+        self.assertEqual(records[0]["taskSubject"], "高数作业")
+
+    def test_reference_without_original_timestamp_does_not_infer_relative_quote_date(self):
+        reply_ts = int(datetime(2026, 12, 3, 10, tzinfo=bridge.CHINA).timestamp())
+        row = {
+            "shard": "db/Msg_reference", "localId": 1, "sentTs": reply_ts,
+            "kind": "text", "text": "提醒一下，别忘了",
+            "quotedText": "明天交高数作业", "senderName": "张老师",
+            "senderIdentity": "teacher",
+        }
+
+        def reader(_chat, _cutoff):
+            yield row
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["高数课程群"]}, b"quoted-no-timestamp-test",
+            {}, reader=reader, now_ts=reply_ts + 10,
+        )
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["deadline"], {"precision": "unknown"})
+
+    def test_reference_without_original_timestamp_keeps_absolute_calendar_date(self):
+        reply_ts = int(datetime(2026, 12, 3, 10, tzinfo=bridge.CHINA).timestamp())
+        row = {
+            "shard": "db/Msg_reference", "localId": 1, "sentTs": reply_ts,
+            "kind": "text", "text": "提醒一下",
+            "quotedText": "2026年12月2日前交高数作业",
+            "senderName": "张老师", "senderIdentity": "teacher",
+        }
+
+        def reader(_chat, _cutoff):
+            yield row
+
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["高数课程群"]}, b"quoted-absolute-date-test",
+            {}, reader=reader, now_ts=reply_ts + 10,
+        )
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["deadline"], {"precision": "date", "date": "2026-12-02"})
+
+    def test_independent_sync_returns_nonzero_when_any_group_read_fails(self):
+        config = {"chats": ["暂时不可读的群"], "hmacDpapi": "synthetic"}
+        notes = ["群读取失败：暂时不可读的群；保留旧游标（群改名找不到）"]
+        with patch.object(bridge, "load_config", return_value=config), \
+                patch.object(bridge, "opened", return_value=b"synthetic-secret"), \
+                patch.object(managed_sync, "local_settings", return_value=None), \
+                patch.object(bridge, "read_state", return_value={}), \
+                patch.object(bridge, "extract_groups", return_value=([], {}, notes)), \
+                patch.object(bridge, "sync_to_ticktick") as upload:
+            result = bridge.main(["sync"])
+        self.assertEqual(result, 1)
+        upload.assert_called_once()
+
+    def test_empty_batch_does_not_claim_unchanged_cursor_was_advanced(self):
+        output = StringIO()
+        with patch.object(bridge, "read_state", return_value={"高数课程群": 123}), \
+                patch.object(bridge, "save_json") as save, \
+                redirect_stdout(output):
+            bridge.sync_to_ticktick({}, [], {"高数课程群": 123})
+        save.assert_not_called()
+        self.assertIn("读取游标未变化", output.getvalue())
+
+    def test_preview_bounds_ambiguous_deadline_expression(self):
+        expression = "下周" * 80
+        lines = bridge.preview_lines([{
+            "title": "提交高数作业",
+            "deadline": {"precision": "ambiguous", "expression": expression},
+        }])
+        self.assertIn("日期待确认：" + expression[:40], lines[0])
+        self.assertNotIn(expression, lines[0])
+
 
 
 if __name__ == "__main__":

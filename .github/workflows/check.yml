@@ -34,6 +34,11 @@ jobs:
           if ($runner -match '\$env:PYTHONPATH=.*deps') {
             throw "WeChat runner must not mix bundled deps in PYTHONPATH"
           }
+          if ($runner -notmatch '\$wechatVersionExitCode\s*=\s*\$LASTEXITCODE' -or
+              $runner -notmatch '\(\$wechatVersion\s*\|\s*Out-String\)\.Trim\(\)' -or
+              $runner -notmatch '\$wechatVersionExitCode\s*-ne\s*0') {
+            throw "WeChat CLI version guard must handle failed and multiline command output safely"
+          }
           Import-Module ScheduledTasks -ErrorAction Stop
           $trigger = New-ScheduledTaskTrigger -Daily -At "00:00"
           $repeat = New-CimInstance -ClientOnly -Namespace "root/Microsoft/Windows/TaskScheduler" -ClassName "MSFT_TaskRepetitionPattern" -Property @{Interval="PT15M";Duration="P1D";StopAtDurationEnd=$false}

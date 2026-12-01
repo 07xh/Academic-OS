@@ -186,13 +186,45 @@ class ManagedSyncTests(unittest.TestCase):
                 patch.object(managed.bridge, "extract_groups",
                              return_value=([], {"高数": 100, "制图": 200}, notes)), \
                 patch.object(managed.bridge, "sync_to_ticktick") as upload, \
-                patch.object(managed.bridge, "save_json"):
-            managed.run(self.config, self.key, "sync")
+                patch.object(managed.bridge, "save_json") as save:
+            result = managed.run(self.config, self.key, "sync")
 
+        self.assertEqual(result, 1)
         upload.assert_called_once()
+        save.assert_not_called()
         reports = [item for item in history if item["op"] == "report"]
         self.assertEqual(reports[-1]["state"], "read_error")
         self.assertEqual(reports[-1]["counts"], {self.first: 0, self.second: 0})
+def test_all_group_failures_do_not_consume_slot_and_return_nonzero(self):
+        history = []
+        notes = [
+            "群读取失败：高数；保留旧游标（群改名找不到）",
+            "群读取失败：制图；保留旧游标（超过 1500 条上限）",
+        ]
+
+        def request(_config, _token, payload):
+            history.append(payload)
+            if payload["op"] == "poll":
+                return {"revision": 3, "policy": self.policy, "request": 0}
+            return {"acknowledged": True}
+
+        with patch.object(managed, "managed_lock", return_value=nullcontext()), \
+                patch.object(managed, "local_settings", return_value={"active": True}), \
+                patch.object(managed, "request", side_effect=request), \
+                patch.object(managed.bridge, "opened", return_value=b"wxu_" + b"q" * 43), \
+                patch.object(managed.bridge, "read_state", return_value={"高数": 100, "制图": 200}), \
+                patch.object(managed.bridge, "extract_groups",
+                             return_value=([], {"高数": 100, "制图": 200}, notes)), \
+                patch.object(managed.bridge, "sync_to_ticktick") as upload, \
+                patch.object(managed.bridge, "save_json") as save:
+            result = managed.run(self.config, self.key, "sync")
+
+        self.assertEqual(result, 1)
+        upload.assert_called_once()
+        save.assert_not_called()
+        reports = [item for item in history if item["op"] == "report"]
+        self.assertEqual(reports[-1]["state"], "read_error")
+
 
     def test_invalid_policy_refused_before_reading(self):
         self.policy["interval"] = 1
