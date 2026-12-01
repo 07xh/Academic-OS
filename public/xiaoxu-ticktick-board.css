@@ -394,7 +394,7 @@ html[data-theme="dark"] .xu-tt2-shell,
 
 .xu-tt2-tone-done {
   background: var(--tt-accent-soft);
-  color: #047857;
+  color: var(--tt-accent);
 }
 
 .xu-tt2-tone-muted {

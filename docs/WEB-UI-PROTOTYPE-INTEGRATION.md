@@ -1,12 +1,22 @@
-# Web UI source integration candidate
+# Web UI integration and release status
+
 Source: 校序 · 华水校园工作台（重构交互预览） (1).html, 2026-11-30.
-The supplied HTML contains hard-coded courses, grade, exam, task and WeChat examples. Never publish its state object or sample records. This change imports the original semantic tokens, card/header/tab styles and five-domain architecture into the existing single production shell. Keeps all actual page renderers, data sources, authorization, PWA and old hash routes. Dashboard removes the audit banner and adopts the prototype two-column structure; audit remains a task-domain tab. TickTick stays read-only and WeChat controls move under profile. Existing page-specific renderers have not been entirely replaced or verified pixel-for-pixel. The prototype's undo queue, command palette and complete local DOM conversion are still not integrated; do not call this final full-site parity. Browser tests run on the exact candidate before merge. No server API, database or Android changes.
 
-## Second CI evidence and follow-up
-Exact head 5acabfc: syntax, security, logic, Android static, second-class read-only and WeChat checks passed. E2E: 295 passed, 15 failed (310 total). Failures were old homepage wording/entry locators, strict duplicate Second Class link name, primary/secondary review-current semantics, and equal adjacent desktop bounds. Update tests to assert the new hierarchy while keeping all original task import, audit export, no-private-read, device control and keyboard assertions. Add real route/theme commands to the existing local search dialog; no parallel search engine, mock data or new API. The full undo queue and page-by-page parity still need acceptance. New CI must pass before merge.
+## Architecture and data boundaries
 
-## Prototype undo migration
-Reuse the single existing persisted local task completion state. Immediate saves remain durable; a five-second in-memory undo queue is scoped to local personal task flags only. Each task gets one current operation, independent tasks retain independent undo, and replaced or expired objects cannot be reverted. No cloud/official/TickTick mutation added. Save failure restores the previous in-memory state. Added real local browser tests, not yet verified on the new head.
+The supplied prototype contains hard-coded course, grade, exam, task and WeChat examples. Its sample state and records are not production data and must not be published. The integration keeps the existing production shell, page renderers, data providers, authorization, PWA and legacy hash routes. The navigation is organized into five primary domains (总览、课表、学业、任务、我的) with one viewport-wide secondary navigation host. TickTick remains a read-only board; WeChat collection controls remain under 我的. No server API, database or Android changes are part of this UI PR.
 
-## Unified academic tabs compatibility
-Keep the latest concurrent compact rail and unified six-tab academic navigation. Update two older regression cases to check six accessible entries and actual End/Home focus, including the campus directory panel. These are contract corrections, not skipped tests. Current CI must validate the combined head; no production data or deploy workflow changes.
+## Implemented interactions
+
+- The desktop rail defaults to a persisted 68px icon rail and expands to 228px; tablet and mobile retain their responsive navigation.
+- The academic domain uses one accessible six-tab component, including the campus service directory route. Arrow keys and Home/End navigate the same tab set.
+- The existing local search dialog also exposes real route and theme commands; it does not introduce a second search engine or mock data.
+- Local personal-task completion is saved immediately. A five-second, in-memory undo entry is available per task. It never changes TickTick, cloud tasks or official submission state. Failed writes roll back; stale entries are removed when their task is deleted or replaced.
+
+## Verification
+
+At commit c4c14df, the GitHub DORM OS CI workflow completed successfully: 316 Playwright E2E tests passed, and the WeChat Windows scheduler job passed. Earlier failing locators were updated to assert the new navigation contract; tests were retained rather than skipped or weakened.
+
+## Remaining release acceptance
+
+The PR is still a Draft and has not been merged or deployed. The existing page renderers have not been verified pixel-for-pixel against the prototype on every route. Before production release, review representative pages at desktop, tablet and phone widths, then merge only after the final CI run and verify the deployed Cloudflare Pages version. No sample data should be used to claim live school data is connected.

@@ -370,18 +370,24 @@ function showLocalUndo(task,previous,applied){
  const entry={task,previous,applied,node:row,deadline:performance.now()+5000,timer:null};
  button.addEventListener('click',()=>{
   if(xuLocalUndo.get(task.id)!==entry)return;
-  removeLocalUndo(task.id);
   const current=state.tasks.find(item=>item.id===task.id);
-  if(performance.now()>entry.deadline||current!==task||current.done!==applied)return;
+  if(performance.now()>entry.deadline||current!==task||current.done!==applied){removeLocalUndo(task.id);return;}
   const events=state.events.slice();
   current.done=previous;
   log('撤销个人任务状态：'+current.title);
   if(!persist()){current.done=applied;state.events=events;return;}
+  removeLocalUndo(task.id);
   render();toast('已撤销个人任务操作');
  });
  row.append(message,button);stack.append(row);stack.hidden=false;
  xuLocalUndo.set(task.id,entry);
  entry.timer=setTimeout(()=>{if(xuLocalUndo.get(task.id)===entry)removeLocalUndo(task.id);},5000);
+}
+function pruneLocalUndo(){
+ for(const [id,entry] of xuLocalUndo){
+  const current=state.tasks.find(item=>item.id===id);
+  if(current!==entry.task||Boolean(current.done)!==entry.applied)removeLocalUndo(id);
+ }
 }
 function setLocalTaskDone(control){
  const task=state.tasks.find(item=>item.id===control.dataset.taskToggle);
@@ -1298,7 +1304,7 @@ function applyTheme(){
  root.dataset.theme=theme;
  root.classList.toggle('theme-light',theme==='light');
 }
-function render(){const previousApp=$('app');const focusedEl=document.activeElement;const focusAttrs=['data-task-source','data-audit-filter','data-action','data-home-day','data-timetable-mode','data-timetable-day','data-filter','data-academic-tab','data-notice-filter','data-life-tab','data-task-toggle','data-owner-duration-toggle','data-owner-duration-choice'];const renderFocus=previousApp.contains(focusedEl)?focusAttrs.map(attr=>[attr,focusedEl?.getAttribute(attr)]).find(([,value])=>value!==null):null;const searchId=focusedEl?.id;const restoreSearch=previousApp.contains(focusedEl)&&((page==='academic'&&searchId==='noticeSearch')||(page==='tasks'&&searchId==='taskSearch'));const taskFocusIndex=page==='tasks'&&focusedEl?.matches?.('.v4-task-list [data-task-toggle]')?Array.from(previousApp.querySelectorAll('.v4-task-list [data-task-toggle]')).indexOf(focusedEl):-1;const taskScroll=window.scrollY;const preserveTaskTools=previousApp.querySelector('.xu-task-tools')?.open===true;const preserveInboxOpen=previousApp.querySelector('.xu-inbox-details')?.open===true;const preserveHomeworkOpen=page==='tasks'&&previousApp.querySelector('.xu-work-details')?.open===true;const preserveLegacyOpen=page==='profile'&&Boolean(previousApp.querySelector('.x-v7-legacy-links')?.open);const preserveCourseId=page==='timetable'?previousApp.querySelector('.v42-row-more[open] [data-class-delete]')?.dataset.classDelete:null;const preserveAdvanced=page==='settings'?[...previousApp.querySelectorAll('.xu-advanced-tools')].map((el,i)=>el.open?i:-1).filter(i=>i>=0):[];const preserveSchoolManage=page==='settings'?[...previousApp.querySelectorAll('.xu-school-manage[open]')].map(el=>el.dataset.xuSchoolProvider).filter(Boolean):[];const preserveConnectionMore=page==='settings'&&previousApp.querySelector('.xu-connection-more')?.open===true;const preserveConnectionDiagnostic=page==='settings'&&previousApp.querySelector('.xu-connection-diagnostics')?.open===true;const preserveSchoolAuthOpen=page==='settings'?
+function render(){pruneLocalUndo();const previousApp=$('app');const focusedEl=document.activeElement;const focusAttrs=['data-task-source','data-audit-filter','data-action','data-home-day','data-timetable-mode','data-timetable-day','data-filter','data-academic-tab','data-notice-filter','data-life-tab','data-task-toggle','data-owner-duration-toggle','data-owner-duration-choice'];const renderFocus=previousApp.contains(focusedEl)?focusAttrs.map(attr=>[attr,focusedEl?.getAttribute(attr)]).find(([,value])=>value!==null):null;const searchId=focusedEl?.id;const restoreSearch=previousApp.contains(focusedEl)&&((page==='academic'&&searchId==='noticeSearch')||(page==='tasks'&&searchId==='taskSearch'));const taskFocusIndex=page==='tasks'&&focusedEl?.matches?.('.v4-task-list [data-task-toggle]')?Array.from(previousApp.querySelectorAll('.v4-task-list [data-task-toggle]')).indexOf(focusedEl):-1;const taskScroll=window.scrollY;const preserveTaskTools=previousApp.querySelector('.xu-task-tools')?.open===true;const preserveInboxOpen=previousApp.querySelector('.xu-inbox-details')?.open===true;const preserveHomeworkOpen=page==='tasks'&&previousApp.querySelector('.xu-work-details')?.open===true;const preserveLegacyOpen=page==='profile'&&Boolean(previousApp.querySelector('.x-v7-legacy-links')?.open);const preserveCourseId=page==='timetable'?previousApp.querySelector('.v42-row-more[open] [data-class-delete]')?.dataset.classDelete:null;const preserveAdvanced=page==='settings'?[...previousApp.querySelectorAll('.xu-advanced-tools')].map((el,i)=>el.open?i:-1).filter(i=>i>=0):[];const preserveSchoolManage=page==='settings'?[...previousApp.querySelectorAll('.xu-school-manage[open]')].map(el=>el.dataset.xuSchoolProvider).filter(Boolean):[];const preserveConnectionMore=page==='settings'&&previousApp.querySelector('.xu-connection-more')?.open===true;const preserveConnectionDiagnostic=page==='settings'&&previousApp.querySelector('.xu-connection-diagnostics')?.open===true;const preserveSchoolAuthOpen=page==='settings'?
  [...previousApp.querySelectorAll('.xu-school-manage')].flatMap(group=>{
   const details=[...group.querySelectorAll('details')],provider=group.dataset.xuSchoolProvider;
   return details.flatMap((el,i)=>el.open&&provider?[{provider,index:i}]:[]);

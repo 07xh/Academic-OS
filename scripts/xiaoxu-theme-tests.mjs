@@ -8,6 +8,7 @@ const tokens = read('public/xiaoxu-tokens.css');
 const workspace = read('public/xiaoxu-workspace.css');
 const academic = read('public/xiaoxu-academic.css');
 const bootstrap = read('public/xiaoxu-theme-bootstrap.js');
+const ticktick = read('public/xiaoxu-ticktick-board.css');
 
 const firstPaint = html.indexOf('/xiaoxu-theme-bootstrap.js');
 const base = html.indexOf('/xiaoxu-base.css');
@@ -27,6 +28,9 @@ for (const name of ['--xu-danger:', '--xu-warn:', '--xu-success:']) {
   assert(tokens.includes(name), 'Missing semantic status token: ' + name);
 }
 assert(academic.includes('color:var(--xu-danger)'), 'Error component must use semantic color');
+assert(/--tt-accent:\s*var\(--xu-brand/.test(ticktick), 'TickTick accent must consume the shared brand token');
+assert(/\.xu-tt2-tone-done\s*\{[^}]*color:\s*var\(--tt-accent\)/s.test(ticktick),
+  'TickTick completed-state text must follow the active light/dark brand token');
 assert(html.includes("const theme=state.settings.theme==='dark'?'dark':'light';") &&
   html.includes('root.dataset.theme=theme;') &&
   html.includes("root.classList.toggle('theme-light',theme==='light');"),
