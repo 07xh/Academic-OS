@@ -570,6 +570,68 @@ class TickTickMcpTests(unittest.TestCase):
             ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
         self.assertEqual(clients[0].created, [])
 
+    def test_two_consecutive_syncs_are_idempotent_and_new_deadline_creates_new_cycle(self):
+        shared_tasks = []
+        clients = []
+        record = {
+            **self.record,
+            "taskKey": "t" * 43,
+            "chatKey": "c" * 43,
+            "taskSubject": "高数作业",
+            "sourceMessages": ["周五前提交高数作业"],
+        }
+
+        def factory(token):
+            client = FakeClient(token)
+            client.open_tasks = shared_tasks
+            original_call = client.call
+
+            def stateful_call(name, args):
+                if name == "create_task":
+                    client.calls.append((name, args))
+                    task_id = "shared-task-" + str(len(shared_tasks) + 1)
+                    client.created.append(args["task"])
+                    shared_tasks.append({
+                        "id": task_id,
+                        "status": 0,
+                        **args["task"],
+                    })
+                    return {"id": task_id}
+                return original_call(name, args)
+
+            client.call = stateful_call
+            clients.append(client)
+            return client
+
+        first = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(first["created"], 1)
+        self.assertEqual(first["duplicates"], 0)
+        self.assertEqual(len(shared_tasks), 1)
+
+        second = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(second["created"], 0)
+        self.assertEqual(second["duplicates"], 1)
+        self.assertEqual(second["updated"], 0)
+        self.assertEqual(len(shared_tasks), 1)
+
+        next_cycle = {
+            **record,
+            "messageKey": "next-week-message",
+            "noticeKey": "next-week-notice-" + "n" * 30,
+            "title": "下周提交高数作业",
+            "sourceMessage": "下周五前提交高数作业",
+            "sourceMessages": ["下周五前提交高数作业"],
+            "deadline": {"precision": "date", "date": "2026-12-11"},
+        }
+        third = ticktick_mcp.sync_records("x" * 32, [next_cycle], client_factory=factory)
+        self.assertEqual(third["created"], 1)
+        self.assertEqual(third["duplicates"], 0)
+        self.assertEqual(len(shared_tasks), 2)
+        self.assertEqual(
+            {task["dueDate"] for task in shared_tasks},
+            {"2026-12-04T23:59:00+08:00", "2026-12-11T23:59:00+08:00"},
+        )
+
     def test_same_task_key_and_same_deadline_is_duplicate_when_message_ids_change(self):
         task_key = "t" * 43
         chat_key = "c" * 43
