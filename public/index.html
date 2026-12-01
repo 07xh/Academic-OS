@@ -50,6 +50,7 @@
     <a href="#ticktick" class="nav-link xu-web-only" data-console-route="ticktick"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4h14v16H5zM8 9h8M8 13h8M8 17h5"/></svg>滴答清单</a>
     <a href="#campus" class="nav-link xu-web-only" data-console-route="campus"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a16 16 0 0 1 0 18 16 16 0 0 1 0-18Z"/></svg>校园服务</a>
     <a href="#settings" class="nav-link xu-web-only" data-console-route="settings"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 10h8M8 14h8"/></svg>数据连接</a>
+    <button type="button" id="xuRailToggle" class="xu-rail-toggle-btn" title="展开/收起侧边栏" aria-label="展开或收起侧边栏">⇄</button>
   </nav>
   <div class="workspace">
     <div id="offlineBanner" class="offline-banner" role="status" aria-live="polite" hidden>当前离线：已保存的课程、任务和个人场景仍可使用；天气与外部服务暂不可用。</div>
@@ -386,7 +387,7 @@ function openGlobalSearch(){
  if(dialog.open){if(dialog.classList.contains('search-editor'))$('globalSearchInput')?.focus();else toast('请先保存或关闭当前编辑窗口');return;}
  $('editorContent').innerHTML=`<section class='search-panel' aria-label='全站搜索'><div class='search-heading'><div><span class='eyebrow'>校序 · LOCAL SEARCH</span><h2>全站搜索</h2><p class='small muted'>在你的个人资料中快速定位内容</p></div><button type='button' class='secondary' data-action='close-modal'>关闭</button></div><label class='search-label' for='globalSearchInput'>搜索关键词</label><input id='globalSearchInput' type='search' maxlength='80' autocomplete='off' placeholder='例如：高数、耳机、书桌、学习标签'><div class='search-hint'><span>输入关键词即时筛选</span><kbd>Ctrl K / ⌘ K</kbd></div><div id='globalSearchResults' class='search-results' aria-live='polite'></div></section>`;
  dialog.classList.remove('form-editor');dialog.classList.add('search-editor');dialog.setAttribute('aria-label','全站搜索');dialog.showModal();
- const input=$('globalSearchInput');input.addEventListener('input',()=>renderGlobalSearchResults(input.value));
+ const input=$('globalSearchInput');let gsComp=false;input.addEventListener('compositionstart',()=>{gsComp=true;});input.addEventListener('compositionend',()=>{gsComp=false;renderGlobalSearchResults(input.value);});input.addEventListener('input',()=>{if(!gsComp)renderGlobalSearchResults(input.value);});
  renderGlobalSearchResults('');input.focus();
 }
 function navigateSearchResult(type,id,edit=false){
@@ -408,7 +409,7 @@ function navigateSearchResult(type,id,edit=false){
  if(type==='task')taskDialog(id);else if(type==='class')classDialog(id);else if(type==='reminder')reminderDialog(id);else if(type==='item')itemDialog(id);else if(type==='nfc')tagDialog(id);else if(type==='sceneLink')sceneLinkDialog(id);
 }
 function badge(text,tone=''){return `<span class="pill ${tone}">${esc(text)}</span>`;}
-function titleBlock(over,title,sub,more=''){return `<div class="heading"><div><h1>${esc(title)}</h1></div><div class="heading-side">${more}</div></div>`;}
+function titleBlock(over,title,sub,more=''){return `<div class="heading"><div><h1>${esc(title)}</h1>${sub?`<p class="small muted">${esc(sub)}</p>`:''}</div><div class="heading-side">${more}</div></div>`;}
 function classRow(c){return `<div class="entry"><div class="entry-info"><div class="entry-title">${esc(c.subject)}</div><div class="entry-sub">${esc(c.start)}–${esc(c.end)}　${esc(c.location||'未填教室')}</div></div>${badge(WEEKDAYS[c.day])}</div>`;}
 function taskRow(t,actions=true){
  const p=now(),overdue=!t.done&&t.due&&t.due<p.date;
@@ -1235,7 +1236,7 @@ function render(){const previousApp=$('app');const focusedEl=document.activeElem
   .find(el=>el.dataset.xuSchoolProvider===item.provider);
  const panel=group?.querySelectorAll('details')[item.index];
  if(panel)panel.open=true;
-}updateWebNav();$('breadcrumb').textContent=nameMap[page];$('campusChip').textContent=CAMPUSES[state.settings.campus].name;const quick=$('quickAdd'),action=({dashboard:'add-task',tasks:'add-task',timetable:'add-class'})[page]||'quick-add';quick.dataset.action=action;quick.hidden=page==='wechat-admin'||page==='ticktick'||page==='reconcile'||page==='nfc'||page==='study'||page==='life'||page==='academic'||page==='campus'||page==='profile'||page==='settings';quick.setAttribute('aria-label',({dashboard:'新增任务',tasks:'新增任务',timetable:'新增课程'})[page]||'新增项目');applyTheme();tick();if(page==='ticktick')queueMicrotask(()=>void XiaoxuTickTickBoard.refreshIfStale(0));if(noticeStatus==='idle'&&(page==='dashboard'||page==='academic'&&academicTab==='notices')){restorePublicNotices();queueMicrotask(()=>loadPublicNotices());}}
+}updateWebNav();$('breadcrumb').textContent=nameMap[page];$('campusChip').textContent=CAMPUSES[state.settings.campus].name;const quick=$('quickAdd'),action=({dashboard:'add-task',tasks:'add-task',timetable:'add-class'})[page]||'quick-add';quick.dataset.action=action;quick.hidden=!['dashboard','tasks','timetable'].includes(page);quick.setAttribute('aria-label',({dashboard:'新增任务',tasks:'新增任务',timetable:'新增课程'})[page]||'新增项目');applyTheme();tick();if(page==='ticktick')queueMicrotask(()=>void XiaoxuTickTickBoard.refreshIfStale(0));if(noticeStatus==='idle'&&(page==='dashboard'||page==='academic'&&academicTab==='notices')){restorePublicNotices();queueMicrotask(()=>loadPublicNotices());}}
 
 
  // After owner authentication, the connection-center page may read its status.
@@ -1584,13 +1585,35 @@ document.addEventListener('keydown', e=>{
  selectAcademicTab(ids[next]);
  document.getElementById('xu-tab-'+academicTab)?.focus();
 });
+const xuComposingSearches=new WeakSet();
+document.addEventListener('compositionstart',e=>{if(e.target.id==='taskSearch'||e.target.id==='noticeSearch')xuComposingSearches.add(e.target);});
+document.addEventListener('compositionend',e=>{
+ if(xuComposingSearches.delete(e.target))e.target.dispatchEvent(new Event('input',{bubbles:true}));
+});
 document.addEventListener('input',e=>{
+ if(xuComposingSearches.has(e.target))return;
  if(e.target.id==='taskSearch'){taskQuery=e.target.value.slice(0,80);patchTaskList();return;}
  if(e.target.id!=='noticeSearch')return;
  noticeQuery=e.target.value.slice(0,80);
  const results=$('publicNoticeList');
  if(results)results.innerHTML=publicNoticeList();
 });
+(function initSlimRail(){
+ const toggle=$('xuRailToggle');
+ let slim=true;
+ try{slim=localStorage.getItem('xiaoxu-slim-rail-v1')!=='0';}catch{}
+ function applyRail(){
+  document.body.classList.toggle('xu-slim-rail',slim);
+  toggle.setAttribute('aria-expanded',String(!slim));
+ }
+ for(const link of $('sidebarNav').querySelectorAll('.nav-link'))link.title=link.textContent.trim();
+ applyRail();
+ toggle.addEventListener('click',()=>{
+  slim=!slim;
+  applyRail();
+  try{localStorage.setItem('xiaoxu-slim-rail-v1',slim?'1':'0');}catch{}
+ });
+})();
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openGlobalSearch();}});
 $('taskImportInput').addEventListener('change',async e=>{
  const file=e.target.files?.[0];if(!file)return;
