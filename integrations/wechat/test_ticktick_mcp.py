@@ -606,6 +606,36 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(update["task_id"], "original-task")
         self.assertIn(ticktick_mcp._marker("new-message-id"), update["task"]["content"])
 
+    def test_same_task_key_with_unknown_existing_cycle_fails_closed(self):
+        task_key = "t" * 43
+        chat_key = "c" * 43
+        record = {
+            **self.record,
+            "messageKey": "replayed-with-new-id",
+            "noticeKey": "different-notice-" + "n" * 25,
+            "taskKey": task_key,
+            "chatKey": chat_key,
+            "taskSubject": "高数作业",
+            "sourceMessages": ["另一条措辞不同的高数作业提醒"],
+        }
+        marker = ticktick_mcp._task_marker(task_key)
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.open_tasks = [{
+                "id": "existing-unknown-cycle",
+                "status": 0,
+                "title": "提交高数作业",
+                "content": "来源：高数课程群\\n" + marker,
+            }]
+            clients.append(client)
+            return client
+
+        with self.assertRaisesRegex(ticktick_mcp.TickTickError, "无法确认是否属于同一截止周期"):
+            ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(clients[0].created, [])
+
     def test_legacy_create_matches_same_chat_subject_and_due_date(self):
         task_key = "t" * 43
         chat_key = "c" * 43
