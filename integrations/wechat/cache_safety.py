@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import hashlib
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -34,43 +35,40 @@ def cache_directory(db_dir, cache_root=None) -> Path:
     return root / "xiaoxu" / digest
 
 
+@contextmanager
 def exclusive_cache_lock(cache_dir):
     """Acquire a non-blocking process lock for one source database cache."""
-    @contextmanager
-    def locked():
-        directory = Path(cache_dir)
-        directory.mkdir(parents=True, exist_ok=True)
-        lock_path = directory / ".collector.lock"
-        with lock_path.open("a+b") as stream:
-            if os.name == "nt":
-                import msvcrt
+    directory = Path(cache_dir)
+    directory.mkdir(parents=True, exist_ok=True)
+    lock_path = directory / ".collector.lock"
+    with lock_path.open("a+b") as stream:
+        if os.name == "nt":
+            import msvcrt
 
-                stream.seek(0, os.SEEK_END)
-                if stream.tell() == 0:
-                    stream.write(b"\0")
-                    stream.flush()
-                stream.seek(0)
-                try:
-                    msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-                except OSError as exc:
-                    raise CacheBusyError("another collector owns this cache") from exc
-                unlock = lambda: msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
-            elif os.name == "posix":
-                import fcntl
-
-                try:
-                    fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except OSError as exc:
-                    raise CacheBusyError("another collector owns this cache") from exc
-                unlock = lambda: fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
-            else:
-                raise RuntimeError("unsupported platform for process-safe cache locking")
+            stream.seek(0, os.SEEK_END)
+            if stream.tell() == 0:
+                stream.write(b"\\0")
+                stream.flush()
+            stream.seek(0)
             try:
-                yield
-            finally:
-                unlock()
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError as exc:
+                raise CacheBusyError("another collector owns this cache") from exc
+            unlock = lambda: msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
+        elif os.name == "posix":
+            import fcntl
 
-    return locked()
+            try:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError as exc:
+                raise CacheBusyError("another collector owns this cache") from exc
+            unlock = lambda: fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        else:
+            raise RuntimeError("unsupported platform for process-safe cache locking")
+        try:
+            yield
+        finally:
+            unlock()
 
 
 def install_upstream_cache(db_dir, cache_root=None):
@@ -117,7 +115,7 @@ def install_upstream_cache(db_dir, cache_root=None):
         def _load_persistent_cache(self):
             try:
                 with open(self.MTIME_FILE, encoding="utf-8") as stream:
-                    saved = __import__("json").load(stream)
+                    saved = json.load(stream)
             except (FileNotFoundError, OSError, ValueError):
                 return
             if not isinstance(saved, dict):
@@ -146,8 +144,6 @@ def install_upstream_cache(db_dir, cache_root=None):
                     self._cache[rel_key] = (current_db, current_wal, expected_path)
 
         def _save_persistent_cache(self):
-            import json
-
             data = {}
             for rel_key, (db_sig, wal_sig, path) in self._cache.items():
                 data[rel_key] = {
