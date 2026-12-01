@@ -170,6 +170,12 @@ def install_upstream_cache(db_dir, cache_root=None):
                 except OSError:
                     pass
 
+        def cleanup(self):
+            # Every successful cache build persists its index while the process
+            # lock is held. AppContext registers cleanup with atexit, which runs
+            # after the collector releases that lock, so no unlocked write is needed.
+            return None
+
         def get(self, rel_key):
             key_info = db_cache.get_key_info(self._all_keys, rel_key)
             if not key_info:
