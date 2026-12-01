@@ -38,4 +38,16 @@ await assert.rejects(()=>readTickTickBoard(env,{fetchImpl:rejectedToken}),e=>
 const edgeFailure=async()=>{throw new TypeError('sanitized fixture: network error');};
 await assert.rejects(()=>readTickTickBoard(env,{fetchImpl:edgeFailure}),e=>
  e instanceof TickTickReadError&&e.code==='ticktick_connection_failed'&&e.status===424&&e.stage==='initialize');
+// workerd's native fetch rejects calls without the global receiver.
+const nativeFetch=globalThis.fetch;
+try{
+ globalThis.fetch=function(url,options){
+  assert.equal(this,globalThis,'Workers fetch must receive its global receiver');
+  return fetchImpl(url,options);
+ };
+ const workerResult=await readTickTickBoard(env);
+ assert.equal(workerResult.counts.total,2);
+}finally{
+ globalThis.fetch=nativeFetch;
+}
 console.log('TickTick read-only MCP tests passed');
