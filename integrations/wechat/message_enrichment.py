@@ -54,6 +54,64 @@ def _exact_local_file(db_storage_dir: str, sent_ts: int, filename: str) -> Path 
     except (OSError, ValueError, TypeError):
         return None
 
+def _strip_quoted_sender_prefix(value: object) -> str:
+    return re.sub(
+        r"^\s*(?:wxid_[A-Za-z0-9_-]+|gh_[A-Za-z0-9_-]+)\s*:\s*(?:\r?\n)?",
+        "",
+        str(value or ""),
+        count=1,
+        flags=re.I,
+    ).strip()
+
+
+def _nested_reference_text(content: str, link_extractor=None, depth: int = 0) -> str:
+    """Convert nested type-49 XML to bounded human text; never return raw XML."""
+    if depth >= 3:
+        return ""
+    root = _xml_root(_strip_quoted_sender_prefix(content))
+    if root is None:
+        return ""
+    appmsg = root.find(".//appmsg")
+    if appmsg is None:
+        return ""
+    try:
+        app_type = int((appmsg.findtext("type") or "0").strip() or "0")
+    except (TypeError, ValueError):
+        return ""
+    title = _clean(appmsg.findtext("title"), 1200)
+    description = _clean(appmsg.findtext("des"), 300)
+    if app_type == 57:
+        nested = _quoted_reference_text(appmsg.find(".//refermsg"), link_extractor, depth + 1)
+        return _clean("；".join(x for x in (title, nested) if x), 1200)
+    if app_type in (5, 33, 36, 44):
+        raw_url = _clean(appmsg.findtext("url"), 2048)
+        safe_url = ""
+        if raw_url and callable(link_extractor):
+            links = link_extractor(raw_url)
+            if links:
+                safe_url = links[0]
+        return _clean("；".join(x for x in (title, description, safe_url) if x), 1200)
+    return title or description
+
+
+def _quoted_reference_text(reference, link_extractor=None, depth: int = 0) -> str:
+    if reference is None or depth >= 3:
+        return ""
+    raw = _strip_quoted_sender_prefix(reference.findtext("content") or "")
+    if _clean(reference.findtext("type"), 8) == "49" or raw.lstrip().startswith(("<msg", "<?xml")):
+        return _nested_reference_text(raw, link_extractor, depth + 1)
+    return _clean(raw, 1200)
+
+
+def _quoted_reference_timestamp(reference) -> int:
+    if reference is None:
+        return 0
+    try:
+        value = int(_clean(reference.findtext("createtime"), 24))
+    except (TypeError, ValueError):
+        return 0
+    return value if 0 < value <= 2**53 else 0
+
 
 def parse_app_message(
     content: str,
@@ -96,12 +154,11 @@ def parse_app_message(
 
     if app_type == 57:
         reference = appmsg.find(".//refermsg")
-        quoted_text = _clean(
-            reference.findtext("content") if reference is not None else "", 160
-        )
+        quoted_text = _quoted_reference_text(reference, link_extractor)
         quoted_sender = _clean(
             reference.findtext("displayname") if reference is not None else "", 80
         )
+        quoted_sent_ts = _quoted_reference_timestamp(reference)
         reference_title = _clean(appmsg.findtext("title"), 1200)
         if not reference_title and not quoted_text:
             return None
@@ -110,6 +167,7 @@ def parse_app_message(
             "title": reference_title,
             "quotedText": quoted_text,
             "quotedSenderName": quoted_sender,
+            "quotedSentTs": quoted_sent_ts,
         }
 
     if app_type == 6:

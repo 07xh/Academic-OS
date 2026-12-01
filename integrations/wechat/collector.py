@@ -83,6 +83,33 @@ DAY_ISO = re.compile(r"(?<!\d)(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?!
 DAY_SHORT = re.compile(r"(?<!\d)(\d{1,2})月(\d{1,2})日")
 ID = re.compile(r"^wxd_[A-Za-z0-9_-]{24}$")
 TOKEN = re.compile(r"^wxu_[A-Za-z0-9_-]{43}$")
+REFERENCE_ACK_PREFIX = re.compile(
+    r"^(?:(?:收到|好的?|好嘞|明白(?:了)?|知道了|谢谢(?:老师)?|辛苦了)"
+    r"[，,、。.!！?？\s]*)+",
+    re.I,
+)
+REFERENCE_COMPLETION = re.compile(
+    r"^(?:(?:我|本人)\s*)?(?:(?:已经|已|刚刚)\s*"
+    r"(?:提交|上交|完成|做完|写完|交齐)(?:了|啦)?|"
+    r"(?:交了|做完|写完|交齐)|已交|已提交|已完成)"
+    r"(?:[^。！？!?；;\n]{0,24})?$",
+    re.I,
+)
+REFERENCE_REPLY_ACTIONABLE = re.compile(
+    r"提醒|催交|催办|别忘了|不要忘记|请记得|务必|尽快|抓紧|请注意|注意|"
+    r"补充|更正|修正|延期|推迟|延后|顺延|改期|改到|调整到|调整为|变更为|"
+    r"取消|作废|撤销|提交|上交|补交|上传|完成|报名|参加|参与|填写|交齐",
+    re.I,
+)
+RELATIVE_DATE_PHRASES = re.compile(
+    r"大后天|后天|明天|明日|明晚|今天|今日|今晚|"
+    r"下(?:周末|星期末|礼拜末|周|星期|礼拜)[一二三四五六日天]?|"
+    r"(?:本|这)(?:周末|星期末|礼拜末|周|星期|礼拜)[一二三四五六日天]?|"
+    r"周末|(?:周|星期|礼拜)[一二三四五六日天]|"
+    r"(?:下个月底|下月末|本月底|本月末|这月末|(?<!下个)(?<!下)月底|本月|这月)|"
+    r"\d{1,3}\s*天后|\d{1,2}\s*周后|\d{1,2}\s*个工作日后"
+)
+
 
 
 class BridgeError(Exception):
@@ -562,6 +589,7 @@ def _normalise_reader_event(row) -> dict:
                 "linkCard": row.get("linkCard") if isinstance(row.get("linkCard"), dict) else None,
                 "quotedText": str(row.get("quotedText") or ""),
                 "quotedSenderName": str(row.get("quotedSenderName") or ""),
+                "quotedSentTs": int(row.get("quotedSentTs") or 0),
                 "displayText": str(row.get("displayText") or ""),
             }
         except (TypeError, ValueError) as exc:
@@ -573,7 +601,7 @@ def _normalise_reader_event(row) -> dict:
                 "shard": str(shard), "localId": int(local_id), "sentTs": int(sent_ts),
                 "kind": "text", "text": str(text or ""), "senderName": "",
                 "senderIdentity": "", "attachment": None, "linkCard": None,
-                "quotedText": "", "quotedSenderName": "", "displayText": "",
+                "quotedText": "", "quotedSenderName": "", "quotedSentTs": 0, "displayText": "",
             }
         except (TypeError, ValueError) as exc:
             raise BridgeError("微信读取器返回了无效消息记录") from exc
@@ -743,6 +771,36 @@ def _merge_duplicate_notices(records: list[dict]) -> list[dict]:
         target["sourceMessage"] = contract_text("；".join(target["sourceMessages"]), 3000)
     return sorted(merged.values(), key=lambda item: (int(item["sentAtTs"]), item["candidateKey"]))
 
+def _reference_reply_is_actionable(text: str, sent_ts: int) -> bool:
+    """Only substantive changes/reminders may inherit a quoted task directive."""
+    reply = str(text or "").strip()
+    if not reply:
+        return False
+    reply = REFERENCE_ACK_PREFIX.sub("", reply).strip(" \t\r\n，,、。.!！?？")
+    if not reply or REFERENCE_COMPLETION.fullmatch(reply):
+        return False
+    action = _event_action(reply)
+    if _non_actionable_personal_message(reply, action):
+        return False
+    if action in ("reschedule", "cancel", "correct"):
+        return True
+    if extract_https_links(reply):
+        return True
+    if due_date(reply, sent_ts).get("precision") in ("date", "ambiguous"):
+        return True
+    return bool(REFERENCE_REPLY_ACTIONABLE.search(reply))
+
+
+def _quoted_due_date(text: str, quoted_sent_ts: int, reply_sent_ts: int) -> dict:
+    """Anchor relative dates to the original message; absent it, parse absolute dates only."""
+    try:
+        quoted_sent_ts = int(quoted_sent_ts or 0)
+    except (TypeError, ValueError):
+        quoted_sent_ts = 0
+    if quoted_sent_ts > 0:
+        return due_date(text, quoted_sent_ts)
+    return due_date(RELATIVE_DATE_PHRASES.sub(" ", str(text or "")), reply_sent_ts)
+
 
 def _merge_candidate_events(text_events: list[dict], resource_events: list[dict],
                             secret: bytes, rules: dict | None = None) -> list[dict]:
@@ -756,6 +814,10 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
         quoted_text = str(event.get("quotedText") or "").strip()
         classification_text = event["text"]
         if quoted_text:
+            # The quoted teacher directive must not convert a student's
+            # acknowledgement, completion or question into a task.
+            if not _reference_reply_is_actionable(event["text"], event["sentTs"]):
+                continue
             classification_text = quoted_text + "\n" + event["text"]
         task = classify(classification_text, event["sentTs"], rules)
         if task is not None and quoted_text:
@@ -763,7 +825,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
             reply_deadline = due_date(event["text"], event["sentTs"])
             task["deadline"] = (
                 reply_deadline if reply_deadline["precision"] in ("date", "ambiguous")
-                else due_date(quoted_text, event["sentTs"])
+                else _quoted_due_date(quoted_text, event.get("quotedSentTs", 0), event["sentTs"])
             )
             task["title"] = contract_text(redact_message(classification_text), 120)
         if task is None:
@@ -874,9 +936,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
 
         primary_key = primary["messageKey"]
         sender_name = next((item["senderName"] for item in all_text_events if item["senderName"]), "")
-        subject_source = primary["text"]
-        if primary.get("quotedText"):
-            subject_source = str(primary.get("quotedText")) + "\n" + subject_source
+        subject_source = str(primary.get("quotedText") or "").strip() or primary["text"]
         subject = _task_subject(subject_source)
         task_key = fingerprint(secret, "task", group["chatKey"], primary["task"]["kind"], subject) if len(subject) >= 4 else ""
         if task_key:
@@ -944,7 +1004,7 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
         from wechat_cli.core.messages import (
             _iter_table_contexts, _query_messages, _load_name2id_maps,
             _resolve_sender_label, decompress_content, _parse_message_content,
-            _format_app_message_text, resolve_chat_context,
+            resolve_chat_context,
         )
         app = AppContext()
         names = get_contact_names(app.cache, app.decrypted_dir)
@@ -998,30 +1058,30 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                             )
                             if not parsed:
                                 continue
-                            if parsed.get("title"):
-                                title_limit = 180
-                                parsed["title"] = redact_message(parsed["title"], title_limit)
+                            if parsed.get("title") and parsed.get("kind") != "text":
+                                parsed["title"] = redact_message(parsed["title"], 180)
                             if parsed.get("description"):
                                 parsed["description"] = redact_message(parsed["description"], 300)
                             if parsed["kind"] == "text":
-                                quoted_text = redact_message(parsed.get("quotedText") or "", 160)
+                                # Preserve bounded raw text for date/link extraction.
+                                # Redaction is applied only to the display copy below.
+                                reply_text = str(parsed.get("title") or "")
+                                quoted_text = str(parsed.get("quotedText") or "")
                                 quoted_sender = _public_sender_name(parsed.get("quotedSenderName") or "")
-                                # Reuse the pinned upstream formatter for the human-readable
-                                # quote representation. Keep current reply text separate so
-                                # quoted dates cannot override the reply's deadline.
-                                rendered = _format_app_message_text(
-                                    body, local_type, True, ctx["username"], ctx["display_name"],
-                                    names, app.display_name_fn,
-                                )
+                                display_parts = []
+                                if quoted_text:
+                                    quote_prefix = f"引用 {quoted_sender}：" if quoted_sender else "引用："
+                                    display_parts.append(quote_prefix + quoted_text)
+                                if reply_text:
+                                    display_parts.append(("回复：" if quoted_text else "") + reply_text)
                                 yield {
                                     **common,
                                     "kind": "text",
-                                    "text": parsed.get("title") or "",
+                                    "text": reply_text,
                                     "quotedText": quoted_text,
                                     "quotedSenderName": quoted_sender,
-                                    "displayText": redact_message(
-                                        rendered or parsed.get("title") or "", 1600
-                                    ),
+                                    "quotedSentTs": int(parsed.get("quotedSentTs") or 0),
+                                    "displayText": redact_message("\n".join(display_parts) or reply_text, 1600),
                                 }
                             elif parsed["kind"] == "file":
                                 raw_filename = parsed.get("name", "")
@@ -1094,8 +1154,9 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
         except BridgeError as exc:
             # A failed chat keeps its previous cursor; other authorized chats
             # continue and can still be synchronized in this run.
+            reason = contract_text(redact_message(str(exc), 120), 120) or type(exc).__name__
             summary.append(
-                f"群读取失败：{contract_text(chat, 80)}；保留旧游标（{type(exc).__name__}）"
+                f"群读取失败：{contract_text(chat, 80)}；保留旧游标（{reason}）"
             )
     unique = {item["candidateKey"]: item for item in candidates}
     ordered = sorted(unique.values(), key=lambda item: (int(item["sentAtTs"]), item["candidateKey"]))
@@ -1162,8 +1223,11 @@ def ticktick_token(config: dict) -> str:
 def sync_to_ticktick(config: dict, records: list[dict], next_state: dict) -> dict:
     if not records:
         result = {"created": 0, "updated": 0, "duplicates": 0, "total": 0}
-        save_json(STATE, next_state)
-        print("本轮没有新的微信任务候选；已更新本机读取游标，未连接滴答清单。")
+        if next_state != read_state():
+            save_json(STATE, next_state)
+            print("本轮没有新的微信任务候选；已保存成功扫描群的读取游标，未连接滴答清单。")
+        else:
+            print("本轮没有新的微信任务候选；读取游标未变化，未连接滴答清单。")
         return result
     from ticktick_mcp import sync_records, TickTickError
     token = ticktick_token(config)
@@ -1190,7 +1254,7 @@ def preview_lines(records: list[dict], limit: int = 10) -> list[str]:
         if deadline.get("precision") == "date":
             deadline_label = str(deadline.get("date") or "")
         elif deadline.get("precision") == "ambiguous":
-            deadline_label = "日期待确认：" + str(deadline.get("expression") or "时间范围不明确")
+            deadline_label = "日期待确认：" + contract_text(str(deadline.get("expression") or "时间范围不明确"), 40)
         else:
             deadline_label = "日期未识别"
         action_label = action_labels.get(item.get("action") or "create", "新任务")
@@ -1295,12 +1359,13 @@ def main(argv=None) -> int:
     records, next_state, notes = extract_groups(config, secret, cursors)
     for note in notes:
         print(note)
+    read_failed = any(str(note).startswith("群读取失败：") for note in notes)
     if args.command == "preview":
         print_preview(records)
-        return 0
+        return 1 if read_failed else 0
     print(f"规则筛选得到 {len(records)} 条微信任务候选；未调用 GPT 或其他 AI。")
     sync_to_ticktick(config, records, next_state)
-    return 0
+    return 1 if read_failed else 0
 
 
 def read_state() -> dict:

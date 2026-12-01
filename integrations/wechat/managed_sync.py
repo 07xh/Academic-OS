@@ -241,7 +241,7 @@ def run(config, secret, mode):
             for note in notes:
                 print(note)
             bridge.print_preview(records)
-            return 0
+            return 1 if any(str(note).startswith("群读取失败：") for note in notes) else 0
         report("running", pending)
         try:
             records, next_state, notes = bridge.extract_groups(scan_config, secret, bridge.read_state())
@@ -258,11 +258,12 @@ def run(config, secret, mode):
         counts = dict.fromkeys(selected, 0)
         for item in records:
             counts[item["chatKey"]] += 1
-        if slot_key:
-            bridge.save_json(CONTROL, {**local, "slot": slot_key})
         read_failed = any(str(note).startswith("群读取失败：") for note in notes)
+        # Keep this slot retryable while any selected group is unreadable.
+        if slot_key and not read_failed:
+            bridge.save_json(CONTROL, {**local, "slot": slot_key})
         try:
             report("read_error" if read_failed else "complete", counts=counts)
         except bridge.BridgeError as exc:
             print(f"滴答同步和游标保存已成功，校序状态回执失败：{exc}", file=sys.stderr)
-        return 0
+        return 1 if read_failed else 0

@@ -24,9 +24,11 @@ if(!(Test-Path -LiteralPath $collector -PathType Leaf)){
 }
 # 覆盖父进程的旧 PYTHONPATH，确保不会加载 deps 中不匹配的原生扩展。
 $env:PYTHONPATH=$toolDir
-$wechatVersion = & $python -c "from wechat_cli.main import _VERSION; print(_VERSION)"
-if($LASTEXITCODE -ne 0 -or $wechatVersion.Trim() -ne "0.2.4"){
- Write-Error "wechat-cli-plus 版本不兼容：校序要求 0.2.4，当前版本为 $wechatVersion。请按锁定提交重新安装。"
+$wechatVersion = & $python -c "from wechat_cli.main import _VERSION; print(_VERSION)" 2>&1
+$wechatVersionExitCode = $LASTEXITCODE
+$wechatVersionText = ($wechatVersion | Out-String).Trim()
+if($wechatVersionExitCode -ne 0 -or $wechatVersionText -ne "0.2.4"){
+ Write-Error "wechat-cli-plus 版本不兼容：校序要求 0.2.4，当前版本为 $wechatVersionText。请按锁定提交重新安装。"
  exit 1
 }
 if($Command -eq "attachments-setup"){

@@ -4,18 +4,11 @@ from __future__ import annotations
 import re
 
 
-_SOURCE_STOP_WORDS = re.compile(
-    r"请于|请(?:大家|同学们|各位)?|各位|同学们|大家|务必|记得|尽快|及时|按时|完成|提交|上交|"
-    r"截止(?:时间|日期)?|前|原定|现|现在|改为|改到|延期|推迟|延后|顺延|提前|调整|变更|"
-    r"取消|作废|撤销|更正|修正|补充|通知|提醒|安排|要求|之前|此前|本次|此次|请看|如下|"
-    r"截止前|之前|\bddl\b|\bdeadline\b",
-    re.I,
-)
-_TICKTICK_STOP_WORDS = re.compile(
+_STOP_WORDS = re.compile(
     r"请于|请在|请(?:大家|同学们|各位)?|各位|同学们|大家|务必|记得|尽快|及时|按时|完成|提交|上交|"
-    r"截止(?:时间|日期)?|原定|现在|现|改为|改到|延期|推迟|延后|顺延|提前|调整|变更|取消|"
-    r"作废|撤销|更正|修正|补充|通知|提醒|安排|要求|之前|此前|本次|此次|请看|如下|截止前|"
-    r"\bddl\b|\bdeadline\b",
+    r"截止(?:时间|日期)?|原定|现|现在|改为|改到|延期|推迟|延后|顺延|提前|调整|变更|"
+    r"取消|作废|撤销|更正|修正|补充|通知|提醒|安排|要求|之前|此前|本次|此次|请看|如下|"
+    r"截止前|\bddl\b|\bdeadline\b",
     re.I,
 )
 _RELATIVE_DATE_WORDS = re.compile(
@@ -31,9 +24,8 @@ _RELATIVE_DATE_WORDS = re.compile(
 def normalize_task_subject(value: object, *, strip_review_prefix: bool = False) -> str:
     """Remove deadline and announcement boilerplate before matching task subjects.
 
-    Source-message and existing-task normalization share one implementation.
-    The small prefix/stop-word differences are explicit to preserve each
-    caller's established behavior.
+    Source-message and existing-task normalization share one stop-word list.
+    Only the optional review-prefix removal differs between callers.
     """
     text = str(value or "").casefold()
     if strip_review_prefix:
@@ -44,6 +36,5 @@ def normalize_task_subject(value: object, *, strip_review_prefix: bool = False) 
     text = re.sub(r"20\d{2}[-/.年]\d{1,2}[-/.月]\d{1,2}日?(?:之前|前)?", " ", text)
     text = re.sub(r"\d{1,2}月\d{1,2}日?(?:之前|前)?", " ", text)
     text = _RELATIVE_DATE_WORDS.sub(" ", text)
-    stop_words = _TICKTICK_STOP_WORDS if strip_review_prefix else _SOURCE_STOP_WORDS
-    text = stop_words.sub(" ", text)
+    text = _STOP_WORDS.sub(" ", text)
     return re.sub(r"[\W_]+", "", text, flags=re.UNICODE)[:80]
