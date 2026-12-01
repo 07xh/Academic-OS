@@ -583,6 +583,7 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
     message_markers = _record_message_markers(record, marker)
     exact_matches = []
     task_matches = []
+    ambiguous_task_matches = []
 
     def matches_source(content):
         return (
@@ -590,7 +591,7 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
             or bool(notice_marker and notice_marker in content)
         )
 
-    def add_task_match(row, detail, completed, *, legacy=False):
+    def add_task_match(row, detail, completed, *, legacy=False, fail_if_cycle_unknown=False):
         item = {**row, **(detail or {}), "_xiaoxuCompleted": completed}
         if legacy:
             item["_xiaoxuLegacyMatch"] = True
@@ -599,6 +600,11 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
         # same assignment cycle; a different due date remains a new task.
         if is_change or quoted_followup or _same_task_cycle(record, item):
             task_matches.append(item)
+        elif fail_if_cycle_unknown and _existing_due_day(item) is None:
+            # A stable task key proves the same semantic task, but a missing
+            # date means we cannot distinguish a replay from a new cycle.
+            # Stop instead of silently creating another copy.
+            ambiguous_task_matches.append(item)
 
     for rows, completed in ((open_tasks, False), (completed_tasks, True)):
         for row in rows:
@@ -618,8 +624,9 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
                         if value not in (None, "")
                     }
                     item = {**row, **detail, "_xiaoxuCompleted": completed}
-                if is_change or quoted_followup or _same_task_cycle(record, item):
-                    add_task_match(row, detail, completed)
+                add_task_match(
+                    row, detail, completed, fail_if_cycle_unknown=not (is_change or quoted_followup)
+                )
                 continue
 
             row_title = " ".join(str(row.get("title") or "").split()).casefold()
@@ -643,7 +650,9 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
                 exact_matches.append({**merged, "_xiaoxuCompleted": completed})
                 continue
             if match_task_key and task_marker in detail_content:
-                add_task_match(row, detail, completed)
+                add_task_match(
+                    row, detail, completed, fail_if_cycle_unknown=not (is_change or quoted_followup)
+                )
                 continue
 
             chat_label = _markdown_text(record.get("chatLabel") or "已授权微信群", 80)
@@ -661,6 +670,11 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
     if len(exact_matches) > 1:
         raise TickTickError(
             "同一微信消息/通知已匹配到多个滴答任务；为避免继续重复创建，本轮已停止，请人工核对"
+        )
+
+    if ambiguous_task_matches:
+        raise TickTickError(
+            "同一事项已存在但无法确认是否属于同一截止周期；为避免重复创建，本轮已停止，请人工核对"
         )
 
     if task_matches:
