@@ -940,8 +940,7 @@ function selectTaskSource(next){
  }
 }
 function ticktickPage(){
- return `${titleBlock('','滴答清单','唯一任务管理端 · 校序只读')}
- <div id="xuTickTickBoardHost">${XiaoxuTickTickBoard.panel()}</div>`;
+ return `<div id="xuTickTickBoardHost">${XiaoxuTickTickBoard.panel()}</div>`;
 }
 function tasksPage(){
  const rows=taskListRows(),review=taskFilter==='review';
