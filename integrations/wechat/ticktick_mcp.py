@@ -510,7 +510,9 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
     subject = str(record.get("taskSubject") or "")
     action = record.get("action") if record.get("action") in ("cancel", "reschedule", "correct") else "create"
     is_change = action != "create"
-    task_marker = _task_marker(record.get("taskKey")) if is_change else ""
+    quoted_followup = record.get("quotedFollowup") is True
+    match_task_key = is_change or quoted_followup
+    task_marker = _task_marker(record.get("taskKey")) if match_task_key else ""
     chat_marker = _chat_marker(record.get("chatKey"))
     message_markers = _record_message_markers(record, marker)
     exact_matches = []
@@ -530,7 +532,7 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
             if matches_source(content):
                 exact_matches.append({**row, "_xiaoxuCompleted": completed})
                 continue
-            if is_change and task_marker and task_marker in content:
+            if match_task_key and task_marker and task_marker in content:
                 task_matches.append({**row, "_xiaoxuCompleted": completed})
                 continue
 
@@ -542,6 +544,9 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
             detail_content = str((detail or {}).get("content") or (detail or {}).get("desc") or "")
             if matches_source(detail_content):
                 exact_matches.append({**row, **detail, "_xiaoxuCompleted": completed})
+                continue
+            if match_task_key and task_marker and task_marker in detail_content:
+                task_matches.append({**row, **detail, "_xiaoxuCompleted": completed})
                 continue
 
             if is_change:
@@ -560,7 +565,7 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
     # Exact source/notice identifiers are unambiguous and take precedence.
     if exact_matches:
         return exact_matches[0]
-    if is_change and task_matches:
+    if match_task_key and task_matches:
         active = [
             item for item in task_matches
             if item.get("_xiaoxuCompleted") is False and item.get("status") in (None, 0)
@@ -568,11 +573,19 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
         if len(active) == 1:
             return active[0]
         if len(active) > 1:
-            # Several recurring assignments share the same normalized subject.
-            # Do not guess which one a change notice refers to.
+            # A quoted follow-up must not become a second task just because
+            # multiple recurring assignments share the same normalized subject.
+            if quoted_followup:
+                raise TickTickError(
+                    "引用回复匹配到多个同主题任务；为避免重复创建，本轮已停止，请人工核对"
+                )
             return None
         if len(task_matches) == 1:
             return task_matches[0]
+        if quoted_followup:
+            raise TickTickError(
+                "引用回复无法唯一定位原任务；为避免重复创建，本轮已停止，请人工核对"
+            )
     return None
 
 
