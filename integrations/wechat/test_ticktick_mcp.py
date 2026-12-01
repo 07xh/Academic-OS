@@ -603,16 +603,29 @@ class TickTickMcpTests(unittest.TestCase):
             clients.append(client)
             return client
 
-        first = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
-        self.assertEqual(first["created"], 1)
-        self.assertEqual(first["duplicates"], 0)
-        self.assertEqual(len(shared_tasks), 1)
+        second_record = {
+            **self.record,
+            "messageKey": "second-message-hash",
+            "noticeKey": "second-notice-" + "n" * 30,
+            "taskKey": "u" * 43,
+            "chatKey": "c" * 43,
+            "title": "提交电路实验报告",
+            "taskSubject": "电路实验报告",
+            "sourceMessage": "周五前提交电路实验报告",
+            "sourceMessages": ["周五前提交电路实验报告"],
+        }
+        batch = [record, second_record]
 
-        second = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        first = ticktick_mcp.sync_records("x" * 32, batch, client_factory=factory)
+        self.assertEqual(first["created"], 2)
+        self.assertEqual(first["duplicates"], 0)
+        self.assertEqual(len(shared_tasks), 2)
+
+        second = ticktick_mcp.sync_records("x" * 32, batch, client_factory=factory)
         self.assertEqual(second["created"], 0)
-        self.assertEqual(second["duplicates"], 1)
+        self.assertEqual(second["duplicates"], 2)
         self.assertEqual(second["updated"], 0)
-        self.assertEqual(len(shared_tasks), 1)
+        self.assertEqual(len(shared_tasks), 2)
 
         next_cycle = {
             **record,
@@ -626,10 +639,14 @@ class TickTickMcpTests(unittest.TestCase):
         third = ticktick_mcp.sync_records("x" * 32, [next_cycle], client_factory=factory)
         self.assertEqual(third["created"], 1)
         self.assertEqual(third["duplicates"], 0)
-        self.assertEqual(len(shared_tasks), 2)
+        self.assertEqual(len(shared_tasks), 3)
         self.assertEqual(
-            {task["dueDate"] for task in shared_tasks},
-            {"2026-12-04T23:59:00+08:00", "2026-12-11T23:59:00+08:00"},
+            sum(task["dueDate"] == "2026-12-04T23:59:00+08:00" for task in shared_tasks),
+            2,
+        )
+        self.assertEqual(
+            sum(task["dueDate"] == "2026-12-11T23:59:00+08:00" for task in shared_tasks),
+            1,
         )
 
     def test_same_task_key_and_same_deadline_is_duplicate_when_message_ids_change(self):
