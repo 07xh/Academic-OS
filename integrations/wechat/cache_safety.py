@@ -73,8 +73,12 @@ def exclusive_cache_lock(cache_dir):
 
 def install_upstream_cache(db_dir, cache_root=None):
     """Install a hardened DBCache adapter into wechat-cli-plus AppContext."""
+    from wechat_cli.main import _VERSION
     from wechat_cli.core import context as context_module
     from wechat_cli.core import db_cache
+
+    if _VERSION != "0.2.4":
+        raise RuntimeError("the Xiaoxu cache adapter is pinned to wechat-cli-plus 0.2.4")
 
     directory = cache_directory(db_dir, cache_root=cache_root)
     db_cache.DBCache.CACHE_DIR = os.fspath(directory)
