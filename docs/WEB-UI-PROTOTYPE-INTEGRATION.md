@@ -12,10 +12,11 @@ The supplied prototype contains hard-coded course, grade, exam, task and WeChat 
 - The academic domain uses one accessible six-tab component, including the campus service directory route. Arrow keys and Home/End navigate the same tab set.
 - The existing local search dialog also exposes real route and theme commands; it does not introduce a second search engine or mock data.
 - Local personal-task completion is saved immediately. A five-second, in-memory undo entry is available per task. It never changes TickTick, cloud tasks or official submission state. Failed writes roll back; stale entries are removed when their task is deleted or replaced.
+- TickTick brand, completed, warning, danger and error states use the shared light/dark semantic tokens. Theme tests calculate foreground/background contrast and enforce WCAG AA (4.5:1 minimum).
 
 ## Verification
 
-At commit c4c14df, the GitHub DORM OS CI workflow completed successfully: 316 Playwright E2E tests passed, and the WeChat Windows scheduler job passed. Earlier failing locators were updated to assert the new navigation contract; tests were retained rather than skipped or weakened.
+At commit 79b17d3, the GitHub DORM OS CI workflow completed successfully: 320 Playwright E2E tests passed with no failures. Syntax, security and logic checks; Android static safety checks; second-class read-only contract checks; synthetic WeChat collector checks; and the WeChat Windows scheduler job all passed. Regression tests cover responsive navigation, academic tabs, command-palette routes/theme changes, task undo persistence and invalidation, and TickTick theme-token contrast. Tests were retained rather than skipped or weakened.
 
 ## Remaining release acceptance
 
