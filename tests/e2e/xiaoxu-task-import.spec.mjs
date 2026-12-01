@@ -32,6 +32,7 @@ test('local read-only task snapshot import is idempotent and retains personal co
  expect(revised[0].due).toBe('2026-11-24');
  expect(revised[0].sourceStatus).toBe('submitted');
  await expect(page.locator('#app')).toContainText('已提交');
+ await expect(page.locator('#xuUndoStack')).toBeHidden();
  await upload(page,batch([]));
  expect(await tasks(page)).toHaveLength(1);
  await page.reload();
