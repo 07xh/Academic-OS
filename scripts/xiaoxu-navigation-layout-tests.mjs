@@ -25,6 +25,9 @@ assert(!navMarkup.includes('data-console-route='),'Secondary pages must not be p
 assert(html.includes('id="xuDomainTabs"'),'Secondary navigation is available on every viewport');
 assert(!/\border\s*:\s*none\s*;\s*display\s*:\s*none\s*;/.test(web), 'Unexpected CSS');
 assert(/grid-template-columns\s*:\s*228px\s+minmax/.test(web), 'Prototype desktop grid sidebar missing');
+assert(html.includes('id="xuRailToggle"')&&html.includes('xiaoxu-slim-rail-v1'),'Desktop rail toggle and persisted state required');
+assert(/grid-template-columns\s*:\s*68px\s+minmax/.test(web),'Collapsed desktop rail missing');
+assert(!html.includes("owner==='academic'&&page==='academic'?[]"),'Academic navigation must remain unified');
 assert(web.includes('position:sticky')&&web.includes('position:fixed'),'Desktop sticky sidebar and mobile fixed pill are both required');
 assert(!/\border\s*:\s*0\s*;\s*order\s*:/.test(web) && !/\border\s*:\s*0\s*;\s*order\s*:/.test(workspace),
   'Visual reordering is no longer allowed');

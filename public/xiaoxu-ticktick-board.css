@@ -11,8 +11,9 @@
   --tt-border: var(--border, #e2e8f0);
   --tt-text: var(--text, #0f172a);
   --tt-muted: var(--muted, #64748b);
-  --tt-accent: #059669;
-  --tt-accent-soft: rgba(5, 150, 105, 0.1);
+  --tt-accent: var(--xu-brand, #166534);
+  --tt-accent-ink: var(--xu-brand-ink, #ffffff);
+  --tt-accent-soft: var(--xu-soft, #ecfdf5);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -26,8 +27,9 @@ html[data-theme="dark"] .xu-tt2-shell,
   --tt-border: var(--border, #334155);
   --tt-text: var(--text, #f1f5f9);
   --tt-muted: var(--muted, #94a3b8);
-  --tt-accent: #10b981;
-  --tt-accent-soft: rgba(16, 185, 129, 0.14);
+  --tt-accent: var(--xu-brand, #4ade80);
+  --tt-accent-ink: var(--xu-brand-ink, #052e16);
+  --tt-accent-soft: var(--xu-soft, #112a22);
 }
 
 .xu-tt2-header {
@@ -64,7 +66,7 @@ html[data-theme="dark"] .xu-tt2-shell,
 .xu-tt2-conn.is-ok {
   background: var(--tt-accent-soft);
   color: var(--tt-accent);
-  border-color: rgba(5, 150, 105, 0.25);
+  border-color: color-mix(in srgb, var(--tt-accent) 25%, transparent);
 }
 
 .xu-tt2-header-actions {
@@ -136,7 +138,7 @@ html[data-theme="dark"] .xu-tt2-shell,
 .xu-tt2-active-chip {
   border: 0;
   background: var(--tt-accent);
-  color: #ffffff;
+  color: var(--tt-accent-ink);
   border-radius: 8px;
   padding: 5px 10px;
   font-size: 12px;
@@ -295,12 +297,12 @@ html[data-theme="dark"] .xu-tt2-shell,
 }
 
 .xu-tt2-card:hover {
-  border-color: rgba(5, 150, 105, 0.45);
+  border-color: color-mix(in srgb, var(--tt-accent) 45%, transparent);
 }
 
 .xu-tt2-card.is-selected {
   border-color: var(--tt-accent);
-  box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.16);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--tt-accent) 16%, transparent);
 }
 
 .xu-tt2-card.is-selected::before {
@@ -391,7 +393,7 @@ html[data-theme="dark"] .xu-tt2-shell,
 }
 
 .xu-tt2-tone-done {
-  background: rgba(16, 185, 129, 0.12);
+  background: var(--tt-accent-soft);
   color: #047857;
 }
 
@@ -541,7 +543,7 @@ html[data-theme="dark"] .xu-tt2-shell,
   padding: 10px 16px;
   border-radius: 10px;
   background: var(--tt-accent);
-  color: #ffffff;
+  color: var(--tt-accent-ink);
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;

@@ -16,8 +16,15 @@
 #sidebarNav .nav-link:hover {background:var(--xu-surface-subtle);color:var(--xu-ink)}
 #sidebarNav .nav-link[aria-current="page"] {background:var(--xu-soft);color:var(--xu-brand);font-weight:600}
 #sidebarNav .xu-nav-icon {flex:none}
+.xu-rail-toggle-btn{display:none}
 @media(min-width:1180px){
  #shell.shell{grid-template-columns:228px minmax(0,1fr)}
+ body.xu-slim-rail #shell.shell{grid-template-columns:68px minmax(0,1fr)}
+ body.xu-slim-rail #sidebarNav.x-v7-primary-nav{padding-inline:8px}
+ body.xu-slim-rail #sidebarNav .xu-webnav-heading{display:none}
+ body.xu-slim-rail #sidebarNav .nav-link{justify-content:center;padding-inline:0;font-size:0;gap:0}
+ #sidebarNav .xu-rail-toggle-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border:1px solid var(--xu-line);border-radius:var(--xu-radius-md);background:transparent;color:var(--xu-muted);cursor:pointer}
+ #sidebarNav .xu-rail-toggle-btn:focus-visible{outline:2px solid var(--xu-ring);outline-offset:2px}
  #sidebarNav.x-v7-primary-nav{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:4px;grid-column:1;grid-row:2;position:sticky;top:74px;height:calc(100dvh - 74px);width:auto;max-height:none;margin:0;padding:20px 14px;overflow:auto;background:var(--xu-surface);border:0;border-right:1px solid var(--xu-line);border-radius:0;box-shadow:none}
  #sidebarNav .xu-webnav-heading{display:block;padding:4px 12px 8px;color:var(--xu-muted);font-size:11px;font-weight:600}
  #sidebarNav .nav-link{justify-content:flex-start;width:100%;padding:0 12px}
@@ -36,11 +43,7 @@
  #sidebarNav .nav-link{flex-direction:column;justify-content:center;gap:2px;padding:4px 2px;min-height:46px;font-size:11px;border-radius:var(--xu-radius-pill)}
 }
 #xuDomainTabs[hidden]{display:none!important}
-#xuDomainTabs{margin:20px clamp(16px,3vw,32px) 0;padding-bottom:4px;scroll-snap-type:x proximity}
-#xuDomainTabs .xu-tab{display:inline-flex;align-items:center;min-height:44px;scroll-snap-align:start;text-decoration:none}
 #xuDomainTabs:not([hidden])+#app{padding-top:14px}
-#app .x-v7-secondary{overflow-x:auto;scrollbar-width:none;scroll-snap-type:x proximity}
-#app .x-v7-secondary [role=tab]{min-height:44px;scroll-snap-align:start}
   /* Page Header & Sub-tabs */
   #app .xu-page-head, #app .heading {
     display: flex;
@@ -69,14 +72,21 @@
     gap: 6px;
     overflow-x: auto;
     padding-bottom: 4px;
-    margin-bottom: 20px;
+    margin: 20px clamp(16px,3vw,32px) 0;
     border-bottom: 1px solid var(--xu-line);
     scrollbar-width: none;
+    scroll-snap-type: x proximity;
   }
 
   #xuDomainTabs::-webkit-scrollbar { display: none; }
 
   #xuDomainTabs .xu-tab {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    scroll-snap-align: start;
+    text-decoration: none;
+    border-radius: 0;
     min-height: 44px;
     padding: 0 14px;
     border: 0;
