@@ -141,7 +141,7 @@ test('storage failure rolls back completion and keeps a failed undo retryable',a
   };
  });
  const task='[data-task-toggle="ux-t1"]';
- await page.locator(task).check();
+ await page.locator(task).click();
  await expect(page.locator(task)).not.toBeChecked();
  expect((await stored(page)).tasks[0].done).toBe(false);
  await expect(page.locator('#xuUndoStack')).toBeHidden();
