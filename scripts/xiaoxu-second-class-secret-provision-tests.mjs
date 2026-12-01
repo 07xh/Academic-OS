@@ -1,8 +1,36 @@
 /* Safe production-secret setup tests: never invoke Wrangler or inspect actual values. */
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {needsSchoolSessionKey,generateSchoolSessionKey}
+import {ensureSchoolSessionKey,needsSchoolSessionKey,generateSchoolSessionKey}
  from './ensure-school-session-key.mjs';
+
+const releaseEnv={
+ GITHUB_REPOSITORY:'07xh/Academic-OS',
+ GITHUB_REPOSITORY_ID:'1440849305',
+ GITHUB_REPOSITORY_OWNER_ID:'313783339',
+ GITHUB_REF:'refs/heads/main',
+ CLOUDFLARE_ACCOUNT_ID:'',
+ CLOUDFLARE_API_TOKEN:''
+};
+const previousEnv=Object.fromEntries(Object.keys(releaseEnv).map(name=>[name,process.env[name]]));
+try{
+ Object.assign(process.env,releaseEnv);
+ await assert.rejects(ensureSchoolSessionKey(),/cloudflare_credentials_unavailable/,
+  'the renamed production repo reaches the credential check without making a request');
+ for(const [key,value] of [
+  ['GITHUB_REPOSITORY_ID','123'],
+  ['GITHUB_REPOSITORY_OWNER_ID','456'],
+  ['GITHUB_REF','refs/heads/preview']
+ ]){
+  Object.assign(process.env,releaseEnv,{[key]:value});
+  await assert.rejects(ensureSchoolSessionKey(),/production_only/);
+ }
+}finally{
+ for(const [name,value] of Object.entries(previousEnv)){
+  if(value===undefined)delete process.env[name];
+  else process.env[name]=value;
+ }
+}
 
 const project=(production,preview={})=>({
  name:'dorm-os',production_branch:'main',
