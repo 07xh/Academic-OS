@@ -729,6 +729,9 @@ def _merge_duplicate_notices(records: list[dict]) -> list[dict]:
             if source_key not in source_keys:
                 source_keys.append(source_key)
         target["sourceMessageKeys"] = source_keys[:20]
+        target["quotedFollowup"] = bool(
+            target.get("quotedFollowup") or record.get("quotedFollowup")
+        )
         if not target.get("senderName") and record.get("senderName"):
             target["senderName"] = record["senderName"]
         if int(record.get("priority") or 0) > int(target.get("priority") or 0):
@@ -764,23 +767,60 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
         if quoted_text and _non_actionable_personal_message(reply, action):
             continue
         task = classify(reply, sent_ts, rules)
-        reminder = re.search(r"提醒|别忘|不要忘|请记得|务必按时|请按时", reply)
-        if quoted_text and (action != "create" or (task is None and reminder)):
+        if quoted_text:
             quoted_ts = event.get("quotedSentTs")
             has_anchor = type(quoted_ts) is int and 0 < quoted_ts <= sent_ts
             quoted_task = classify(quoted_text, quoted_ts if has_anchor else sent_ts, rules)
             if quoted_task is not None:
                 reply_deadline = due_date(reply, sent_ts)
                 quoted_deadline = (
-                    quoted_task["deadline"] if has_anchor else due_date(quoted_text, sent_ts, absolute_only=True)
+                    quoted_task["deadline"] if has_anchor
+                    else due_date(quoted_text, sent_ts, absolute_only=True)
                 )
-                task = {
-                    **quoted_task,
-                    "action": action,
-                    "deadline": reply_deadline if reply_deadline["precision"] != "unknown" else quoted_deadline,
-                    "title": contract_text(redact_message(quoted_text + "\n" + reply), 120),
-                    "quotedSubject": quoted_text,
-                }
+                reminder = re.search(r"提醒|别忘|不要忘|请记得|务必按时|请按时", reply)
+                reply_links = extract_https_links(reply)
+                has_followup_detail = bool(FOLLOWUP_WORDS.search(reply))
+                has_new_deadline = (
+                    reply_deadline["precision"] != "unknown"
+                    and reply_deadline != quoted_deadline
+                )
+                quoted_subject = _task_subject(quoted_text)
+                reply_subject = _task_subject(reply)
+                independent_reply = bool(
+                    task and quoted_subject and reply_subject
+                    and reply_subject != quoted_subject
+                    and not has_followup_detail and not reminder and not reply_links
+                    and action == "create"
+                )
+                related_task_text = bool(
+                    task and (not reply_subject or reply_subject == quoted_subject)
+                )
+                if independent_reply:
+                    # Keep a genuinely different task in the reply as its own candidate.
+                    pass
+                elif action != "create" or has_new_deadline or reply_links or has_followup_detail or reminder or related_task_text:
+                    # All actionable reference replies retain the quoted task identity.
+                    # In particular, do not derive a new task key from "提醒一下/提交".
+                    effective_action = (
+                        action if action != "create"
+                        else ("reschedule" if has_new_deadline else "create")
+                    )
+                    task = {
+                        **quoted_task,
+                        "action": effective_action,
+                        "deadline": (
+                            reply_deadline
+                            if reply_deadline["precision"] != "unknown" else quoted_deadline
+                        ),
+                        "title": contract_text(redact_message(quoted_text + "\n" + reply), 120),
+                        "quotedSubject": quoted_text,
+                        "quotedFollowup": True,
+                        "links": list(dict.fromkeys([
+                            *(quoted_task.get("links") or []), *reply_links
+                        ])),
+                    }
+                else:
+                    task = None
         if task is None:
             event["changeAction"] = action if action != "create" else ""
             context_events.append(event)
@@ -912,6 +952,9 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
             "sourceMessageKeys": source_message_keys[:20],
             "taskKey": task_key,
             "noticeKey": notice_key,
+            "quotedFollowup": any(
+                item.get("task", {}).get("quotedFollowup") is True for item in task_events
+            ),
             "taskSubject": subject,
             "action": action,
             "actionAtTs": action_ts if action_ts >= 0 else None,

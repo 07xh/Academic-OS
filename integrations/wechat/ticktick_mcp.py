@@ -22,7 +22,9 @@ CLIENT_TZ = "Asia/Shanghai"
 REVIEW_TAG = "微信待审核"
 SOURCE_TAG = "微信来源"
 CHANGE_TAG = "微信变更待确认"
-REVIEW_PROJECT = "微信待确认"
+TARGET_PROJECT = "微信读取"
+LEGACY_PROJECT = "微信待确认"
+COLUMN_NAMES = ("待确认", "作业学习", "活动通知", "考试安排")
 SOURCE_MARKER = "【校序微信消息ID:"
 TASK_KEY_MARKER = "【校序微信任务键:"
 CHAT_KEY_MARKER = "【校序微信群键:"
@@ -127,7 +129,7 @@ class Client:
         listed = self.rpc("tools/list", {})
         rows = listed.get("tools", []) if isinstance(listed, dict) else []
         self.tools = {row.get("name"): row for row in rows if isinstance(row, dict) and isinstance(row.get("name"), str)}
-        required = {"list_projects", "create_project", "list_tags", "create_tag", "filter_tasks", "list_completed_tasks_by_date", "get_task_by_id", "create_task", "update_task"}
+        required = {"list_projects", "list_columns", "list_tags", "create_tag", "filter_tasks", "list_completed_tasks_by_date", "get_task_by_id", "create_task", "update_task"}
         missing = required - set(self.tools)
         if missing:
             raise TickTickError("滴答 MCP 缺少必要工具：" + ", ".join(sorted(missing)))
@@ -215,30 +217,74 @@ def _project_id(value):
     return None
 
 
-def _ensure_review_project(client):
-    def find_project():
-        projects = _items(client.call("list_projects", {"offset": 0, "limit": 100}))
-        for row in projects:
-            if not isinstance(row, dict) or row.get("name") != REVIEW_PROJECT or row.get("closed") is True:
-                continue
-            project_id = row.get("id") or row.get("projectId") or row.get("project_id")
-            if isinstance(project_id, (str, int)) and str(project_id).strip():
-                return str(project_id).strip()
+def _find_project_id(client, name, include_closed=False):
+    projects = _items(client.call("list_projects", {"offset": 0, "limit": 100}))
+    matches = [
+        row for row in projects
+        if isinstance(row, dict) and row.get("name") == name
+        and (include_closed or row.get("closed") is not True)
+    ]
+    if len(matches) > 1:
+        raise TickTickError(f"滴答清单存在多个「{name}」项目；本轮停止，避免写错位置")
+    if not matches:
         return None
+    project_id = matches[0].get("id") or matches[0].get("projectId") or matches[0].get("project_id")
+    return str(project_id).strip() if isinstance(project_id, (str, int)) and str(project_id).strip() else None
 
-    existing = find_project()
-    if existing:
-        return existing
-    created = client.call("create_project", {"name": REVIEW_PROJECT})
-    project_id = _project_id(created)
-    if project_id:
-        return project_id
-    # Some MCP wrappers return a short acknowledgement; re-read the project
-    # list before failing so a successful server-side create is not repeated.
-    project_id = find_project()
-    if project_id:
-        return project_id
-    raise TickTickError("无法确认滴答清单「微信待确认」项目 ID；本轮未创建任务")
+
+def _ensure_target_project(client):
+    project_id = _find_project_id(client, TARGET_PROJECT)
+    if not project_id:
+        raise TickTickError("未找到唯一的滴答清单「微信读取」项目；本轮未创建项目或任务")
+    return project_id
+
+
+def _ensure_target_columns(client, project_id):
+    columns = _items(client.call("list_columns", {"project_id": project_id}))
+    by_name = {
+        row.get("name"): str(row.get("id"))
+        for row in columns
+        if isinstance(row, dict) and row.get("name") in COLUMN_NAMES
+        and isinstance(row.get("id"), (str, int)) and str(row.get("id")).strip()
+    }
+    missing = [name for name in COLUMN_NAMES if name not in by_name]
+    if missing:
+        raise TickTickError("「微信读取」看板缺少必要分类：" + "、".join(missing) + "；本轮未写入任务")
+    return by_name
+
+
+def _column_for_record(record):
+    action = record.get("action") if record.get("action") in ("create", "cancel", "reschedule", "correct") else "create"
+    deadline = record.get("deadline")
+    precision = deadline.get("precision") if isinstance(deadline, dict) else "unknown"
+    kind = record.get("kind")
+    if (
+        action != "create"
+        or precision == "ambiguous"
+        or record.get("scopeStatus") in ("unscoped", "out_of_scope")
+    ):
+        return "待确认"
+    return {
+        "homework": "作业学习",
+        "exam": "考试安排",
+        "signup": "活动通知",
+        "activity": "活动通知",
+    }.get(kind, "待确认")
+
+
+def _task_tags(record, existing=None):
+    tags = [
+        value for value in (existing if isinstance(existing, list) else [])
+        if isinstance(value, str) and value not in (SOURCE_TAG, REVIEW_TAG, CHANGE_TAG)
+    ]
+    if SOURCE_TAG not in tags:
+        tags.append(SOURCE_TAG)
+    if _column_for_record(record) == "待确认":
+        tags.append(REVIEW_TAG)
+    action = record.get("action") if record.get("action") in ("cancel", "reschedule", "correct") else "create"
+    if action != "create":
+        tags.append(CHANGE_TAG)
+    return list(dict.fromkeys(tags))
 
 
 def _marker(message_key):
@@ -491,30 +537,126 @@ def _format_markdown_content(record, marker, notice_marker=""):
     if resources:
         lines.extend(["", "资料：", *resources])
 
-    markers = _record_message_markers(record, marker)
-    for value in (
-        notice_marker,
-        _task_marker(record.get("taskKey")),
-        _chat_marker(record.get("chatKey")),
-    ):
-        if value and value not in markers:
-            markers.append(value)
-    marker_block = "\n\n" + "\n".join(markers)
     body = "\n".join(lines)
-    body = body[:max(0, 6000 - len(marker_block))]
-    return body.rstrip() + marker_block
+    return body[:6000].rstrip()
 
 
-def _find_existing_task(client, record, marker, open_tasks, completed_tasks, notice_marker=""):
-    title = " ".join(str(record.get("title") or "").split()).casefold()
-    subject = str(record.get("taskSubject") or "")
+def _valid_day(value):
+    if not isinstance(value, str) or not re.fullmatch(r"20\d{2}-\d{2}-\d{2}", value):
+        return None
+    try:
+        datetime.strptime(value, "%Y-%m-%d")
+    except ValueError:
+        return None
+    return value
+
+
+def _existing_due_day(task):
+    if not isinstance(task, dict):
+        return None
+    for key in ("dueDate", "due_date"):
+        value = task.get(key)
+        if isinstance(value, str):
+            day = _valid_day(value[:10])
+            if day:
+                return day
+    content = str(task.get("content") or task.get("desc") or "")
+    adjusted = re.search(
+        r"截止日期调整\s*[：:]\s*20\d{2}-\d{2}-\d{2}\s*(?:→|->)\s*(20\d{2}-\d{2}-\d{2})",
+        content,
+    )
+    if adjusted:
+        return _valid_day(adjusted.group(1))
+    explicit = re.search(
+        r"(?:截止(?:日期)?|新截止日期)\s*[：:]\s*(20\d{2}-\d{2}-\d{2})",
+        content,
+    )
+    return _valid_day(explicit.group(1)) if explicit else None
+
+
+def _normalise_source_text(value):
+    text = str(value or "").casefold()
+    text = re.sub(r"https?://\S+", " ", text)
+    return re.sub(r"[\W_]+", "", text, flags=re.UNICODE)
+
+
+def _source_chat_matches(content, chat_label):
+    chat = _normalise_source_text(chat_label)
+    if not chat:
+        return False
+    for line in str(content or "").splitlines()[:20]:
+        normalized = _normalise_source_text(line)
+        if "来源" in normalized and chat in normalized:
+            return True
+    return False
+
+
+def _source_text_matches(record, content):
+    normalized_content = _normalise_source_text(content)
+    source_messages = record.get("sourceMessages")
+    if not isinstance(source_messages, list) or not source_messages:
+        source_messages = [record.get("sourceMessage") or ""]
+    for value in source_messages[:8]:
+        normalized = _normalise_source_text(value)
+        if len(normalized) >= 8 and normalized in normalized_content:
+            return True
+    return False
+
+
+def _bigram_similarity(left, right):
+    left = _normalise_task_subject(left)
+    right = _normalise_task_subject(right)
+    if len(left) < 4 or len(right) < 4:
+        return 0.0
+    left_pairs = {left[index:index + 2] for index in range(len(left) - 1)}
+    right_pairs = {right[index:index + 2] for index in range(len(right) - 1)}
+    denominator = min(len(left_pairs), len(right_pairs))
+    return len(left_pairs & right_pairs) / denominator if denominator else 0.0
+
+
+def _task_similarity(record, task):
+    subject = str(record.get("taskSubject") or record.get("title") or "")
+    title = str(task.get("title") or "")
+    return max(
+        _bigram_similarity(subject, title),
+        _bigram_similarity(record.get("title") or "", title),
+    )
+
+
+def _same_task_cycle(record, existing, similarity=0.0):
+    deadline = record.get("deadline")
+    precision = deadline.get("precision") if isinstance(deadline, dict) else "unknown"
+    candidate_day = _valid_day(deadline.get("date")) if precision == "date" else None
+    existing_day = _existing_due_day(existing)
+    content = str(existing.get("content") or existing.get("desc") or "")
+    source_match = _source_text_matches(record, content)
+    if candidate_day and existing_day:
+        delta = abs((datetime.strptime(candidate_day, "%Y-%m-%d") -
+                     datetime.strptime(existing_day, "%Y-%m-%d")).days)
+        if delta == 0:
+            return source_match or similarity >= 0.28
+        if delta == 1:
+            return source_match or similarity >= 0.34
+        return False
+    return source_match
+
+
+def _strip_internal_markers(content):
+    text = str(content or "")
+    text = re.sub(r"【校序微信(?:消息ID|通知ID|任务键|群键):[^】]+】", "", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    return text.rstrip()
+
+
+def _find_existing_task(client, record, marker, open_tasks, completed_tasks, notice_marker="",
+                        target_project_id=None, legacy_project_id=None):
     action = record.get("action") if record.get("action") in ("cancel", "reschedule", "correct") else "create"
     is_change = action != "create"
-    task_marker = _task_marker(record.get("taskKey")) if is_change else ""
-    chat_marker = _chat_marker(record.get("chatKey"))
+    task_marker = _task_marker(record.get("taskKey"))
     message_markers = _record_message_markers(record, marker)
-    exact_matches = []
-    task_matches = []
+    exact_target, exact_legacy = [], []
+    semantic_target, semantic_legacy = [], []
+    ambiguous = []
 
     def matches_source(content):
         return (
@@ -526,57 +668,131 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
         for row in rows:
             if not isinstance(row, dict):
                 continue
+            project_id = row.get("projectId") or target_project_id
             content = str(row.get("content") or row.get("desc") or "")
-            if matches_source(content):
-                exact_matches.append({**row, "_xiaoxuCompleted": completed})
-                continue
-            if is_change and task_marker and task_marker in content:
-                task_matches.append({**row, "_xiaoxuCompleted": completed})
-                continue
-
             row_title = " ".join(str(row.get("title") or "").split()).casefold()
-            same_subject = bool(subject) and _normalise_task_subject(row_title) == subject
-            if not ((title and row_title == title) or same_subject):
+            subject = str(record.get("taskSubject") or "")
+            similarity = _task_similarity(record, row)
+
+            if not content and (similarity >= 0.2 or task_marker):
+                detail = _task_detail(client, row)
+                if detail:
+                    content = str(detail.get("content") or detail.get("desc") or "")
+                    row = {**row, **detail}
+                    similarity = _task_similarity(record, row)
+
+            item = {**row, "_xiaoxuCompleted": completed}
+            exact = matches_source(content)
+            chat_marker = _chat_marker(record.get("chatKey"))
+            same_chat = (
+                bool(chat_marker and chat_marker in content)
+                or _source_chat_matches(content, record.get("chatLabel"))
+            )
+            has_task_key = bool(task_marker and task_marker in content)
+
+            if exact:
+                item["_xiaoxuSourceOwned"] = True
+                (exact_target if project_id == target_project_id else exact_legacy).append(item)
                 continue
-            detail = _task_detail(client, row)
-            detail_content = str((detail or {}).get("content") or (detail or {}).get("desc") or "")
-            if matches_source(detail_content):
-                exact_matches.append({**row, **detail, "_xiaoxuCompleted": completed})
+
+            if has_task_key:
+                item["_xiaoxuSourceOwned"] = True
+                if is_change or _same_task_cycle(record, item, similarity):
+                    (semantic_target if project_id == target_project_id else semantic_legacy).append(item)
+                else:
+                    candidate_day = (
+                        _valid_day(record.get("deadline", {}).get("date"))
+                        if isinstance(record.get("deadline"), dict)
+                        and record.get("deadline", {}).get("precision") == "date"
+                        else None
+                    )
+                    existing_day = _existing_due_day(item)
+                    clearly_different_cycle = bool(
+                        candidate_day and existing_day and candidate_day != existing_day
+                    )
+                    if not clearly_different_cycle:
+                        ambiguous.append(item)
                 continue
 
-            if is_change:
-                chat_label = _markdown_text(record.get("chatLabel") or "已授权微信群", 80)
-                legacy_chat_marker = "来源：" + chat_label + " ·"
-                same_identity = same_subject or (bool(title) and row_title == title)
-                if same_identity and (
-                    (chat_marker and chat_marker in detail_content)
-                    or legacy_chat_marker in detail_content
-                ):
-                    task_matches.append({
-                        **row, **detail, "_xiaoxuCompleted": completed,
-                        "_xiaoxuLegacyMatch": True,
-                    })
+            same_identity = bool(subject) and (
+                _normalise_task_subject(row_title) == subject
+                or similarity >= 0.30
+            )
+            if same_chat and same_identity and (
+                is_change or _same_task_cycle(record, item, similarity)
+            ):
+                (semantic_target if project_id == target_project_id else semantic_legacy).append(item)
 
-    # Exact source/notice identifiers are unambiguous and take precedence.
-    if exact_matches:
-        return exact_matches[0]
-    if is_change and task_matches:
-        active = [
-            item for item in task_matches
-            if item.get("_xiaoxuCompleted") is False and item.get("status") in (None, 0)
-        ]
-        if len(active) == 1:
-            return active[0]
-        if len(active) > 1:
-            # Several recurring assignments share the same normalized subject.
-            # Do not guess which one a change notice refers to.
-            return None
-        if len(task_matches) == 1:
-            return task_matches[0]
-    return None
+    def unique_or_stop(items, message):
+        unique = {}
+        for item in items:
+            task_id = item.get("id") or item.get("taskId")
+            unique[str(task_id or id(item))] = item
+        if len(unique) > 1:
+            raise TickTickError(message)
+        return next(iter(unique.values())) if unique else None
+
+    target_exact = unique_or_stop(
+        exact_target, "同一微信消息已匹配到多个「微信读取」任务；本轮停止，避免继续重复写入"
+    )
+    if target_exact:
+        return target_exact
+
+    target_semantic = unique_or_stop(
+        semantic_target, "同一事项在「微信读取」中匹配到多个任务；本轮停止，避免误更新或重复创建"
+    )
+    if target_semantic:
+        return target_semantic
+
+    if ambiguous:
+        raise TickTickError("同一事项已存在但无法确认是否属于同一截止周期；本轮停止，避免重复创建")
+
+    legacy_exact = unique_or_stop(
+        exact_legacy, "同一微信消息在旧项目中匹配到多个任务；本轮停止，请人工核对"
+    )
+    if legacy_exact:
+        return legacy_exact
+
+    return unique_or_stop(
+        semantic_legacy, "同一事项在旧项目中匹配到多个任务；本轮停止，请人工核对"
+    )
 
 
-def _append_missing_resources(client, existing, record, marker, notice_marker="", task_marker=""):
+def _move_legacy_task(client, existing, record, target_project_id, column_id):
+    task_id = existing.get("id") or existing.get("taskId")
+    legacy_project_id = existing.get("projectId")
+    if not isinstance(task_id, (str, int)) or not str(task_id):
+        raise TickTickError("旧项目任务缺少任务 ID；本轮停止，避免重新创建副本")
+    original_content = str(existing.get("content") or existing.get("desc") or "")
+    source_owned = any(
+        marker in original_content
+        for marker in (SOURCE_MARKER, "【校序微信通知ID:", TASK_KEY_MARKER, CHAT_KEY_MARKER)
+    )
+    content = _strip_internal_markers(original_content)
+    tags = _task_tags(record, existing.get("tags"))
+    client.call("update_task", {
+        "task_id": str(task_id),
+        "task": {
+            "id": str(task_id),
+            "projectId": target_project_id,
+            "columnId": column_id,
+            "content": content,
+            "tags": tags,
+            "kind": "TEXT",
+        },
+        "client_timezone": CLIENT_TZ,
+    })
+    existing.update({
+        "projectId": target_project_id,
+        "columnId": column_id,
+        "content": content,
+        "tags": tags,
+        "_xiaoxuSourceOwned": source_owned,
+    })
+    return existing
+
+
+def _append_missing_resources(client, existing, record, target_project_id, column_id):
     task_id = existing.get("id") or existing.get("taskId")
     if not isinstance(task_id, (str, int)) or not str(task_id):
         return False
@@ -585,73 +801,53 @@ def _append_missing_resources(client, existing, record, marker, notice_marker=""
 
     detail = existing
     content = str(detail.get("content") or detail.get("desc") or "")
-    message_markers = _record_message_markers(record, marker)
-    task_marker = task_marker or _task_marker(record.get("taskKey"))
-    chat_marker = _chat_marker(record.get("chatKey"))
-    match_markers = [*message_markers, notice_marker, task_marker]
-    legacy_match = existing.get("_xiaoxuLegacyMatch") is True
-    if not content or (not any(value and value in content for value in match_markers) and not legacy_match):
+    if not content:
         expanded = _task_detail(client, existing)
-        if not expanded:
-            return False
-        detail = {**existing, **expanded}
-        content = str(detail.get("content") or detail.get("desc") or "")
-    if not content or (not any(value and value in content for value in match_markers) and not legacy_match):
-        return False
+        if expanded:
+            detail = {**existing, **expanded}
+            content = str(detail.get("content") or detail.get("desc") or "")
 
-    marker_prefixes = (SOURCE_MARKER, "【校序微信通知ID:", TASK_KEY_MARKER, CHAT_KEY_MARKER)
-    existing_marker_lines = [
-        line.strip() for line in content.splitlines()
-        if line.strip().startswith(marker_prefixes)
-    ]
-    body_lines = [
-        line for line in content.splitlines()
-        if not line.strip().startswith(marker_prefixes)
-    ]
-    body = "\n".join(body_lines).rstrip()
-    new_markers = [value for value in match_markers if value and value not in content]
-    if chat_marker and chat_marker not in content:
-        new_markers.append(chat_marker)
-
+    body = _strip_internal_markers(content)
     additions = []
     action = record.get("action") if record.get("action") in ("create", "cancel", "reschedule", "correct") else "create"
-    action_labels = {
-        "reschedule": "延期/改期",
-        "cancel": "取消",
-        "correct": "更正",
-    }
+    action_labels = {"reschedule": "延期/改期", "cancel": "取消", "correct": "更正"}
     source_messages = record.get("sourceMessages")
     if not isinstance(source_messages, list) or not source_messages:
         source_messages = [record.get("sourceMessage") or record.get("title") or ""]
     source_messages = [
         _markdown_text(item, 500) for item in source_messages[:8] if str(item or "").strip()
     ]
-    new_source_messages = [item for item in source_messages if item and item not in body]
+    if action == "create" and existing.get("_xiaoxuSourceOwned") is True:
+        normalized_body = _normalise_source_text(body)
+        new_source_messages = [
+            value for value in source_messages
+            if len(_normalise_source_text(value)) >= 8
+            and _normalise_source_text(value) not in normalized_body
+        ]
+        if new_source_messages:
+            stamp = _markdown_text(record.get("sentAt") or "", 40)
+            line = "再次通知：" + stamp + " · " + "；".join(new_source_messages[:4])
+            if line not in body:
+                additions.append(line)
 
-    if action in action_labels and new_markers:
-        additions.append(
-            f"变更记录（{action_labels[action]}）：{_markdown_text(record.get('sentAt') or '', 40)}"
-        )
-        additions.extend(new_source_messages)
-        if action == "cancel":
-            additions.append("原任务未自动删除或标记完成，请人工核对是否确实取消。")
-        else:
-            deadline = record.get("deadline")
-            due = _due_date(deadline)
-            old_due = str(detail.get("dueDate") or existing.get("dueDate") or "")
-            if due:
-                if old_due and old_due[:10] != due[:10]:
-                    additions.append(f"截止日期调整：{old_due[:10]} → {due[:10]}")
-                elif not old_due:
-                    additions.append("新截止日期：" + due[:10])
-            elif isinstance(deadline, dict) and deadline.get("precision") == "ambiguous":
-                additions.append("新日期待确认：" + _markdown_text(deadline.get("expression") or "时间范围不明确", 40))
-    elif new_markers:
-        sent_at = _markdown_text(record.get("sentAt") or "", 40)
-        source = "；".join(new_source_messages[:4])
-        line = "再次通知：" + sent_at + (" · " + source if source else "")
+    if action in action_labels:
+        change_text = "；".join(source_messages[:4])
+        stamp = _markdown_text(record.get("sentAt") or "", 40)
+        line = f"变更记录（{action_labels[action]}）：{stamp}"
         if line not in body:
-            additions.append(line)
+            additions.extend([line, *([change_text] if change_text else [])])
+            if action == "cancel":
+                additions.append("原任务不会被自动删除或标记完成，请人工核对后续处置。")
+            else:
+                deadline = record.get("deadline")
+                due = _due_date(deadline)
+                old_day = _existing_due_day(detail)
+                if due and old_day and old_day != due[:10]:
+                    additions.append(f"截止日期调整：{old_day} → {due[:10]}")
+                elif due and not old_day:
+                    additions.append("通知中的新截止日期：" + due[:10] + "（原生日期未自动覆盖）")
+                elif isinstance(deadline, dict) and deadline.get("precision") == "ambiguous":
+                    additions.append("新日期待确认：" + _markdown_text(deadline.get("expression") or "时间范围不明确", 40))
 
     missing_resources = [line for line in _resource_lines(record) if line not in body]
     if missing_resources:
@@ -659,47 +855,59 @@ def _append_missing_resources(client, existing, record, marker, notice_marker=""
 
     requested_priority = _task_priority(record)
     current_priority = detail.get("priority", existing.get("priority"))
-    priority_update = requested_priority > 0 and (type(current_priority) is not int or requested_priority > current_priority)
+    priority_update = requested_priority > 0 and (
+        type(current_priority) is not int or requested_priority > current_priority
+    )
     priority_reason = _markdown_text(record.get("priorityReason") or "", 60)
     if priority_update and priority_reason and ("优先级依据：" + priority_reason) not in body:
         additions.append("优先级依据：" + priority_reason)
-    if not new_markers and not additions and not priority_update:
+
+    updated_content = body
+    if additions:
+        updated_content = (body + "\n\n" if body else "") + "\n".join(additions)
+    current_tags = detail.get("tags") or existing.get("tags") or []
+    current_column = detail.get("columnId") or existing.get("columnId")
+    current_project = detail.get("projectId") or existing.get("projectId")
+    reclassify = _column_for_record(record) == "待确认" or action != "create"
+    tags = _task_tags(record, current_tags) if reclassify else current_tags
+    target_column = column_id if reclassify else current_column
+    needs_update = (
+        updated_content != content
+        or (reclassify and tags != current_tags)
+        or (reclassify and current_column != target_column)
+        or current_project != target_project_id
+        or priority_update
+    )
+    if not needs_update:
         return False
 
-    new_body = body
-    if additions:
-        new_body = (new_body + "\n\n" if new_body else "") + "\n".join(additions)
-    all_markers = list(dict.fromkeys(existing_marker_lines + new_markers))
-    marker_block = "\n\n" + "\n".join(all_markers) if all_markers else ""
-    max_body = max(0, 6000 - len(marker_block))
-    updated_content = new_body[:max_body].rstrip() + marker_block
-
-    task = {"id": str(task_id), "content": updated_content, "kind": "TEXT"}
+    task = {"id": str(task_id), "kind": "TEXT"}
+    if current_project != target_project_id:
+        task["projectId"] = target_project_id
+    if reclassify:
+        task["columnId"] = target_column
+        task["tags"] = tags
+    if updated_content != content:
+        task["content"] = updated_content
     if priority_update:
         task["priority"] = requested_priority
-    project_id = detail.get("projectId") or existing.get("projectId")
-    if isinstance(project_id, str) and project_id:
-        task["projectId"] = project_id
-
-    if action in ("reschedule", "correct"):
-        due = _due_date(record.get("deadline"))
-        old_due = str(detail.get("dueDate") or existing.get("dueDate") or "")
-        if due and old_due[:10] != due[:10]:
-            task["dueDate"] = due
-
-    if action in action_labels:
-        existing_tags = detail.get("tags") or existing.get("tags")
-        if isinstance(existing_tags, list) and all(isinstance(value, str) for value in existing_tags):
-            task["tags"] = list(dict.fromkeys([*existing_tags, CHANGE_TAG]))
-
-    existing["content"] = updated_content
+    due = _due_date(record.get("deadline"))
+    old_due = str(detail.get("dueDate") or existing.get("dueDate") or "")
+    if action in ("reschedule", "correct") and existing.get("_xiaoxuSourceOwned") is True and due and old_due[:10] != due[:10]:
+        task["dueDate"] = due
+    client.call("update_task", {
+        "task_id": str(task_id), "task": task, "client_timezone": CLIENT_TZ
+    })
+    existing.update({
+        "content": updated_content,
+        "projectId": target_project_id,
+        "columnId": target_column,
+        "tags": tags,
+    })
     if "priority" in task:
         existing["priority"] = task["priority"]
     if "dueDate" in task:
         existing["dueDate"] = task["dueDate"]
-    client.call("update_task", {
-        "task_id": str(task_id), "task": task, "client_timezone": CLIENT_TZ
-    })
     return True
 
 
@@ -717,45 +925,84 @@ def _due_date(deadline):
 
 
 def sync_records(token, records, *, client_factory=Client):
-    """Create candidates directly in TickTick; caller advances cursor only on success."""
+    """Write WeChat tasks only to the canonical TickTick project; fail closed on ambiguity."""
     if not records:
         return {"created": 0, "updated": 0, "duplicates": 0, "total": 0}
+
     client = client_factory(token).connect()
-    project_id = _ensure_review_project(client)
+    project_id = _ensure_target_project(client)
+    columns = _ensure_target_columns(client, project_id)
+    legacy_project_id = _find_project_id(client, LEGACY_PROJECT, include_closed=True)
+    project_ids = [project_id]
+    if legacy_project_id and legacy_project_id != project_id:
+        project_ids.append(legacy_project_id)
+
     _ensure_review_tags(client)
     now = datetime.now(timezone.utc)
     start = (now - timedelta(days=365)).isoformat(timespec="seconds")
     end = (now + timedelta(days=1)).isoformat(timespec="seconds")
-    # Include abandoned tasks as well: a user-ignored candidate must not
-    # be recreated if the same batch is retried after an interrupted sync.
     open_tasks = _items(client.call("filter_tasks", {
-        "filter": {"status": [0, -1]}, "client_timezone": CLIENT_TZ
+        "filter": {"projectIds": project_ids, "status": [0, -1]},
+        "client_timezone": CLIENT_TZ,
     }))
     completed_tasks = _items(client.call("list_completed_tasks_by_date", {
-        "search": {"startDate": start, "endDate": end}, "client_timezone": CLIENT_TZ
+        "search": {"projectIds": project_ids, "startDate": start, "endDate": end},
+        "client_timezone": CLIENT_TZ,
     }))
+
     created = duplicates = updated = 0
     for record in records:
         message_key = record.get("messageKey")
         title = str(record.get("title") or "").strip()
         if not isinstance(message_key, str) or not message_key or not title:
             raise TickTickError("微信候选缺少稳定消息标识或标题；本轮未推进游标")
+
         marker = _marker(message_key)
         notice_marker = _notice_marker(record.get("noticeKey"))
-        task_marker = _task_marker(record.get("taskKey"))
-        existing = _find_existing_task(client, record, marker, open_tasks, completed_tasks, notice_marker)
+        column_name = _column_for_record(record)
+        column_id = columns[column_name]
+        existing = _find_existing_task(
+            client, record, marker, open_tasks, completed_tasks, notice_marker,
+            target_project_id=project_id, legacy_project_id=legacy_project_id,
+        )
         if existing is not None:
             duplicates += 1
-            if _append_missing_resources(client, existing, record, marker, notice_marker, task_marker):
+            existing_project = existing.get("projectId")
+            if (
+                legacy_project_id
+                and existing_project == legacy_project_id
+                and (
+                    existing.get("_xiaoxuCompleted") is True
+                    or existing.get("status") in (None, 0)
+                )
+            ):
+                # Migrate completed or active tasks without changing their status.
+                existing = _move_legacy_task(
+                    client, existing, record, project_id, column_id
+                )
                 updated += 1
-                task_id = existing.get("id") or existing.get("taskId")
+            elif (
+                existing_project != legacy_project_id
+                and existing.get("_xiaoxuCompleted") is not True
+                and existing.get("status") in (None, 0)
+            ):
+                if _append_missing_resources(client, existing, record, project_id, column_id):
+                    updated += 1
+
+            task_id = existing.get("id") or existing.get("taskId")
+            if task_id:
                 for row in open_tasks:
                     if (row.get("id") or row.get("taskId")) == task_id:
-                        row["content"] = existing.get("content", row.get("content", ""))
-                        if "dueDate" in existing:
-                            row["dueDate"] = existing["dueDate"]
+                        row.update({
+                            "projectId": existing.get("projectId", row.get("projectId", project_id)),
+                            "columnId": existing.get("columnId", row.get("columnId")),
+                            "content": existing.get("content", row.get("content", "")),
+                            "tags": existing.get("tags", row.get("tags", [])),
+                            "dueDate": existing.get("dueDate", row.get("dueDate")),
+                        })
             continue
-        content = _format_markdown_content(record, marker, notice_marker)
+
+        content = _format_markdown_content(record, "", "")
         action = record.get("action") if record.get("action") in ("create", "cancel", "reschedule", "correct") else "create"
         action_prefixes = {
             "cancel": "【取消通知待审核】",
@@ -764,12 +1011,11 @@ def sync_records(token, records, *, client_factory=Client):
         }
         action_prefix = action_prefixes.get(action, "")
         task_title = action_prefix + title[:max(0, 200 - len(action_prefix))]
-        task_tags = [SOURCE_TAG, REVIEW_TAG]
-        if action != "create":
-            task_tags.append(CHANGE_TAG)
+        task_tags = _task_tags(record)
         task = {
             "title": task_title,
             "projectId": project_id,
+            "columnId": column_id,
             "content": content[:6000],
             "timeZone": CLIENT_TZ,
             "isAllDay": True,
@@ -784,16 +1030,21 @@ def sync_records(token, records, *, client_factory=Client):
         if isinstance(result, dict) and isinstance(result.get("result"), dict):
             result = result["result"]
         if not isinstance(result, dict) or not (result.get("id") or result.get("taskId")):
-            # A timeout after server-side creation is recoverable: the stable
-            # marker is checked in active/completed tasks on the next run before another create.
-            raise TickTickError("滴答清单未返回任务 ID；本轮游标不推进，重试前会先按消息标识查重")
+            raise TickTickError("滴答清单未返回任务 ID；本轮游标不推进，重试前会先按来源、群聊和事项周期查重")
+
         created += 1
-        created_row = {"id": result.get("id") or result.get("taskId"),
-                       "title": task_title, "content": content, "status": 0,
-                       "projectId": project_id, "tags": task_tags}
-        if "dueDate" in task:
-            created_row["dueDate"] = task["dueDate"]
+        created_row = {
+            "id": result.get("id") or result.get("taskId"),
+            "title": task_title,
+            "content": content,
+            "status": 0,
+            "projectId": project_id,
+            "columnId": column_id,
+            "tags": task_tags,
+            "dueDate": task.get("dueDate"),
+        }
         open_tasks.append(created_row)
+
     return {"created": created, "updated": updated, "duplicates": duplicates, "total": len(records)}
 
 
