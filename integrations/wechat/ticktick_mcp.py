@@ -968,13 +968,24 @@ def sync_records(token, records, *, client_factory=Client):
         if existing is not None:
             duplicates += 1
             existing_project = existing.get("projectId")
-            if legacy_project_id and existing_project == legacy_project_id:
-                # Move legacy tasks with a partial update; omitted status/date fields remain unchanged.
+            if (
+                legacy_project_id
+                and existing_project == legacy_project_id
+                and (
+                    existing.get("_xiaoxuCompleted") is True
+                    or existing.get("status") in (None, 0)
+                )
+            ):
+                # Migrate completed or active tasks without changing their status.
                 existing = _move_legacy_task(
                     client, existing, record, project_id, column_id
                 )
                 updated += 1
-            elif existing.get("_xiaoxuCompleted") is not True:
+            elif (
+                existing_project != legacy_project_id
+                and existing.get("_xiaoxuCompleted") is not True
+                and existing.get("status") in (None, 0)
+            ):
                 if _append_missing_resources(client, existing, record, project_id, column_id):
                     updated += 1
 
@@ -983,7 +994,7 @@ def sync_records(token, records, *, client_factory=Client):
                 for row in open_tasks:
                     if (row.get("id") or row.get("taskId")) == task_id:
                         row.update({
-                            "projectId": project_id if existing_project == legacy_project_id else row.get("projectId", project_id),
+                            "projectId": existing.get("projectId", row.get("projectId", project_id)),
                             "columnId": existing.get("columnId", row.get("columnId")),
                             "content": existing.get("content", row.get("content", "")),
                             "tags": existing.get("tags", row.get("tags", [])),

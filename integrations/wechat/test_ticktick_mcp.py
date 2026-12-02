@@ -804,5 +804,33 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertNotIn("【校序微信消息ID:", update["content"])
 
 
+    def test_abandoned_legacy_task_stays_archived_and_is_not_recreated(self):
+        record = {
+            **self.record,
+            "messageKey": "abandoned-legacy-message",
+            "taskSubject": "高数作业",
+        }
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.projects.append({"id": "project-legacy", "name": ticktick_mcp.LEGACY_PROJECT, "closed": True})
+            client.open_tasks = [{
+                "id": "abandoned-copy", "projectId": "project-legacy", "status": -1,
+                "title": "提交高数作业",
+                "content": "来源：高数课程群\\n内容：周五前提交高数作业\\n"
+                           + ticktick_mcp._marker(record["messageKey"]),
+            }]
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["updated"], 0)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(clients[0].created, [])
+        self.assertFalse(any(name == "update_task" for name, _ in clients[0].calls))
+
+
 if __name__ == "__main__":
     unittest.main()
