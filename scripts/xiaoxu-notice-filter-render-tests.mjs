@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
-const html = readFileSync(new URL('../public/index.html',import.meta.url),'utf8');
+const html = readFileSync(new URL('../public/index.html',import.meta.url),'utf8').replace(/\r\n/g,'\n');
 const start = html.indexOf('function selectNoticeFilter(next){');
 const end = html.indexOf('\n}\n// An explicit user gesture',start);
 assert(start > 0 && end > start, 'Notice filter update function missing');
