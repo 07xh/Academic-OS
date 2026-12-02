@@ -41,3 +41,7 @@ for(const tab of ['notices','grades','exams','second','services']){
 assert.equal(router.fromHash('#academic').academicTab,'notices');
 assert.equal(router.fromHash('#academic/__proto__'),null);
 assert.equal(router.fromHash('#academic/exams?extra=1'),null);
+
+assert.equal(router.selected('ticktick'),'tasks');
+assert.equal(router.selected('wechat-admin'),'profile');
+assert.equal(router.selected('reconcile'),'tasks');

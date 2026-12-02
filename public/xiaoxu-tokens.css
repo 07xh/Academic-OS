@@ -1,34 +1,55 @@
-/* Shared Web design tokens. Loaded after legacy base styles during staged migration.
- * Existing unlayered CSS stays unlayered to preserve cascade priority. */
-:root {
-  color-scheme: light;
-  --xu-bg: #f5f7fb;
-  --xu-surface: #fff;
-  --xu-soft: #edf6f0;
-  --xu-ink: #18263d;
-  --xu-muted: #64748b;
-  --xu-line: #e5eaf1;
-  --xu-brand: #166534;
-  --xu-ring: #86c69b;
-  --xu-radius: 13px;
-  --xu-bottom: calc(70px + env(safe-area-inset-bottom, 0px));
-  --xu-danger: #b4232e;
-  --xu-warn: #92400e;
-  --xu-success: #166534;
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
-  --xu-bg: #0e1726;
-  --xu-surface: #17243a;
-  --xu-soft: #20372c;
-  --xu-ink: #e8effa;
-  --xu-muted: #a4b4cc;
-  --xu-line: #33455e;
-  --xu-brand: #81d8a5;
-  --xu-danger: #ff9ca3;
-  --xu-warn: #f9be71;
-  --xu-success: #81d8a5;
-}
+:root, :root[data-theme="light"] {
+    color-scheme: light;
+    --xu-bg: #F5F7FA;
+    --xu-surface: #FFFFFF;
+    --xu-surface-subtle: #EEF2F6;
+    --xu-soft: #ECFDF5;
+    --xu-ink: #0F172A;
+    --xu-ink-2: #334155;
+    --xu-muted: #64748B;
+    --xu-line: #E2E8F0;
+    --xu-brand: #166534;
+    --xu-brand-hover: #14532D;
+    --xu-brand-ink: #FFFFFF;
+    --xu-info: #1D4ED8;
+    --xu-info-soft: #EFF6FF;
+    --xu-warn: #B45309;
+    --xu-warn-soft: #FEF3C7;
+    --xu-danger: #B91C1C;
+    --xu-danger-soft: #FEF2F2;
+    --xu-glass: rgba(255, 255, 255, 0.82);
+    --xu-shadow: 0 4px 20px rgba(15, 23, 42, 0.05);
+    --xu-radius-lg: 14px;
+    --xu-radius-md: 8px;
+    --xu-radius-pill: 999px;
+  }
+
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --xu-bg: #0B1220;
+    --xu-surface: #131D31;
+    --xu-surface-subtle: #1A2740;
+    --xu-soft: #112A22;
+    --xu-ink: #F1F5F9;
+    --xu-ink-2: #CBD5E1;
+    --xu-muted: #94A3B8;
+    --xu-line: #24324A;
+    --xu-brand: #4ADE80;
+    --xu-brand-hover: #22C55E;
+    --xu-brand-ink: #052E16;
+    --xu-info: #60A5FA;
+    --xu-info-soft: #172554;
+    --xu-warn: #FBBF24;
+    --xu-warn-soft: #451A03;
+    --xu-danger: #F87171;
+    --xu-danger-soft: #450A0A;
+    --xu-glass: rgba(19, 29, 49, 0.82);
+    --xu-shadow: 0 8px 28px rgba(0, 0, 0, 0.32);
+  }
+
+/* Existing operational aliases: maintain legacy components and safe-area consumers. */
+:root{--xu-radius:var(--xu-radius-lg);--xu-bottom:calc(80px + env(safe-area-inset-bottom,0px));--xu-ring:#86c69b;--xu-success:var(--xu-brand)}
+:root[data-theme="dark"]{--xu-ring:#4ade80}
 /* Compatibility aliases while older components still use these property names. */
 html.theme-light,
 html:not(.theme-light) {

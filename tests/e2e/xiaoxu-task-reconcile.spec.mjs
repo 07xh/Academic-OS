@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { test, expect } from '@playwright/test';
 
-test('homepage opens reconciliation, filters loaded records and downloads only shown rows',async({page})=>{
+test('task domain opens reconciliation, filters loaded records and downloads only shown rows',async({page})=>{
  const schoolTask={id:'school-a',title:'工程制图投影作业',course:'工程制图',due:'2026-11-30',
   done:true,source:'chaoxing',sourceId:'work:10:20:30'};
  const tasks=[schoolTask,{id:'personal-a',title:'补记课堂笔记',due:'2026-12-01',done:false}];
@@ -20,7 +20,8 @@ test('homepage opens reconciliation, filters loaded records and downloads only s
  });
  await page.route('**/api/v1/sources',route=>route.fulfill({json:{connections:[]}}));
  await page.goto('/');
- await page.getByRole('link',{name:'打开对账表'}).click();
+ await page.locator('#sidebarNav [data-page="tasks"]').click();
+ await page.locator('#xuDomainTabs [href="#reconcile"]').click();
  await expect(page).toHaveURL(/#reconcile$/);
  await expect(page.getByRole('heading',{name:'任务对账'})).toBeVisible();
  let school=page.getByRole('row').filter({hasText:schoolTask.title});

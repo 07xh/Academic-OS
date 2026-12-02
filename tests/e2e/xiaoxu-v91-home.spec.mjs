@@ -7,7 +7,7 @@ test('V9.1 dashboard stays compact and uses real local empty states', async ({ p
  await expect(app.locator('.x-v7-home-courses')).toHaveCount(0);
  await expect(app.locator('.x-v8-next-card')).toHaveCount(0);
  await expect(app.locator('.x-v8-connection')).toHaveCount(0);
- await expect(app.locator('.x-v7-home-intro h1')).toHaveText('校园工作台');
+ await expect(app.locator('.x-v7-home-intro h1')).toHaveText('今日总览');
  await expect(app.locator('.x-v91-course-empty')).toBeVisible();
  await app.locator('.x-v91-course-empty [data-action="add-class"]').click();
  await expect(page.locator('#editor')).toBeVisible();

@@ -45,7 +45,8 @@ test('owner schedules and pauses authorized groups, and sees device acknowledgme
   return route.fulfill({status:404,json:{error:'not_mocked'}});
  });
  await page.goto('/');
- await page.locator('.xu-audit-entry').getByRole('link',{name:'微信采集管理'}).click();
+ await page.locator('#sidebarNav [data-page="profile"]').click();
+ await page.locator('#xuDomainTabs [href="#wechat-admin"]').click();
  await expect(page).toHaveURL(/#wechat-admin$/);
  await expect(page.getByRole('heading',{name:'REDMI Book'})).toBeVisible();
  await page.getByLabel('电脑名称').fill('备用电脑');

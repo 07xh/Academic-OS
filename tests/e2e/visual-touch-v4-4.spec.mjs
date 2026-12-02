@@ -6,7 +6,7 @@ test('V7 top-only navigation is accessible at desktop and mobile sizes',async({p
  await expect(nav).toBeVisible();
  await expect(nav.locator('button[data-page]')).toHaveCount(5);
  await expect(page.locator('.sidebar,.mobile-tabs')).toHaveCount(0);
- for(const name of ['总览','课表','教务','任务','我的'])
+ for(const name of ['总览','课表','学业','任务','我的'])
   await expect(nav.getByRole('button',{name})).toBeVisible();
  await expect(page.locator('.dorm-icon-sprite symbol')).toHaveCount(7);
  await page.setViewportSize({width:360,height:780});

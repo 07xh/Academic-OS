@@ -19,12 +19,10 @@ test('校序导航顺序与桌面/移动布局一致', async ({page}, testInfo) 
         position:getComputedStyle(document.querySelector('#sidebarNav')).position};
     });
     expect(boxes.position).toBe('sticky');
-    expect(boxes.navRight).toBeLessThan(boxes.mainLeft);
-    await expect(nav.locator('[data-console-route="review"]')).toBeVisible();
-    await expect(nav.locator('[data-console-route="settings"]')).toBeVisible();
+    expect(boxes.navRight).toBeLessThanOrEqual(boxes.mainLeft);
+    await expect(nav.locator('a')).toHaveCount(0);
   } else {
-    await expect(nav.locator('[data-console-route="review"]')).toBeHidden();
-    await expect(nav.locator('[data-console-route="settings"]')).toBeHidden();
+    await expect(nav.locator('a')).toHaveCount(0);
     const bounds = await nav.evaluate(el => {
       const r = el.getBoundingClientRect();
       return {bottom:r.bottom, left:r.left, right:r.right, width:window.innerWidth,
@@ -36,4 +34,8 @@ test('校序导航顺序与桌面/移动布局一致', async ({page}, testInfo) 
     expect(bounds.bottom).toBeLessThanOrEqual(bounds.height);
     await expect(nav.locator('[data-page="profile"]')).toBeVisible();
   }
+  await nav.locator('[data-page="tasks"]').click();
+  await expect(page.locator('#xuDomainTabs [href="#review"]')).toBeVisible();
+  await nav.locator('[data-page="profile"]').click();
+  await expect(page.locator('#xuDomainTabs [href="#settings"]')).toBeVisible();
 });

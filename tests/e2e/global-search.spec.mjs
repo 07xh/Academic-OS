@@ -47,3 +47,24 @@ test('global search escapes stored text, handles no matches and leaves data unto
  await expect(page.locator('.search-empty')).toContainText('没有找到匹配内容');
  expect(await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).tasks[0].title,STORAGE)).toBe('<img src=x onerror=alert(1)>');
 });
+
+test('command palette uses existing routes and theme without replacing page data',async({page})=>{
+ await page.goto('/#profile');
+ await page.keyboard.press('Control+k');
+ await expect(page.locator('[data-search-open="command"][data-search-id="ticktick"]')).toBeVisible();
+ await page.locator('[data-search-open="command"][data-search-id="ticktick"]').click();
+ await expect(page).toHaveURL(/#ticktick$/);
+ await expect(page.locator('#sidebarNav [data-page="tasks"]')).toHaveAttribute('aria-current','page');
+ await page.goto('/#profile');
+ await page.evaluate(()=>{window.__commandProfile=document.querySelector('#app').firstElementChild;});
+ await page.keyboard.press('Control+k');
+ await page.locator('#globalSearchInput').fill('切换深浅色');
+ await page.locator('[data-search-open="command"][data-search-id="theme"]').click();
+ await expect(page.locator('html')).toHaveAttribute('data-theme','dark');
+ expect(await page.evaluate(()=>window.__commandProfile===document.querySelector('#app').firstElementChild)).toBe(true);
+ await page.keyboard.press('Control+k');
+ await page.locator('#globalSearchInput').fill('微信采集');
+ await page.locator('[data-search-open="command"][data-search-id="wechat-admin"]').click();
+ await expect(page).toHaveURL(/#wechat-admin$/);
+ await expect(page.locator('#sidebarNav [data-page="profile"]')).toHaveAttribute('aria-current','page');
+});

@@ -1,105 +1,170 @@
-/* Layout: one semantic nav, outside the top toolbar.
- * At wide widths, CSS Grid gives the nav a real document-flow sidebar.
- * Keyboard focus order follows the same source and visible order.
- * Smaller screens keep the same five primary routes.
- */
-.xu-webnav-heading,
-.x-v7-primary-nav .xu-web-only { display:none; }
+/* Source: 校序 · 华水校园工作台（重构交互预览） (1).html
+ * Five-domain shell replaces the previous eleven-entry layout; real page renderers,
+ * owner login, legacy hashes and all data providers remain the current implementation.
+ * A single semantic nav adapts to desktop, tablet and mobile, not duplicate UI. */
+#shell.shell {
+ display:grid!important; grid-template-columns:minmax(0,1fr);
+ grid-template-rows:auto minmax(0,1fr); min-height:100dvh;
+ max-width:1520px; margin-inline:auto; align-items:start; gap:0;
+}
+#shell .x-v7-header {grid-column:1/-1;grid-row:1;}
+#shell .x-v7-header-inner {max-width:none;}
+#shell .workspace {min-width:0;width:100%;grid-column:1;grid-row:2;}
+#shell .workspace main {min-width:0;max-width:none;margin:0;padding:24px clamp(16px,3vw,32px) calc(96px + env(safe-area-inset-bottom,0px));}
+#sidebarNav .xu-webnav-heading {display:none}
+#sidebarNav .nav-link {min-width:0;min-height:44px;border:0;border-radius:var(--xu-radius-md);box-shadow:none;gap:10px;color:var(--xu-ink-2);font-size:14px;font-weight:500;background:transparent;}
+#sidebarNav .nav-link:hover {background:var(--xu-surface-subtle);color:var(--xu-ink)}
+#sidebarNav .nav-link[aria-current="page"] {background:var(--xu-soft);color:var(--xu-brand);font-weight:600}
+#sidebarNav .xu-nav-icon {flex:none}
+.xu-rail-toggle-btn{display:none}
+@media(min-width:1180px){
+ #shell.shell{grid-template-columns:228px minmax(0,1fr)}
+ body.xu-slim-rail #shell.shell{grid-template-columns:68px minmax(0,1fr)}
+ body.xu-slim-rail #sidebarNav.x-v7-primary-nav{padding-inline:8px}
+ body.xu-slim-rail #sidebarNav .xu-webnav-heading{display:none}
+ body.xu-slim-rail #sidebarNav .nav-link{justify-content:center;padding-inline:0;font-size:0;gap:0}
+ #sidebarNav .xu-rail-toggle-btn{display:inline-flex;align-items:center;justify-content:center;min-height:44px;border:1px solid var(--xu-line);border-radius:var(--xu-radius-md);background:transparent;color:var(--xu-muted);cursor:pointer}
+ #sidebarNav .xu-rail-toggle-btn:focus-visible{outline:2px solid var(--xu-ring);outline-offset:2px}
+ #sidebarNav.x-v7-primary-nav{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:4px;grid-column:1;grid-row:2;position:sticky;top:74px;height:calc(100dvh - 74px);width:auto;max-height:none;margin:0;padding:20px 14px;overflow:auto;background:var(--xu-surface);border:0;border-right:1px solid var(--xu-line);border-radius:0;box-shadow:none}
+ #sidebarNav .xu-webnav-heading{display:block;padding:4px 12px 8px;color:var(--xu-muted);font-size:11px;font-weight:600}
+ #sidebarNav .nav-link{justify-content:flex-start;width:100%;padding:0 12px}
+ #shell .workspace{grid-column:2}
+ #shell .workspace main{padding-bottom:48px}
+}
+@media(min-width:768px) and (max-width:1179px){
+ #shell.shell{grid-template-columns:76px minmax(0,1fr)}
+ #sidebarNav.x-v7-primary-nav{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:8px;grid-column:1;grid-row:2;position:sticky;top:74px;height:calc(100dvh - 74px);width:auto;max-height:none;margin:0;padding:12px 6px;overflow:auto;background:var(--xu-surface);border:0;border-right:1px solid var(--xu-line);border-radius:0;box-shadow:none}
+ #sidebarNav .nav-link{flex-direction:column;justify-content:center;gap:4px;padding:6px 2px;width:100%;min-height:56px;font-size:12px}
+ #shell .workspace{grid-column:2}
+ #shell .workspace main{padding-bottom:48px}
+}
+@media(max-width:767px){
+ #sidebarNav.x-v7-primary-nav{position:fixed;left:50%;right:auto;top:auto;bottom:max(12px,env(safe-area-inset-bottom,12px));transform:translateX(-50%);z-index:89;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:center;gap:4px;width:min(440px,calc(100vw - 24px));max-width:calc(100vw - 24px);height:auto;min-height:0;max-height:none;margin:0;padding:6px;border-radius:var(--xu-radius-pill);background:var(--xu-glass);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--xu-line);box-shadow:var(--xu-shadow)}
+ #sidebarNav .nav-link{flex-direction:column;justify-content:center;gap:2px;padding:4px 2px;min-height:46px;font-size:11px;border-radius:var(--xu-radius-pill)}
+}
+#xuDomainTabs[hidden]{display:none!important}
+#xuDomainTabs:not([hidden])+#app{padding-top:14px}
+  /* Page Header & Sub-tabs */
+  #app .xu-page-head, #app .heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 20px;
+  }
 
-/* Intermediate widths: a horizontal navigation row below the toolbar. */
-@media (min-width:791px) and (max-width:1179px) {
-  .x-v7-primary-nav {
-    display:flex;
-    align-items:center;
-    justify-content:center;
-    flex-wrap:wrap;
-    gap:5px;
-    position:sticky;
-    top:74px;
-    z-index:89;
-    padding:8px 16px;
-    background:var(--xu-surface);
-    border-bottom:1px solid var(--xu-line);
+  #app .heading h1 {
+    margin: 0;
+    font-size: clamp(22px, 2.4vw, 28px);
+    font-weight: 700;
+    letter-spacing: -0.02em;
   }
-}
-@media (min-width:1180px) {
-  .shell {
-    display:grid!important;
-    grid-template-columns: minmax(0, 240px) minmax(0, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
-    column-gap:24px;
-    max-width:1600px;
-    margin-inline:auto;
-    align-items:start;
+
+  #app .heading .small {
+    margin: 2px 0 0;
+    font-size: 13px;
+    color: var(--xu-muted);
   }
-  .x-v7-header {
-    grid-column:1 / -1;
-    grid-row:1;
+
+  #xuDomainTabs {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    margin: 20px clamp(16px,3vw,32px) 0;
+    border-bottom: 1px solid var(--xu-line);
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
   }
-  .x-v7-header-inner {
-    max-width:none;
-    padding-inline:clamp(20px,3vw,46px);
+
+  #xuDomainTabs::-webkit-scrollbar { display: none; }
+
+  #xuDomainTabs .xu-tab {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    scroll-snap-align: start;
+    text-decoration: none;
+    border-radius: 0;
+    min-height: 44px;
+    padding: 0 14px;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: transparent;
+    color: var(--xu-muted);
+    font-size: 14px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
   }
-  .x-v7-primary-nav {
-    grid-column:1;
-    grid-row:2;
-    align-self:start;
-    position:sticky;
-    top:92px;
-    width:auto;
-    min-width:0;
-    max-height:calc(100dvh - 110px);
-    overflow-y:auto;
-    display:flex;
-    flex-direction:column;
-    align-items:stretch;
-    gap:4px;
-    padding:12px;
-    margin:18px 0 22px clamp(16px,2vw,28px);
-    background:var(--xu-surface);
-    border:1px solid var(--xu-line);
-    border-radius:16px;
-    box-shadow:0 6px 20px rgb(24 38 61 / 5%);
+
+  #xuDomainTabs .xu-tab[aria-current="page"] {
+    color: var(--xu-brand);
+    border-bottom-color: var(--xu-brand);
+    font-weight: 600;
   }
-  .x-v7-primary-nav .xu-webnav-heading {
-    display:block;
-    padding:9px 12px 10px;
-    color:var(--xu-muted);
-    font-size:11px;
-    font-weight:700;
-    letter-spacing:.09em;
+
+  /* Cards & Grids */
+  .xu-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+    gap: 16px;
   }
-  .x-v7-primary-nav .xu-web-only { display:flex; }
-  .x-v7-primary-nav .nav-link {
-    justify-content:flex-start;
-    width:100%;
-    min-height:46px;
-    padding:11px 12px;
-    font-size:13px;
-    border-radius:9px;
+
+  .xu-workbench-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 16px;
   }
-  .x-v7-primary-nav [data-console-route="review"] {
-    margin-top:12px;
-    padding-top:15px;
-    border-top:1px solid var(--xu-line);
-    border-radius:0 0 9px 9px;
+
+  @media (min-width: 960px) {
+    .xu-workbench-grid {
+      grid-template-columns: minmax(0, 1.55fr) minmax(280px, 1fr);
+    }
   }
-  .x-v7-primary-nav [data-console-route="review"][data-active="true"] {
-    background:var(--xu-soft);
-    color:var(--xu-brand);
+
+  #app .card {
+    background: var(--xu-surface);
+    border: 1px solid var(--xu-line);
+    border-radius: var(--xu-radius-lg);
+    padding: 18px 20px;
+    box-shadow: var(--xu-shadow);
   }
-  .workspace {
-    grid-column:2;
-    grid-row:2;
-    min-width:0;
+
+  #app .card-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
   }
-  .workspace main {
-    max-width:none;
-    min-width:0;
-    margin-inline:0;
-    padding:32px clamp(18px,2vw,32px) 72px 0;
+
+  #app .card-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
   }
-}
+
+  .xu-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: var(--xu-radius-pill);
+    font-size: 12px;
+    font-weight: 500;
+    background: var(--xu-surface-subtle);
+    color: var(--xu-ink-2);
+    white-space: nowrap;
+  }
+
+  .xu-pill-brand { background: var(--xu-soft); color: var(--xu-brand); }
+  .xu-pill-info { background: var(--xu-info-soft); color: var(--xu-info); }
+  .xu-pill-warn { background: var(--xu-warn-soft); color: var(--xu-warn); }
+  .xu-pill-danger { background: var(--xu-danger-soft); color: var(--xu-danger); }
+
 
 .xu-web-brand-caption {
   display:none;
@@ -126,7 +191,7 @@
 .xu-workbench .x-v7-home-notices { margin:0; }
 .xu-workbench .x-v7-optional-widgets { margin:0; }
 .xu-workbench .v4-main-widgets {
-  grid-template-columns:repeat(2,minmax(0,1fr));
+  grid-template-columns:minmax(0,1fr);
   gap:16px;
 }
 
@@ -161,8 +226,8 @@
 @media (min-width:791px) {
   .xu-web-brand-caption { display:inline; }
 }
-@media (min-width:1000px) {
-  .xu-workbench { grid-template-columns:minmax(0,2fr) minmax(270px,1fr); }
+@media (min-width:960px) {
+  .xu-workbench { grid-template-columns:minmax(0,1.55fr) minmax(280px,1fr); }
 }
 @media (max-width:650px) {
   .xu-workbench .v4-main-widgets { grid-template-columns:minmax(0,1fr); }
@@ -217,3 +282,21 @@
 .xu-wm-groups { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr)); gap:4px 12px; }
 .xu-wm-groups label { display:flex; align-items:start; gap:8px; padding:6px; overflow-wrap:anywhere; }
 .xu-wm-groups small { display:block; color:var(--xu-muted); }
+
+/* Keep card padding and narrow-screen controls aligned with the source prototype. */
+@media(max-width:767px){#app .card{padding:14px 16px}#app .card-header{gap:8px}#xuDomainTabs{margin-inline:16px}#app .heading h1{overflow-wrap:anywhere}}
+
+/* Source prototype's command palette rows, projected into the existing modal. */
+.xu-command-list{display:grid;gap:4px;margin-bottom:12px}
+.xu-command-list .xu-palette-item{display:flex;align-items:center;justify-content:space-between;min-height:44px;padding:10px 12px;border:0;border-radius:var(--xu-radius-md);background:transparent;color:var(--xu-ink);text-align:left;cursor:pointer;font-size:14px}
+.xu-command-list .xu-palette-item:hover,.xu-command-list .xu-palette-item:focus-visible{background:var(--xu-surface-subtle)}
+.xu-home-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.xu-home-actions .primary{display:inline-flex;align-items:center;min-height:44px}
+
+/* Reuse prototype's stacked undo toast; leave existing generic status toast intact. */
+.xu-undo-stack[hidden]{display:none!important}
+.xu-undo-stack{position:fixed;right:20px;bottom:84px;z-index:201;display:grid;gap:8px;width:min(360px,calc(100vw - 32px));max-height:40dvh;overflow-y:auto}
+.xu-undo-toast{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 12px 8px 16px;border-radius:var(--xu-radius-md);background:var(--xu-ink);color:var(--xu-bg);font-size:13px;box-shadow:var(--xu-shadow)}
+.xu-undo-toast span{min-width:0;overflow-wrap:anywhere}
+.xu-undo-toast .xu-toast-undo{flex:none;min-height:44px;padding:4px 10px;border:1px solid currentColor;border-radius:var(--xu-radius-md);background:transparent;color:inherit;font-weight:700;cursor:pointer}
+@media(max-width:767px){.xu-undo-stack{right:12px;bottom:calc(160px + env(safe-area-inset-bottom,0px));width:min(360px,calc(100vw - 24px))}}

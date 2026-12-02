@@ -32,6 +32,7 @@ test('local read-only task snapshot import is idempotent and retains personal co
  expect(revised[0].due).toBe('2026-11-24');
  expect(revised[0].sourceStatus).toBe('submitted');
  await expect(page.locator('#app')).toContainText('已提交');
+ await expect(page.locator('#xuUndoStack')).toBeHidden();
  await upload(page,batch([]));
  expect(await tasks(page)).toHaveLength(1);
  await page.reload();
@@ -48,6 +49,6 @@ test('bad task snapshot is rejected without changing existing tasks, second-clas
  await expect(page.locator('#toast')).toContainText('失败');
  expect(await tasks(page)).toEqual(saved);
  await page.goto('/#campus');
- await expect(page.getByRole('link',{name:/第二课堂/})).toHaveAttribute('href','https://dekt.ncwu.edu.cn/');
+ await expect(page.locator('#app').getByRole('link',{name:/第二课堂/})).toHaveAttribute('href','https://dekt.ncwu.edu.cn/');
  await expect(page.getByRole('heading',{name:'校园服务'})).toBeVisible();
 });

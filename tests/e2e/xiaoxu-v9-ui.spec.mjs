@@ -25,7 +25,11 @@ test('V9 preserves five original routes and a single login inside 我的', async
  await nav.locator('[data-page="timetable"]').click();
  await expect(page.locator('#app .v42-schedule-toolbar')).toBeVisible();
  await nav.locator('[data-page="academic"]').click();
- await expect(page.locator('#app .x-v7-secondary')).toBeVisible();
+ const academicTabs=page.locator('#xuDomainTabs');
+ await expect(academicTabs).toBeVisible();
+ await expect(academicTabs.getByRole('tab')).toHaveCount(6);
+ await expect(academicTabs.getByRole('tab',{name:'通知',exact:true})).toHaveAttribute('aria-selected','true');
+ await expect(page.locator('#app .x-v7-secondary')).toHaveCount(0);
  await nav.locator('[data-page="profile"]').click();
  await expect(page.locator('[data-owner-auth-open]')).toHaveCount(1);
  await expect(page.locator('[data-owner-auth-entry-title]')).toHaveText('登录校序');
