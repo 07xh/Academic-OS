@@ -718,6 +718,17 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
                 _normalise_task_subject(row_title) == subject
                 or similarity >= 0.30
             )
+            legacy_already_merged = (
+                project_id != target_project_id
+                and "已合并到「微信读取」中的对应任务；此记录仅作历史保留。" in content
+                and same_chat
+                and _source_text_matches(record, content)
+            )
+            if legacy_already_merged:
+                # Historical entries explicitly marked as merged remain dedupe-only,
+                # even when their old title differs from the newer canonical subject.
+                semantic_legacy.append(item)
+                continue
             if same_chat and same_identity and (
                 is_change or _same_task_cycle(record, item, similarity)
             ):

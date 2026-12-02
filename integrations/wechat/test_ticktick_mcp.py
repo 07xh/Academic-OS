@@ -809,8 +809,8 @@ class TickTickMcpTests(unittest.TestCase):
         record = {
             **self.record,
             "messageKey": "legacy-no-marker-message",
-            "taskSubject": source,
-            "title": source,
+            "taskSubject": "整理高数学习资料",
+            "title": "整理高数学习资料",
             "chatLabel": "110警察小分队",
             "sourceMessage": source,
             "sourceMessages": [source],
