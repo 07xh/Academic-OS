@@ -1289,7 +1289,7 @@ def preview_lines(records: list[dict], limit: int = 10, inspection=None) -> list
     }
     kind_labels = {"homework": "作业", "exam": "考试", "signup": "报名", "activity": "活动"}
     lines = []
-    for item in records[:limit]:
+    for index, item in enumerate(records[:limit]):
         deadline = item.get("deadline")
         if not isinstance(deadline, dict):
             deadline = {}
@@ -1299,7 +1299,16 @@ def preview_lines(records: list[dict], limit: int = 10, inspection=None) -> list
             deadline_label = "日期待确认：" + str(deadline.get("expression") or "时间范围不明确")
         else:
             deadline_label = "日期未识别"
-        action_label = action_labels.get(item.get("action") or "create", "新任务")
+        action_label = action_labels.get(item.get("action") or "create", "候选待查重")
+        dedupe_label = None
+        if inspection_error:
+            dedupe_label = "未核验"
+        elif inspection is not None and index < len(inspection_items):
+            inspected = inspection_items[index]
+            state = inspected.get("state")
+            dedupe_label = match_labels.get(state, "未核验")
+            if state == "duplicate":
+                dedupe_label += f"（{inspected.get('matchCount', 0)} 处）"
         fields = []
         chat = contract_text(redact_message(str(item.get("chatLabel") or "")), 80)
         sender = contract_text(redact_message(str(item.get("senderName") or "")), 80)
@@ -1315,8 +1324,9 @@ def preview_lines(records: list[dict], limit: int = 10, inspection=None) -> list
             fields.append("类型 " + kind)
         title = contract_text(redact_message(str(item.get("title") or "")), 120) or "（无标题）"
         prefix = " / ".join(fields)
+        suffix = f" [滴答查重：{dedupe_label}]" if dedupe_label else ""
         lines.append("· " + ((prefix + "：") if prefix else "") +
-                     title + " [" + deadline_label + "] [" + action_label + "]")
+                     title + " [" + deadline_label + "] [" + action_label + "]" + suffix)
 
         resources = []
         attachments = item.get("attachments") if isinstance(item.get("attachments"), list) else []
@@ -1346,10 +1356,24 @@ def preview_lines(records: list[dict], limit: int = 10, inspection=None) -> list
     return lines
 
 
-def print_preview(records: list[dict]) -> None:
-    """Print the same safe candidate details in managed and standalone preview."""
+def print_preview(records: list[dict], ticktick_token: str | None = None) -> None:
+    """Print local candidates plus optional read-only TickTick duplicate inspection."""
+    inspection = None
+    if ticktick_token:
+        from ticktick_mcp import inspect_records, TickTickError
+        try:
+            inspection = inspect_records(ticktick_token, records)
+            print(
+                "滴答清单只读查重：可新建 {new} 条；主项目已有 {existing} 条；"
+                "跨项目重复 {duplicates} 条；需人工核对 {ambiguous} 条。".format(**inspection)
+            )
+        except TickTickError as exc:
+            inspection = {"error": str(exc)}
+            print("滴答清单只读查重失败：" + str(exc) + "；本轮禁止执行真实同步。")
+    else:
+        print("未执行滴答清单查重；本地候选不代表新任务。")
     print(f"规则筛选得到 {len(records)} 条微信任务候选；未调用 GPT 或其他 AI。")
-    for line in preview_lines(records):
+    for line in preview_lines(records, inspection=inspection):
         print(line)
     print("仅在本机预览，没有创建滴答任务或推进游标。")
 
@@ -1402,7 +1426,7 @@ def main(argv=None) -> int:
     for note in notes:
         print(note)
     if args.command == "preview":
-        print_preview(records)
+        print_preview(records, ticktick_token(config))
         return 0
     print(f"规则筛选得到 {len(records)} 条微信任务候选；未调用 GPT 或其他 AI。")
     sync_to_ticktick(config, records, next_state)
