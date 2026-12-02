@@ -679,6 +679,9 @@ class TickTickMcpTests(unittest.TestCase):
             "kind": "activity",
             "title": "为纪念一二九爱国运动开展传承红色薪火主题作品征集",
             "sourceMessages": ["传承红色薪火笃行青春担当主题线上活动面向全校青年征集作品"],
+            "links": [],
+            "linkCards": [],
+            "attachments": [],
             "deadline": {"precision": "date", "date": "2026-12-05"},
         }
         clients = []

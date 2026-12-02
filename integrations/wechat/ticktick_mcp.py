@@ -837,7 +837,7 @@ def _append_missing_resources(client, existing, record, target_project_id, colum
         if line not in body:
             additions.extend([line, *([change_text] if change_text else [])])
             if action == "cancel":
-                additions.append("原任务未自动删除或标记完成，请人工核对后续处置。")
+                additions.append("原任务不会被自动删除或标记完成，请人工核对后续处置。")
             else:
                 deadline = record.get("deadline")
                 due = _due_date(deadline)
