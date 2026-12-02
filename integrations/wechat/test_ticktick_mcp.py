@@ -764,5 +764,42 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertNotIn("【校序微信消息ID:", client.created[0]["content"])
 
 
+    def test_completed_legacy_task_migrates_without_changing_completion_state(self):
+        record = {
+            **self.record,
+            "messageKey": "completed-legacy-message",
+            "kind": "exam",
+            "taskSubject": "四级准考证打印",
+            "chatLabel": "四级通知群",
+            "title": "打印四级准考证",
+            "sourceMessage": "请及时打印四级准考证",
+            "sourceMessages": ["请及时打印四级准考证"],
+            "deadline": {"precision": "unknown"},
+        }
+        marker = ticktick_mcp._marker(record["messageKey"])
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.projects.append({"id": "project-legacy", "name": ticktick_mcp.LEGACY_PROJECT})
+            client.completed_tasks = [{
+                "id": "completed-legacy", "projectId": "project-legacy",
+                "title": "打印四级准考证", "content": "来源：四级通知群\\n" + marker,
+            }]
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(result["updated"], 1)
+        update = next(args["task"] for name, args in clients[0].calls if name == "update_task")
+        self.assertEqual(update["projectId"], "project-review")
+        self.assertEqual(update["columnId"], "column-exam")
+        self.assertNotIn("status", update)
+        self.assertNotIn("dueDate", update)
+        self.assertNotIn("【校序微信消息ID:", update["content"])
+
+
 if __name__ == "__main__":
     unittest.main()

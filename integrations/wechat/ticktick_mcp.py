@@ -968,12 +968,8 @@ def sync_records(token, records, *, client_factory=Client):
         if existing is not None:
             duplicates += 1
             existing_project = existing.get("projectId")
-            if (
-                existing.get("_xiaoxuCompleted") is not True
-                and existing.get("status") in (None, 0)
-                and legacy_project_id
-                and existing_project == legacy_project_id
-            ):
+            if legacy_project_id and existing_project == legacy_project_id:
+                # Move legacy tasks with a partial update; omitted status/date fields remain unchanged.
                 existing = _move_legacy_task(
                     client, existing, record, project_id, column_id
                 )
