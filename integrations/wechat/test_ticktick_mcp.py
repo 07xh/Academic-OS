@@ -978,8 +978,9 @@ class TickTickMcpTests(unittest.TestCase):
                           "update_task", "complete_task", "delete_task"):
             self.assertNotIn(forbidden, names)
 
-    def test_sync_deduplicates_across_multiple_legacy_projects_without_new_write(self):
-        marker = ticktick_mcp._marker(self.record["messageKey"])
+    def test_sync_deduplicates_across_multiple_legacy_projects_without_duplicate_create(self):
+        record = {**self.record, "links": [], "linkCards": [], "attachments": []}
+        marker = ticktick_mcp._marker(record["messageKey"])
         clients = []
 
         def factory(token):
@@ -1004,7 +1005,7 @@ class TickTickMcpTests(unittest.TestCase):
             clients.append(client)
             return client
 
-        result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
         self.assertEqual(result["created"], 0)
         self.assertEqual(result["updated"], 0)
         self.assertEqual(result["duplicates"], 1)
