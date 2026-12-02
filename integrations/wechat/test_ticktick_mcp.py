@@ -732,7 +732,10 @@ class TickTickMcpTests(unittest.TestCase):
 
         def factory(token):
             client = FakeClient(token)
-            client.projects.append({"id": "project-legacy", "name": ticktick_mcp.LEGACY_PROJECT, "closed": True})
+            client.projects.extend([
+                {"id": "project-legacy", "name": ticktick_mcp.LEGACY_PROJECT, "closed": True},
+                {"id": "project-legacy-active-empty", "name": ticktick_mcp.LEGACY_PROJECT, "closed": False},
+            ])
             client.open_tasks = [{
                 "id": "legacy-cet", "projectId": "project-legacy", "status": 0,
                 "title": "打印四级准考证",
