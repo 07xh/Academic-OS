@@ -897,8 +897,7 @@ class TickTickMcpTests(unittest.TestCase):
                 "title": "打印 CET-4 准考证",
                 "completedTime": "2026-12-02T14:06:27+0800",
                 "content": (
-                    "来源：2026110班 · 高宇阳\n"
-                    "发送时间：2026年12月1日 19:19\n\n"
+                    "来源：2026110班 · 高宇阳 · 2026-12-01 19:19:51\n\n"
                     "执行要点：登录全国大学英语四六级考试官网并打印准考证"
                 ),
             }]
@@ -913,6 +912,18 @@ class TickTickMcpTests(unittest.TestCase):
         different_minute = {**record, "sentAt": "2026-12-01 19:20:51"}
         content = clients[0].completed_tasks[0]["content"]
         self.assertFalse(ticktick_mcp._source_timestamp_matches(different_minute, content))
+        self.assertFalse(ticktick_mcp._source_timestamp_matches(
+            {**record, "chatLabel": "其他群"}, content
+        ))
+        self.assertFalse(ticktick_mcp._source_timestamp_matches(
+            {**record, "senderName": "其他发言人"}, content
+        ))
+        legacy_summary = (
+            "来源：2026110班 · 高宇阳\\n"
+            "发送时间：2026年12月1日 19:19\\n\\n"
+            "执行要点：打印四六级准考证"
+        )
+        self.assertTrue(ticktick_mcp._source_timestamp_matches(record, legacy_summary))
 
     def test_read_only_audit_reports_existing_and_unmatched_without_writes(self):
         existing = {**self.record, "sourceMessages": [self.record["sourceMessage"]]}
