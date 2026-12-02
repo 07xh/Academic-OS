@@ -217,12 +217,12 @@ def _project_id(value):
     return None
 
 
-def _find_project_id(client, name):
+def _find_project_id(client, name, include_closed=False):
     projects = _items(client.call("list_projects", {"offset": 0, "limit": 100}))
     matches = [
         row for row in projects
         if isinstance(row, dict) and row.get("name") == name
-        and row.get("closed") is not True
+        and (include_closed or row.get("closed") is not True)
     ]
     if len(matches) > 1:
         raise TickTickError(f"滴答清单存在多个「{name}」项目；本轮停止，避免写错位置")
@@ -932,7 +932,7 @@ def sync_records(token, records, *, client_factory=Client):
     client = client_factory(token).connect()
     project_id = _ensure_target_project(client)
     columns = _ensure_target_columns(client, project_id)
-    legacy_project_id = _find_project_id(client, LEGACY_PROJECT)
+    legacy_project_id = _find_project_id(client, LEGACY_PROJECT, include_closed=True)
     project_ids = [project_id]
     if legacy_project_id and legacy_project_id != project_id:
         project_ids.append(legacy_project_id)

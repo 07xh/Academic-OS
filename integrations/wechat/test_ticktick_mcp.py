@@ -688,7 +688,7 @@ class TickTickMcpTests(unittest.TestCase):
 
         def factory(token):
             client = FakeClient(token)
-            client.projects.append({"id": "project-legacy", "name": ticktick_mcp.LEGACY_PROJECT})
+            client.projects.append({"id": "project-legacy", "name": ticktick_mcp.LEGACY_PROJECT, "closed": True})
             client.open_tasks = [
                 {
                     "id": "canonical", "projectId": "project-review", "status": 0,
@@ -732,7 +732,7 @@ class TickTickMcpTests(unittest.TestCase):
 
         def factory(token):
             client = FakeClient(token)
-            client.projects.append({"id": "project-legacy", "name": ticktick_mcp.LEGACY_PROJECT})
+            client.projects.append({"id": "project-legacy", "name": ticktick_mcp.LEGACY_PROJECT, "closed": True})
             client.open_tasks = [{
                 "id": "legacy-cet", "projectId": "project-legacy", "status": 0,
                 "title": "打印四级准考证",
@@ -784,7 +784,7 @@ class TickTickMcpTests(unittest.TestCase):
 
         def factory(token):
             client = FakeClient(token)
-            client.projects.append({"id": "project-legacy", "name": ticktick_mcp.LEGACY_PROJECT})
+            client.projects.append({"id": "project-legacy", "name": ticktick_mcp.LEGACY_PROJECT, "closed": True})
             client.completed_tasks = [{
                 "id": "completed-legacy", "projectId": "project-legacy",
                 "title": "打印四级准考证", "content": "来源：四级通知群\\n" + marker,
