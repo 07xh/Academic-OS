@@ -161,7 +161,7 @@ class ManagedSyncTests(unittest.TestCase):
                 patch.object(managed.bridge, "save_json") as save:
             managed.run(self.config, self.key, "preview")
 
-        preview.assert_called_once_with([record])
+        preview.assert_called_once_with([record], ticktick_token="wxu_" + "q" * 43)
         upload.assert_not_called()
         save.assert_not_called()
         self.assertEqual(history, [{"op": "poll", "groups": [

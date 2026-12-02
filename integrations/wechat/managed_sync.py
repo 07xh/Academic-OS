@@ -240,7 +240,7 @@ def run(config, secret, mode):
             records, _, notes = bridge.extract_groups(scan_config, secret, bridge.read_state())
             for note in notes:
                 print(note)
-            bridge.print_preview(records)
+            bridge.print_preview(records, ticktick_token=token)
             return 0
         report("running", pending)
         try:
