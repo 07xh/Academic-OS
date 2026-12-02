@@ -38,7 +38,8 @@ class FakeClient:
             self.projects.append(project)
             return project
         if name == "list_columns":
-            self.assertEqual(args, {"project_id": "project-wechat"})
+            if args != {"project_id": "project-wechat"}:
+                raise AssertionError("list_columns must target the canonical WeChat project")
             return {"result": list(self.columns)}
         if name == "list_tags":
             return {"result": list(self.tags)}
@@ -223,6 +224,20 @@ class TickTickMcpTests(unittest.TestCase):
         with self.assertRaisesRegex(ticktick_mcp.TickTickError, "未找到「微信读取」项目"):
             ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
         self.assertEqual(client_holder[0].created_projects, [])
+        self.assertEqual(client_holder[0].created, [])
+        self.assertFalse(any(name == "create_project" for name, _ in client_holder[0].calls))
+
+    def test_multiple_source_projects_fail_closed(self):
+        client_holder = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.projects.append({"id": "project-wechat-duplicate", "name": ticktick_mcp.SOURCE_PROJECT})
+            client_holder.append(client)
+            return client
+
+        with self.assertRaisesRegex(ticktick_mcp.TickTickError, "存在多个「微信读取」项目"):
+            ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
         self.assertEqual(client_holder[0].created, [])
         self.assertFalse(any(name == "create_project" for name, _ in client_holder[0].calls))
 
