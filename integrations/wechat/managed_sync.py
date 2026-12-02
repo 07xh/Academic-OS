@@ -236,11 +236,14 @@ def run(config, secret, mode):
             report("waiting")
             return 0
         scan_config = {**config, "chats": list(selected.values()), "senderRoles": policy["senderRoles"], "rules": policy["rules"], "scope": policy["scope"]}
-        if mode == "preview":
+        if mode in ("preview", "audit"):
             records, _, notes = bridge.extract_groups(scan_config, secret, bridge.read_state())
             for note in notes:
                 print(note)
-            bridge.print_preview(records)
+            if mode == "preview":
+                bridge.print_preview(records)
+            else:
+                bridge.audit_to_ticktick(scan_config, records)
             return 0
         report("running", pending)
         try:
