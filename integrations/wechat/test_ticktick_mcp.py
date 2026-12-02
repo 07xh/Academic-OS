@@ -994,12 +994,12 @@ class TickTickMcpTests(unittest.TestCase):
                 {
                     "id": "canonical-task", "projectId": "project-review", "status": 0,
                     "title": "提交高数作业",
-                    "content": source_line + "\n内容：周五前提交高数作业\n" + marker,
+                    "content": source_line + "\n内容：周五前提交高数作业",
                 },
                 {
                     "id": "legacy-task", "projectId": "legacy-active", "status": 0,
                     "title": "提交高数作业",
-                    "content": source_line + "\n内容：周五前提交高数作业",
+                    "content": source_line + "\n内容：周五前提交高数作业\n" + marker,
                 },
                 {
                     "id": "unrelated-copy", "projectId": "project-review", "status": 0,
