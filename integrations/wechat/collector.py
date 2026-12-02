@@ -1287,7 +1287,7 @@ def audit_to_ticktick(config: dict, records: list[dict]) -> dict:
         raise BridgeError(str(exc)) from None
     print(
         "滴答清单远端只读查重：已存在 {existing} 条，未匹配 {unmatched} 条，"
-        "需人工核对 {review} 条，共 {total} 条。".format(**result)
+        "需人工核对 {review} 条；发现历史同源副本 {duplicateCopies} 条，共 {total} 条。".format(**result)
     )
     state_labels = {"active": "进行中", "completed": "已完成", "abandoned": "已放弃"}
     for item in result["items"]:
@@ -1299,6 +1299,15 @@ def audit_to_ticktick(config: dict, records: list[dict]) -> dict:
             project = item.get("projectName") or "项目未知"
             state = state_labels.get(item.get("taskState"), "状态未知")
             print(f"· [已存在] {title} → {existing_title}（{project} / {state}）")
+            if item.get("duplicateCopies"):
+                copies = item.get("copies") if isinstance(item.get("copies"), list) else []
+                labels = "、".join(
+                    f"{copy.get('projectName', '项目未知')}#{str(copy.get('taskId') or '')[-6:]}"
+                    for copy in copies
+                )
+                print(
+                    f"  └ [历史副本 {item['duplicateCopies']} 条，未修改] {labels}"
+                )
         elif item["status"] == "unmatched":
             print(f"· [未匹配，暂不创建] {title}")
         else:

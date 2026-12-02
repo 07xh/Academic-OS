@@ -217,19 +217,29 @@ def _project_id(value):
     return None
 
 
-def _find_project_id(client, name, include_closed=False):
+def _find_project_ids(client, name, include_closed=False):
+    """Return every matching project ID; useful for read-only legacy archives."""
     projects = _items(client.call("list_projects", {"offset": 0, "limit": 100}))
-    matches = [
-        row for row in projects
-        if isinstance(row, dict) and row.get("name") == name
-        and (include_closed or row.get("closed") is not True)
-    ]
+    matches = []
+    for row in projects:
+        if not isinstance(row, dict) or row.get("name") != name:
+            continue
+        if not include_closed and row.get("closed") is True:
+            continue
+        project_id = row.get("id") or row.get("projectId") or row.get("project_id")
+        if not isinstance(project_id, (str, int)) or not str(project_id).strip():
+            raise TickTickError(f"滴答清单「{name}」项目缺少有效 ID；本轮停止")
+        value = str(project_id).strip()
+        if value not in matches:
+            matches.append(value)
+    return matches
+
+
+def _find_project_id(client, name, include_closed=False):
+    matches = _find_project_ids(client, name, include_closed=include_closed)
     if len(matches) > 1:
         raise TickTickError(f"滴答清单存在多个「{name}」项目；本轮停止，避免写错位置")
-    if not matches:
-        return None
-    project_id = matches[0].get("id") or matches[0].get("projectId") or matches[0].get("project_id")
-    return str(project_id).strip() if isinstance(project_id, (str, int)) and str(project_id).strip() else None
+    return matches[0] if matches else None
 
 
 def _ensure_target_project(client):
@@ -694,11 +704,12 @@ def _strip_internal_markers(content):
 
 
 def _find_existing_task(client, record, marker, open_tasks, completed_tasks, notice_marker="",
-                        target_project_id=None, legacy_project_id=None):
+                        target_project_id=None, legacy_project_ids=None):
     action = record.get("action") if record.get("action") in ("cancel", "reschedule", "correct") else "create"
     is_change = action != "create"
     task_marker = _task_marker(record.get("taskKey"))
     message_markers = _record_message_markers(record, marker)
+    legacy_project_id_set = {str(value) for value in (legacy_project_ids or [])}
     exact_target, exact_legacy = [], []
     semantic_target, semantic_legacy = [], []
     ambiguous = []
@@ -713,7 +724,9 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
         for row in rows:
             if not isinstance(row, dict):
                 continue
-            project_id = row.get("projectId") or target_project_id
+            project_id = str(row.get("projectId") or target_project_id or "")
+            if project_id != str(target_project_id or "") and project_id not in legacy_project_id_set:
+                continue
             content = str(row.get("content") or row.get("desc") or "")
             row_title = " ".join(str(row.get("title") or "").split()).casefold()
             subject = str(record.get("taskSubject") or "")
@@ -814,18 +827,54 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
     )
 
 
+def _source_copy_matches(record, marker, notice_marker, open_tasks, completed_tasks):
+    """Find exact source-linked copies across the canonical and all legacy projects."""
+    message_markers = _record_message_markers(record, marker)
+    found = {}
+    for rows, completed in ((open_tasks, False), (completed_tasks, True)):
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            content = str(row.get("content") or row.get("desc") or "")
+            marker_match = (
+                any(value in content for value in message_markers)
+                or bool(notice_marker and notice_marker in content)
+            )
+            chat = _normalise_source_text(record.get("chatLabel"))
+            sender = _normalise_source_text(record.get("senderName"))
+            sender = re.sub(r"^编号", "", sender)
+            source_identity_match = bool(chat) and any(
+                "来源" in _normalise_source_text(line)
+                and chat in _normalise_source_text(line)
+                and (not sender or sender in _normalise_source_text(line))
+                for line in content.splitlines()[:20]
+            )
+            source_match = (
+                _source_timestamp_matches(record, content)
+                or (source_identity_match and _source_text_matches(record, content))
+            )
+            if not marker_match and not source_match:
+                continue
+            task_id = row.get("id") or row.get("taskId")
+            project_id = row.get("projectId")
+            key = str(task_id or f"{project_id}:{row.get('title') or ''}")
+            found[key] = {**row, "_xiaoxuCompleted": completed}
+    return list(found.values())
+
+
 def audit_records(token, records, *, client_factory=Client):
     """Read-only remote deduplication audit; never creates or updates TickTick data."""
     if not records:
-        return {"existing": 0, "unmatched": 0, "review": 0, "total": 0, "items": []}
+        return {"existing": 0, "unmatched": 0, "review": 0, "duplicateCopies": 0,
+                "total": 0, "items": []}
     client = client_factory(token).connect()
     target_project_id = _find_project_id(client, TARGET_PROJECT)
     if not target_project_id:
         raise TickTickError("未找到唯一的「微信读取」项目；只读查重已停止")
-    legacy_project_id = _find_project_id(client, LEGACY_PROJECT, include_closed=True)
-    project_ids = [target_project_id]
-    if legacy_project_id and legacy_project_id != target_project_id:
-        project_ids.append(legacy_project_id)
+    legacy_project_ids = _find_project_ids(client, LEGACY_PROJECT, include_closed=True)
+    legacy_project_ids = [value for value in legacy_project_ids if value != target_project_id]
+    legacy_project_id_set = set(legacy_project_ids)
+    project_ids = [target_project_id, *legacy_project_ids]
     now = datetime.now(timezone.utc)
     start = (now - timedelta(days=365)).isoformat(timespec="seconds")
     end = (now + timedelta(days=1)).isoformat(timespec="seconds")
@@ -838,7 +887,7 @@ def audit_records(token, records, *, client_factory=Client):
         "client_timezone": CLIENT_TZ,
     }))
     items = []
-    counts = {"existing": 0, "unmatched": 0, "review": 0}
+    counts = {"existing": 0, "unmatched": 0, "review": 0, "duplicateCopies": 0}
     for record in records:
         title = str(record.get("title") or "").strip()
         message_key = record.get("messageKey")
@@ -852,7 +901,7 @@ def audit_records(token, records, *, client_factory=Client):
         try:
             existing = _find_existing_task(
                 client, record, marker, open_tasks, completed_tasks, notice_marker,
-                target_project_id=target_project_id, legacy_project_id=legacy_project_id,
+                target_project_id=target_project_id, legacy_project_ids=legacy_project_ids,
             )
         except TickTickError as exc:
             items.append({"status": "review", "title": title, "reason": str(exc)})
@@ -862,22 +911,46 @@ def audit_records(token, records, *, client_factory=Client):
             items.append({"status": "unmatched", "title": title})
             counts["unmatched"] += 1
             continue
-        project_id = existing.get("projectId") or target_project_id
-        project_name = (
-            LEGACY_PROJECT if legacy_project_id and project_id == legacy_project_id
-            else TARGET_PROJECT
-        )
+        project_id = str(existing.get("projectId") or target_project_id)
+        project_name = LEGACY_PROJECT if project_id in legacy_project_id_set else TARGET_PROJECT
         if existing.get("_xiaoxuCompleted") is True or existing.get("status") == 2:
             task_state = "completed"
         elif existing.get("status") == -1:
             task_state = "abandoned"
         else:
             task_state = "active"
+        copies = _source_copy_matches(
+            record, marker, notice_marker, open_tasks, completed_tasks
+        )
+        existing_id = str(existing.get("id") or existing.get("taskId") or "")
+        if existing_id and not any(
+            str(row.get("id") or row.get("taskId") or "") == existing_id for row in copies
+        ):
+            copies.append(existing)
+        copy_items = []
+        for row in copies:
+            row_project_id = str(row.get("projectId") or target_project_id)
+            row_status = row.get("status")
+            row_state = (
+                "completed" if row.get("_xiaoxuCompleted") is True or row_status == 2
+                else "abandoned" if row_status == -1
+                else "active"
+            )
+            copy_items.append({
+                "projectName": LEGACY_PROJECT if row_project_id in legacy_project_id_set else TARGET_PROJECT,
+                "projectId": row_project_id,
+                "taskId": str(row.get("id") or row.get("taskId") or ""),
+                "title": str(row.get("title") or "（无标题）"),
+                "taskState": row_state,
+            })
+        duplicate_copies = max(0, len(copy_items) - 1)
+        counts["duplicateCopies"] += duplicate_copies
         items.append({
             "status": "existing", "title": title,
             "existingTitle": str(existing.get("title") or "（无标题）"),
             "projectName": project_name, "taskState": task_state,
-            "taskId": str(existing.get("id") or existing.get("taskId") or ""),
+            "taskId": existing_id, "duplicateCopies": duplicate_copies,
+            "copies": copy_items,
         })
         counts["existing"] += 1
     return {**counts, "total": len(records), "items": items}
@@ -1057,10 +1130,9 @@ def sync_records(token, records, *, client_factory=Client):
     client = client_factory(token).connect()
     project_id = _ensure_target_project(client)
     columns = _ensure_target_columns(client, project_id)
-    legacy_project_id = _find_project_id(client, LEGACY_PROJECT, include_closed=True)
-    project_ids = [project_id]
-    if legacy_project_id and legacy_project_id != project_id:
-        project_ids.append(legacy_project_id)
+    legacy_project_ids = _find_project_ids(client, LEGACY_PROJECT, include_closed=True)
+    legacy_project_ids = [value for value in legacy_project_ids if value != project_id]
+    project_ids = [project_id, *legacy_project_ids]
 
     _ensure_review_tags(client)
     now = datetime.now(timezone.utc)
@@ -1088,14 +1160,13 @@ def sync_records(token, records, *, client_factory=Client):
         column_id = columns[column_name]
         existing = _find_existing_task(
             client, record, marker, open_tasks, completed_tasks, notice_marker,
-            target_project_id=project_id, legacy_project_id=legacy_project_id,
+            target_project_id=project_id, legacy_project_ids=legacy_project_ids,
         )
         if existing is not None:
             duplicates += 1
             existing_project = existing.get("projectId")
             if (
-                legacy_project_id
-                and existing_project == legacy_project_id
+                existing_project in legacy_project_ids
                 and (
                     existing.get("_xiaoxuCompleted") is True
                     or existing.get("status") in (None, 0)
@@ -1107,7 +1178,7 @@ def sync_records(token, records, *, client_factory=Client):
                 )
                 updated += 1
             elif (
-                existing_project != legacy_project_id
+                existing_project not in legacy_project_ids
                 and existing.get("_xiaoxuCompleted") is not True
                 and existing.get("status") in (None, 0)
             ):
