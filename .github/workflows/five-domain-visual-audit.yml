@@ -7,6 +7,8 @@ on:
     paths:
       - 'public/index.html'
       - 'public/xiaoxu-*.css'
+      - 'public/xiaoxu-*.js'
+      - 'tests/e2e/**'
       - 'public/xiaoxu-web-router.js'
       - 'tests/e2e/xiaoxu-five-domain-visual-audit.spec.mjs'
       - 'playwright.config.mjs'
