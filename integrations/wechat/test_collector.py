@@ -549,6 +549,39 @@ class CollectorTests(TestCase):
                 bridge.STATE = old_state
 
 
+
+    def test_preview_marks_create_as_pending_remote_dedup(self):
+        lines = bridge.preview_lines([{
+            "title": "打印四六级准考证",
+            "action": "create",
+            "deadline": {"precision": "unknown"},
+        }])
+        self.assertIn("[待远端查重]", lines[0])
+        self.assertNotIn("[新任务]", lines[0])
+
+    def test_audit_command_does_not_sync_or_advance_cursor(self):
+        cfg = {
+            "chats": ["课程群"], "site": "https://dorm-os-dk9.pages.dev",
+            "deviceId": "wxd_" + "a" * 24, "tokenDpapi": "ignored",
+            "hmacDpapi": "ignored", "ticktickTokenDpapi": "ignored",
+        }
+        row = {"candidateKey": "a" * 43, "messageKey": "m" * 43,
+               "title": "提交实验报告", "sentAt": "2026-11-04 12:00:00"}
+        with (
+            patch("managed_sync.local_settings", return_value=None),
+            patch.object(bridge, "load_config", return_value=cfg),
+            patch.object(bridge, "opened", return_value=b"private-hmac"),
+            patch.object(bridge, "read_state", return_value={}),
+            patch.object(bridge, "extract_groups", return_value=([row], {"课程群": 1000}, [])),
+            patch.object(bridge, "audit_to_ticktick") as audit,
+            patch.object(bridge, "sync_to_ticktick") as sync,
+            patch.object(bridge, "save_json") as save,
+        ):
+            self.assertEqual(bridge.main(["audit"]), 0)
+        audit.assert_called_once_with(cfg, [row])
+        sync.assert_not_called()
+        save.assert_not_called()
+
     def test_sensitive_link_params_rejected(self):
         # Credential-style query/fragment parameters never reach the cloud.
         self.assertEqual(
