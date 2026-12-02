@@ -88,7 +88,7 @@ test('five-domain pages render real local state cleanly at desktop, tablet and p
     await expect(page.locator('[data-home-widget="tasks"]')).toContainText('视觉验收：高数作业');
     await expect(page.locator('.x-v7-home-notices')).toBeVisible();
     await expect(page.locator('.x-v7-home-notices [role="status"]')).toContainText('当前无法读取学校官网');
-    const workbenchColumns = await page.locator('.xu-workbench-grid').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(/\\s+/).length);
+    const workbenchColumns = await page.locator('.xu-workbench-grid').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(/\s+/).length);
     expect(workbenchColumns).toBe(viewport.width >= 960 ? 2 : 1);
     await assertPageFits(page, viewport.width);
     await capture(page, testInfo, '01-dashboard-' + suffix);
@@ -105,7 +105,7 @@ test('five-domain pages render real local state cleanly at desktop, tablet and p
     const weekGrid = page.locator('.v42-week-grid');
     await expect(weekGrid.locator('.v42-day-card')).toHaveCount(7);
     await expect(weekGrid).toContainText('视觉验收：高等数学');
-    const weekColumns = await weekGrid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(/\\s+/).length);
+    const weekColumns = await weekGrid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(/\s+/).length);
     const expectedWeekColumns = viewport.width <= 480 ? 1 : viewport.width <= 790 ? 2 : viewport.width <= 1300 ? 4 : 7;
     expect(weekColumns).toBe(expectedWeekColumns);
     await assertPageFits(page, viewport.width);
