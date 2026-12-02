@@ -33,10 +33,9 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
 
       - name: Install project dependencies
-        run: npm ci
+        run: npm install --no-audit --no-fund --ignore-scripts
 
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
@@ -49,6 +48,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: five-domain-visual-audit
-          path: test-results/**/*.png
-          if-no-files-found: warn
+          path: test-results/**/visual-audit/*.png
+          if-no-files-found: error
           retention-days: 7
