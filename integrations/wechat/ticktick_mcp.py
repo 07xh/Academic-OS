@@ -422,6 +422,82 @@ def _same_task_cycle(record, existing):
     return same_source
 
 
+def _source_chat_matches(content, chat_label):
+    """Match the visible source group in both reader and assistant-formatted tasks."""
+    target = _normalise_source_text(chat_label)
+    if not target:
+        return False
+    for line in str(content or "").splitlines():
+        plain = re.sub(r"[*`]", "", line)
+        match = re.search(r"来源\s*[：:]\s*(.*?)\s*[·•]", plain)
+        if match and _normalise_source_text(match.group(1)) == target:
+            return True
+    return False
+
+
+def _minute_stamp(value):
+    match = re.search(
+        r"(20\d{2})[-年](\d{1,2})[-月](\d{1,2})日?\s*(\d{1,2}):(\d{2})",
+        str(value or ""),
+    )
+    if not match:
+        return ""
+    year, month, day, hour, minute = (int(part) for part in match.groups())
+    return f"{year:04d}-{month:02d}-{day:02d} {hour:02d}:{minute:02d}"
+
+
+def _source_time_matches(content, record):
+    expected = _minute_stamp(record.get("sentAt"))
+    if not expected:
+        return False
+    for line in str(content or "").splitlines():
+        plain = re.sub(r"[*`]", "", line)
+        if re.search(r"发送时间\s*[：:]", plain):
+            value = re.split(r"发送时间\s*[：:]", plain, maxsplit=1)[1]
+            if _minute_stamp(value) == expected:
+                return True
+        if re.search(r"来源\s*[：:]", plain):
+            parts = plain.split("·")
+            if len(parts) >= 3 and _minute_stamp(parts[-1]) == expected:
+                return True
+    return False
+
+
+def _source_similarity(record, content):
+    """Measure source-text coverage without storing message IDs or hashes in tasks."""
+    normalized_content = _normalise_source_text(content)
+    source_messages = record.get("sourceMessages")
+    candidates = list(source_messages[:8]) if isinstance(source_messages, list) else []
+    candidates.extend((record.get("sourceMessage"), record.get("title")))
+    best = 0.0
+    for value in candidates:
+        normalized = _normalise_source_text(value)
+        if len(normalized) < 20:
+            continue
+        bigrams = {normalized[index:index + 2] for index in range(len(normalized) - 1)}
+        if not bigrams:
+            continue
+        coverage = sum(1 for gram in bigrams if gram in normalized_content) / len(bigrams)
+        best = max(best, coverage)
+    return best
+
+
+def _source_identity_matches(record, content, existing):
+    chat_label = record.get("chatLabel") or ""
+    if not _source_chat_matches(content, chat_label):
+        return False
+    similarity = _source_similarity(record, content)
+    if similarity < 0.25:
+        return False
+    # Exact group + minute + strong source overlap identifies the same message
+    # even if a later organizer has rewritten the task body or due date.
+    if _source_time_matches(content, record) and similarity >= 0.40:
+        return True
+    # Reposted notices with a different send time still map to the same task
+    # only when the source subject and assignment cycle agree.
+    return _same_task_cycle(record, {**existing, "content": content})
+
+
 def _safe_links(value):
     """Keep only short HTTPS links without embedded credentials or secret-like parameters."""
     if not isinstance(value, list):
@@ -579,7 +655,7 @@ def _task_priority(record):
     return value if type(value) is int and value in (0, 1, 3, 5) else 0
 
 
-def _format_markdown_content(record, marker, notice_marker=""):
+def _format_markdown_content(record):
     chat = _markdown_text(record.get("chatLabel") or "已授权微信群", 80)
     sender = _markdown_text(record.get("senderName") or "发言人未识别", 80)
     sent_at = _markdown_text(record.get("sentAt") or "", 40)
@@ -626,24 +702,13 @@ def _format_markdown_content(record, marker, notice_marker=""):
     resources = _resource_lines(record)
     if resources:
         lines.extend(["", "资料：", *resources])
-
-    markers = _record_message_markers(record, marker)
-    for value in (
-        notice_marker,
-        _task_marker(record.get("taskKey")),
-        _chat_marker(record.get("chatKey")),
-    ):
-        if value and value not in markers:
-            markers.append(value)
-    marker_block = "\n\n" + "\n".join(markers)
-    body = "\n".join(lines)
-    body = body[:max(0, 6000 - len(marker_block))]
-    return body.rstrip() + marker_block
+    return "\n".join(lines)[:6000].rstrip()
 
 
 def _find_existing_task(client, record, marker, open_tasks, completed_tasks, notice_marker=""):
     title = " ".join(str(record.get("title") or "").split()).casefold()
     subject = str(record.get("taskSubject") or "")
+    subject_compact = _normalise_source_text(subject)
     action = record.get("action") if record.get("action") in ("cancel", "reschedule", "correct") else "create"
     is_change = action != "create"
     quoted_followup = record.get("quotedFollowup") is True
@@ -654,20 +719,19 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
     exact_matches = []
     task_matches = []
     ambiguous_task_matches = []
+    chat_label = _markdown_text(record.get("chatLabel") or "已授权微信群", 80)
 
-    def matches_source(content):
+    def matches_source(content, item):
         return (
             any(value in content for value in message_markers)
             or bool(notice_marker and notice_marker in content)
+            or _source_identity_matches(record, content, item)
         )
 
     def add_task_match(row, detail, completed, *, legacy=False, fail_if_cycle_unknown=False):
         item = {**row, **(detail or {}), "_xiaoxuCompleted": completed}
         if legacy:
             item["_xiaoxuLegacyMatch"] = True
-        # Changes and quoted follow-ups must locate the original occurrence,
-        # even when its due date has changed. Ordinary creates only match the
-        # same assignment cycle; a different due date remains a new task.
         if is_change or quoted_followup or _same_task_cycle(record, item):
             task_matches.append(item)
         elif fail_if_cycle_unknown:
@@ -682,9 +746,6 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
                 candidate_day and existing_day and candidate_day != existing_day
             )
             if not clearly_different_cycle:
-                # A stable task key proves the same semantic task, but without
-                # two different, explicit due dates we cannot safely call this
-                # a new cycle. Stop rather than create a possible duplicate.
                 ambiguous_task_matches.append(item)
 
     for rows, completed in ((open_tasks, False), (completed_tasks, True)):
@@ -692,8 +753,10 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
             if not isinstance(row, dict):
                 continue
             content = str(row.get("content") or row.get("desc") or "")
-            if matches_source(content):
-                exact_matches.append({**row, "_xiaoxuCompleted": completed})
+            if matches_source(content, row):
+                exact_matches.append({
+                    **row, "_xiaoxuCompleted": completed, "_xiaoxuOriginMatch": True
+                })
                 continue
             if match_task_key and task_marker in content:
                 detail = None
@@ -704,7 +767,6 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
                         key: value for key, value in (detail or {}).items()
                         if value not in (None, "")
                     }
-                    item = {**row, **detail, "_xiaoxuCompleted": completed}
                 add_task_match(
                     row, detail, completed, fail_if_cycle_unknown=not (is_change or quoted_followup)
                 )
@@ -712,7 +774,11 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
 
             row_title = " ".join(str(row.get("title") or "").split()).casefold()
             same_subject = bool(subject) and _normalise_task_subject(row_title) == subject
-            same_identity = (title and row_title == title) or same_subject
+            normalized_content = _normalise_source_text(content)
+            subject_in_content = bool(
+                len(subject_compact) >= 4 and subject_compact in normalized_content
+            )
+            same_identity = (title and row_title == title) or same_subject or subject_in_content
             if not same_identity:
                 continue
 
@@ -727,8 +793,10 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
                 if value not in (None, "")
             }
             merged = {**row, **detail}
-            if matches_source(detail_content):
-                exact_matches.append({**merged, "_xiaoxuCompleted": completed})
+            if matches_source(detail_content, merged):
+                exact_matches.append({
+                    **merged, "_xiaoxuCompleted": completed, "_xiaoxuOriginMatch": True
+                })
                 continue
             if match_task_key and task_marker in detail_content:
                 add_task_match(
@@ -736,11 +804,9 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
                 )
                 continue
 
-            chat_label = _markdown_text(record.get("chatLabel") or "已授权微信群", 80)
-            legacy_chat_marker = "来源：" + chat_label + " ·"
             same_chat = bool(
                 (chat_marker and chat_marker in detail_content)
-                or legacy_chat_marker in detail_content
+                or _source_chat_matches(detail_content, chat_label)
             )
             if same_chat:
                 add_task_match(
@@ -748,19 +814,16 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
                     fail_if_cycle_unknown=not (is_change or quoted_followup),
                 )
 
-    # Exact source/notice identifiers are unambiguous and take precedence.
     if len(exact_matches) == 1:
         return exact_matches[0]
     if len(exact_matches) > 1:
         raise TickTickError(
-            "同一微信消息/通知已匹配到多个滴答任务；为避免继续重复创建，本轮已停止，请人工核对"
+            "同一微信来源已匹配到多个滴答任务；为避免继续重复创建，本轮已停止，请人工核对"
         )
-
     if ambiguous_task_matches:
         raise TickTickError(
             "同一事项已存在但无法确认是否属于同一截止周期；为避免重复创建，本轮已停止，请人工核对"
         )
-
     if task_matches:
         active = [
             item for item in task_matches
@@ -792,16 +855,19 @@ def _append_missing_resources(client, existing, record, marker, notice_marker=""
     content = str(detail.get("content") or detail.get("desc") or "")
     message_markers = _record_message_markers(record, marker)
     task_marker = task_marker or _task_marker(record.get("taskKey"))
-    chat_marker = _chat_marker(record.get("chatKey"))
     match_markers = [*message_markers, notice_marker, task_marker]
+    origin_match = existing.get("_xiaoxuOriginMatch") is True
     legacy_match = existing.get("_xiaoxuLegacyMatch") is True
-    if not content or (not any(value and value in content for value in match_markers) and not legacy_match):
+    has_legacy_marker = any(value and value in content for value in match_markers)
+    if not content or not (has_legacy_marker or origin_match or legacy_match):
         expanded = _task_detail(client, existing)
         if not expanded:
             return False
         detail = {**existing, **expanded}
         content = str(detail.get("content") or detail.get("desc") or "")
-    if not content or (not any(value and value in content for value in match_markers) and not legacy_match):
+        origin_match = origin_match or _source_identity_matches(record, content, detail)
+        has_legacy_marker = any(value and value in content for value in match_markers)
+    if not content or not (has_legacy_marker or origin_match or legacy_match):
         return False
 
     marker_prefixes = (SOURCE_MARKER, "【校序微信通知ID:", TASK_KEY_MARKER, CHAT_KEY_MARKER)
@@ -814,17 +880,7 @@ def _append_missing_resources(client, existing, record, marker, notice_marker=""
         if not line.strip().startswith(marker_prefixes)
     ]
     body = "\n".join(body_lines).rstrip()
-    new_markers = [value for value in match_markers if value and value not in content]
-    if chat_marker and chat_marker not in content:
-        new_markers.append(chat_marker)
 
-    additions = []
-    action = record.get("action") if record.get("action") in ("create", "cancel", "reschedule", "correct") else "create"
-    action_labels = {
-        "reschedule": "延期/改期",
-        "cancel": "取消",
-        "correct": "更正",
-    }
     source_messages = record.get("sourceMessages")
     if not isinstance(source_messages, list) or not source_messages:
         source_messages = [record.get("sourceMessage") or record.get("title") or ""]
@@ -832,14 +888,22 @@ def _append_missing_resources(client, existing, record, marker, notice_marker=""
         _markdown_text(item, 500) for item in source_messages[:8] if str(item or "").strip()
     ]
     new_source_messages = [item for item in source_messages if item and item not in body]
-
-    if action in action_labels and new_markers:
-        additions.append(
-            f"变更记录（{action_labels[action]}）：{_markdown_text(record.get('sentAt') or '', 40)}"
-        )
-        additions.extend(new_source_messages)
+    action = record.get("action") if record.get("action") in ("create", "cancel", "reschedule", "correct") else "create"
+    action_labels = {
+        "reschedule": "延期/改期",
+        "cancel": "取消",
+        "correct": "更正",
+    }
+    additions = []
+    if action in action_labels:
+        change_line = f"变更记录（{action_labels[action]}）：{_markdown_text(record.get('sentAt') or '', 40)}"
+        if change_line not in body:
+            additions.append(change_line)
+            additions.extend(new_source_messages)
         if action == "cancel":
-            additions.append("原任务未自动删除或标记完成，请人工核对是否确实取消。")
+            cancel_note = "原任务未自动删除或标记完成，请人工核对是否确实取消。"
+            if cancel_note not in body:
+                additions.append(cancel_note)
         else:
             deadline = record.get("deadline")
             due = _due_date(deadline)
@@ -850,8 +914,10 @@ def _append_missing_resources(client, existing, record, marker, notice_marker=""
                 elif not old_due:
                     additions.append("新截止日期：" + due[:10])
             elif isinstance(deadline, dict) and deadline.get("precision") == "ambiguous":
-                additions.append("新日期待确认：" + _markdown_text(deadline.get("expression") or "时间范围不明确", 40))
-    elif new_markers and (new_source_messages or not legacy_match):
+                ambiguous_line = "新日期待确认：" + _markdown_text(deadline.get("expression") or "时间范围不明确", 40)
+                if ambiguous_line not in body:
+                    additions.append(ambiguous_line)
+    elif new_source_messages and not origin_match:
         sent_at = _markdown_text(record.get("sentAt") or "", 40)
         source = "；".join(new_source_messages[:4])
         line = "再次通知：" + sent_at + (" · " + source if source else "")
@@ -868,16 +934,13 @@ def _append_missing_resources(client, existing, record, marker, notice_marker=""
     priority_reason = _markdown_text(record.get("priorityReason") or "", 60)
     if priority_update and priority_reason and ("优先级依据：" + priority_reason) not in body:
         additions.append("优先级依据：" + priority_reason)
-    if not new_markers and not additions and not priority_update:
+    if not additions and not priority_update and not existing_marker_lines:
         return False
 
     new_body = body
     if additions:
         new_body = (new_body + "\n\n" if new_body else "") + "\n".join(additions)
-    all_markers = list(dict.fromkeys(existing_marker_lines + new_markers))
-    marker_block = "\n\n" + "\n".join(all_markers) if all_markers else ""
-    max_body = max(0, 6000 - len(marker_block))
-    updated_content = new_body[:max_body].rstrip() + marker_block
+    updated_content = new_body[:6000].rstrip()
 
     task = {"id": str(task_id), "content": updated_content, "kind": "TEXT"}
     if priority_update:
@@ -962,7 +1025,7 @@ def sync_records(token, records, *, client_factory=Client):
                         if "dueDate" in existing:
                             row["dueDate"] = existing["dueDate"]
             continue
-        content = _format_markdown_content(record, marker, notice_marker)
+        content = _format_markdown_content(record)
         action = record.get("action") if record.get("action") in ("create", "cancel", "reschedule", "correct") else "create"
         action_prefixes = {
             "cancel": "【取消通知待审核】",
