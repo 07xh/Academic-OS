@@ -919,8 +919,8 @@ class TickTickMcpTests(unittest.TestCase):
             {**record, "senderName": "其他发言人"}, content
         ))
         legacy_summary = (
-            "来源：2026110班 · 高宇阳\\n"
-            "发送时间：2026年12月1日 19:19\\n\\n"
+            "来源：2026110班 · 高宇阳\n"
+            "发送时间：2026年12月1日 19:19\n\n"
             "执行要点：打印四六级准考证"
         )
         self.assertTrue(ticktick_mcp._source_timestamp_matches(record, legacy_summary))
