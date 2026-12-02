@@ -137,7 +137,7 @@ class TickTickMcpTests(unittest.TestCase):
             "http://school.example/insecure",
         ]), ["https://school.example/report"])
 
-    def test_creates_task_in_dedicated_review_project(self):
+    def test_creates_task_in_canonical_wechat_reading_project(self):
         result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=self.factory)
         self.assertEqual(result, {"created": 1, "updated": 0, "duplicates": 0, "total": 1})
         task = self.clients[0].created[0]
@@ -803,6 +803,53 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertNotIn("dueDate", update)
         self.assertNotIn("【校序微信消息ID:", update["content"])
 
+
+    def test_abandoned_legacy_task_without_internal_markers_is_not_recreated(self):
+        source = "学姐给我们找的去年的期末高数卷子 同学们私下看看就好不要乱传啦"
+        record = {
+            **self.record,
+            "messageKey": "legacy-no-marker-message",
+            "taskSubject": source,
+            "title": source,
+            "chatLabel": "110警察小分队",
+            "sourceMessage": source,
+            "sourceMessages": [source],
+            "deadline": {"precision": "unknown"},
+        }
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.projects.append({
+                "id": "project-legacy",
+                "name": ticktick_mcp.LEGACY_PROJECT,
+                "closed": True,
+            })
+            client.open_tasks = [{
+                "id": "abandoned-no-marker",
+                "projectId": "project-legacy",
+                "status": -1,
+                "title": source,
+                "content": (
+                    "来源：110警察小分队 · 袁钰洁 · 2026-12-01 19:06:31\n\n"
+                    f"内容：{source}\n\n"
+                    "已合并到「微信读取」中的对应任务；此记录仅作历史保留。"
+                ),
+            }]
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["updated"], 0)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(clients[0].created, [])
+        self.assertFalse(any(name == "update_task" for name, _ in clients[0].calls))
+        filter_call = next(args for name, args in clients[0].calls if name == "filter_tasks")
+        self.assertEqual(
+            filter_call["filter"]["projectIds"],
+            ["project-review", "project-legacy"],
+        )
 
     def test_abandoned_legacy_task_stays_archived_and_is_not_recreated(self):
         record = {
