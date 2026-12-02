@@ -138,6 +138,39 @@ class TickTickMcpTests(unittest.TestCase):
             "http://school.example/insecure",
         ]), ["https://school.example/report"])
 
+    def test_assistant_formatted_existing_task_is_matched_without_internal_ids(self):
+        record = {
+            **self.record,
+            "taskSubject": "高数作业",
+            "sourceMessages": ["周五前提交高数作业"],
+        }
+        client_holder = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.open_tasks = [{
+                "id": "assistant-task",
+                "projectId": "project-wechat",
+                "status": 0,
+                "title": "完成高数作业并提交",
+                "dueDate": "2026-12-04T23:59:00+08:00",
+                "content": (
+                    "**来源**：`高数课程群` · 张老师\\n"
+                    "**发送时间**：2026年11月30日 18:00\\n"
+                    "### 执行要点\\n完成高数作业\\n"
+                    "### 微信原文\\n> 周五前提交高数作业"
+                ),
+            }]
+            client_holder.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(result["updated"], 0)
+        self.assertEqual(client_holder[0].created, [])
+        self.assertFalse(any(name == "update_task" for name, _ in client_holder[0].calls))
+
     def test_creates_task_in_single_wechat_project_and_category_column(self):
         result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=self.factory)
         self.assertEqual(result, {"created": 1, "updated": 0, "duplicates": 0, "total": 1})
@@ -151,7 +184,8 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertIn("内容：周五前提交高数作业", task["content"])
         self.assertIn("[打开链接](https://school.example/report)", task["content"])
         self.assertNotIn("access_token=secret", task["content"])
-        self.assertIn(ticktick_mcp._marker("stable-message-hash"), task["content"])
+        for internal_marker in ("校序微信消息ID", "校序微信通知ID", "校序微信任务键", "校序微信群键"):
+            self.assertNotIn(internal_marker, task["content"])
         self.assertEqual(task["dueDate"], "2026-12-04T23:59:00+08:00")
         self.assertNotIn("状态：待人工确认", task["content"])
         names = [name for name, _ in self.clients[0].calls]
@@ -193,8 +227,8 @@ class TickTickMcpTests(unittest.TestCase):
         task = self.clients[0].created[0]
         self.assertIn("日期待确认：下周", task["content"])
         self.assertNotIn("dueDate", task)
-        self.assertIn(ticktick_mcp._task_marker(record["taskKey"]), task["content"])
-        self.assertIn(ticktick_mcp._chat_marker(record["chatKey"]), task["content"])
+        self.assertNotIn("校序微信任务键", task["content"])
+        self.assertNotIn("校序微信群键", task["content"])
 
     def test_creates_permanent_source_tag_when_missing(self):
         clients = []
@@ -358,7 +392,7 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertIn(chr(96) + "高数作业模板.docx" + chr(96) + "（Word · 本机已找到 · 2 KB）", task["content"])
         self.assertIn("摘要：实验需要测量电压", task["content"])
         self.assertNotIn("补充资料：", task["content"])
-        self.assertIn(ticktick_mcp._marker(record["messageKey"]), task["content"])
+        self.assertNotIn("校序微信消息ID", task["content"])
 
     def test_late_attachment_updates_only_content_of_existing_open_task(self):
         record = {
@@ -444,8 +478,8 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(result["updated"], 1)
         update_call = next(args for name, args in clients[0].calls if name == "update_task")
         self.assertIn("再次通知：", update_call["task"]["content"])
-        self.assertIn(ticktick_mcp._marker(record["messageKey"]), update_call["task"]["content"])
-        self.assertIn(notice_marker, update_call["task"]["content"])
+        self.assertNotIn("校序微信消息ID", update_call["task"]["content"])
+        self.assertNotIn("校序微信通知ID", update_call["task"]["content"])
         self.assertNotIn("title", update_call["task"])
 
     def test_reschedule_notice_updates_existing_task_and_keeps_history(self):
@@ -491,10 +525,8 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertIn("变更记录（延期/改期）", update["content"])
         self.assertIn("截止日期调整：2026-12-04 → 2026-12-07", update["content"])
         self.assertIn("更正：高数作业截止日期改为2026年12月7日", update["content"])
-        self.assertIn(ticktick_mcp._marker("new-message-key"), update["content"])
-        self.assertIn(ticktick_mcp._marker("new-followup-key"), update["content"])
-        self.assertIn(task_marker, update["content"])
-        self.assertIn(chat_marker, update["content"])
+        for internal_marker in ("校序微信消息ID", "校序微信通知ID", "校序微信任务键", "校序微信群键"):
+            self.assertNotIn(internal_marker, update["content"])
         self.assertNotIn("title", update)
         self.assertNotIn("status", update)
 
@@ -610,7 +642,7 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(result["updated"], 1)
         update = next(args for name, args in clients[0].calls if name == "update_task")
         self.assertEqual(update["task_id"], "original-task")
-        self.assertIn(ticktick_mcp._marker("quoted-followup-message"), update["task"]["content"])
+        self.assertNotIn("校序微信消息ID", update["task"]["content"])
         self.assertIn("再次通知：", update["task"]["content"])
         self.assertIn("补充：请使用新的实验报告模板", update["task"]["content"])
 
@@ -707,6 +739,7 @@ class TickTickMcpTests(unittest.TestCase):
             "sourceMessage": "下周五前提交高数作业",
             "sourceMessages": ["下周五前提交高数作业"],
             "deadline": {"precision": "date", "date": "2026-12-11"},
+            "sentAt": "2026-12-01 18:05:00",
         }
         third = ticktick_mcp.sync_records("x" * 32, [next_cycle], client_factory=factory)
         self.assertEqual(third["created"], 1)
@@ -755,7 +788,7 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(len(clients[0].created), 0)
         update = next(args for name, args in clients[0].calls if name == "update_task")
         self.assertEqual(update["task_id"], "original-task")
-        self.assertIn(ticktick_mcp._marker("new-message-id"), update["task"]["content"])
+        self.assertNotIn("校序微信消息ID", update["task"]["content"])
 
     def test_same_source_text_matches_even_if_replayed_deadline_is_missing(self):
         task_key = "t" * 43
@@ -847,11 +880,9 @@ class TickTickMcpTests(unittest.TestCase):
         result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
         self.assertEqual(result["created"], 0)
         self.assertEqual(result["duplicates"], 1)
-        self.assertEqual(result["updated"], 1)
+        self.assertEqual(result["updated"], 0)
         self.assertEqual(len(clients[0].created), 0)
-        update = next(args for name, args in clients[0].calls if name == "update_task")
-        self.assertIn(ticktick_mcp._marker(record["messageKey"]), update["task"]["content"])
-        self.assertIn(ticktick_mcp._task_marker(task_key), update["task"]["content"])
+        self.assertFalse(any(name == "update_task" for name, _ in clients[0].calls))
 
     def test_completed_same_task_cycle_is_not_recreated(self):
         task_key = "t" * 43
@@ -1009,9 +1040,9 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(result["duplicates"], 1)
         self.assertEqual(result["updated"], 1)
         update = next(args["task"] for name, args in clients[0].calls if name == "update_task")
-        self.assertIn(ticktick_mcp._task_marker(task_key), update["content"])
-        self.assertIn(ticktick_mcp._chat_marker(chat_key), update["content"])
-        self.assertIn(ticktick_mcp._marker("upgrade-message-key"), update["content"])
+        self.assertNotIn("校序微信消息ID", update["content"])
+        self.assertNotIn("校序微信任务键", update["content"])
+        self.assertNotIn("校序微信群键", update["content"])
 
     def test_missing_create_id_fails_closed(self):
         class BadClient(FakeClient):
