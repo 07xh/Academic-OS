@@ -603,6 +603,45 @@ def _source_text_matches(record, content):
     return False
 
 
+def _timestamp_minute(value):
+    match = re.search(
+        r"(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})日?\s*[T ]?(\d{1,2}):(\d{2})",
+        str(value or ""),
+    )
+    if not match:
+        return None
+    try:
+        parts = tuple(int(value) for value in match.groups())
+        datetime(*parts)
+    except (TypeError, ValueError):
+        return None
+    return parts
+
+
+def _source_timestamp_matches(record, content):
+    """Match summarized legacy tasks by the exact source chat, sender and minute."""
+    chat = _normalise_source_text(record.get("chatLabel"))
+    sent_at = _timestamp_minute(record.get("sentAt"))
+    if not chat or not sent_at:
+        return False
+    source_lines = [
+        line for line in str(content or "").splitlines()[:20]
+        if "来源" in _normalise_source_text(line)
+    ]
+    if not any(chat in _normalise_source_text(line) for line in source_lines):
+        return False
+    sender = _normalise_source_text(record.get("senderName"))
+    sender = re.sub(r"^编号", "", sender)
+    if sender and not any(sender in _normalise_source_text(line) for line in source_lines):
+        return False
+    for line in str(content or "").splitlines()[:20]:
+        if "发送时间" not in _normalise_source_text(line):
+            continue
+        if _timestamp_minute(line) == sent_at:
+            return True
+    return False
+
+
 def _bigram_similarity(left, right):
     left = _normalise_task_subject(left)
     right = _normalise_task_subject(right)
@@ -629,7 +668,10 @@ def _same_task_cycle(record, existing, similarity=0.0):
     candidate_day = _valid_day(deadline.get("date")) if precision == "date" else None
     existing_day = _existing_due_day(existing)
     content = str(existing.get("content") or existing.get("desc") or "")
-    source_match = _source_text_matches(record, content)
+    source_match = (
+        _source_text_matches(record, content)
+        or _source_timestamp_matches(record, content)
+    )
     if candidate_day and existing_day:
         delta = abs((datetime.strptime(candidate_day, "%Y-%m-%d") -
                      datetime.strptime(existing_day, "%Y-%m-%d")).days)
@@ -767,6 +809,75 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
     return unique_or_stop(
         semantic_legacy, "同一事项在旧项目中匹配到多个任务；本轮停止，请人工核对"
     )
+
+
+def audit_records(token, records, *, client_factory=Client):
+    """Read-only remote deduplication audit; never creates or updates TickTick data."""
+    if not records:
+        return {"existing": 0, "unmatched": 0, "review": 0, "total": 0, "items": []}
+    client = client_factory(token).connect()
+    target_project_id = _find_project_id(client, TARGET_PROJECT)
+    if not target_project_id:
+        raise TickTickError("未找到唯一的「微信读取」项目；只读查重已停止")
+    legacy_project_id = _find_project_id(client, LEGACY_PROJECT, include_closed=True)
+    project_ids = [target_project_id]
+    if legacy_project_id and legacy_project_id != target_project_id:
+        project_ids.append(legacy_project_id)
+    now = datetime.now(timezone.utc)
+    start = (now - timedelta(days=365)).isoformat(timespec="seconds")
+    end = (now + timedelta(days=1)).isoformat(timespec="seconds")
+    open_tasks = _items(client.call("filter_tasks", {
+        "filter": {"projectIds": project_ids, "status": [0, -1]},
+        "client_timezone": CLIENT_TZ,
+    }))
+    completed_tasks = _items(client.call("list_completed_tasks_by_date", {
+        "search": {"projectIds": project_ids, "startDate": start, "endDate": end},
+        "client_timezone": CLIENT_TZ,
+    }))
+    items = []
+    counts = {"existing": 0, "unmatched": 0, "review": 0}
+    for record in records:
+        title = str(record.get("title") or "").strip()
+        message_key = record.get("messageKey")
+        if not title or not isinstance(message_key, str) or not message_key:
+            items.append({"status": "review", "title": title or "（无标题）",
+                          "reason": "候选缺少稳定消息标识或标题"})
+            counts["review"] += 1
+            continue
+        marker = _marker(message_key)
+        notice_marker = _notice_marker(record.get("noticeKey"))
+        try:
+            existing = _find_existing_task(
+                client, record, marker, open_tasks, completed_tasks, notice_marker,
+                target_project_id=target_project_id, legacy_project_id=legacy_project_id,
+            )
+        except TickTickError as exc:
+            items.append({"status": "review", "title": title, "reason": str(exc)})
+            counts["review"] += 1
+            continue
+        if existing is None:
+            items.append({"status": "unmatched", "title": title})
+            counts["unmatched"] += 1
+            continue
+        project_id = existing.get("projectId") or target_project_id
+        project_name = (
+            LEGACY_PROJECT if legacy_project_id and project_id == legacy_project_id
+            else TARGET_PROJECT
+        )
+        if existing.get("_xiaoxuCompleted") is True or existing.get("status") == 2:
+            task_state = "completed"
+        elif existing.get("status") == -1:
+            task_state = "abandoned"
+        else:
+            task_state = "active"
+        items.append({
+            "status": "existing", "title": title,
+            "existingTitle": str(existing.get("title") or "（无标题）"),
+            "projectName": project_name, "taskState": task_state,
+            "taskId": str(existing.get("id") or existing.get("taskId") or ""),
+        })
+        counts["existing"] += 1
+    return {**counts, "total": len(records), "items": items}
 
 
 def _move_legacy_task(client, existing, record, target_project_id, column_id):
