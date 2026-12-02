@@ -634,12 +634,15 @@ def _source_timestamp_matches(record, content):
     sender = re.sub(r"^编号", "", sender)
     if sender and not any(sender in _normalise_source_text(line) for line in source_lines):
         return False
-    for line in str(content or "").splitlines()[:20]:
-        if "发送时间" not in _normalise_source_text(line):
-            continue
-        if _timestamp_minute(line) == sent_at:
-            return True
-    return False
+    lines = str(content or "").splitlines()[:20]
+    # Current task bodies keep chat, sender and sentAt together on the
+    # "来源：群聊 · 发言人 · 时间" line. Older manually summarized entries
+    # may instead have a separate "发送时间：" line; support both formats.
+    timestamp_lines = source_lines + [
+        line for line in lines
+        if "发送时间" in _normalise_source_text(line)
+    ]
+    return any(_timestamp_minute(line) == sent_at for line in timestamp_lines)
 
 
 def _bigram_similarity(left, right):
