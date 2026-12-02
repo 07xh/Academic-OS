@@ -472,7 +472,7 @@ def _source_similarity(record, content):
     best = 0.0
     for value in candidates:
         normalized = _normalise_source_text(value)
-        if len(normalized) < 20:
+        if len(normalized) < 8:
             continue
         bigrams = {normalized[index:index + 2] for index in range(len(normalized) - 1)}
         if not bigrams:
@@ -487,11 +487,11 @@ def _source_identity_matches(record, content, existing):
     if not _source_chat_matches(content, chat_label):
         return False
     similarity = _source_similarity(record, content)
-    if similarity < 0.25:
+    if similarity < 0.50:
         return False
     # Exact group + minute + strong source overlap identifies the same message
     # even if a later organizer has rewritten the task body or due date.
-    if _source_time_matches(content, record) and similarity >= 0.40:
+    if _source_time_matches(content, record) and similarity >= 0.50:
         return True
     # Reposted notices with a different send time still map to the same task
     # only when the source subject and assignment cycle agree.
