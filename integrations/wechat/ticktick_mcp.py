@@ -217,19 +217,28 @@ def _project_id(value):
     return None
 
 
-def _find_project_id(client, name, include_closed=False):
+def _find_project_ids(client, name, include_closed=False):
+    """Return every exact-name project ID; legacy duplicates are read-only dedupe sources."""
     projects = _items(client.call("list_projects", {"offset": 0, "limit": 100}))
-    matches = [
-        row for row in projects
-        if isinstance(row, dict) and row.get("name") == name
-        and (include_closed or row.get("closed") is not True)
-    ]
+    result = []
+    for row in projects:
+        if not isinstance(row, dict) or row.get("name") != name:
+            continue
+        if not include_closed and row.get("closed") is True:
+            continue
+        project_id = row.get("id") or row.get("projectId") or row.get("project_id")
+        if isinstance(project_id, (str, int)) and str(project_id).strip():
+            value = str(project_id).strip()
+            if value not in result:
+                result.append(value)
+    return result
+
+
+def _find_project_id(client, name, include_closed=False):
+    matches = _find_project_ids(client, name, include_closed=include_closed)
     if len(matches) > 1:
         raise TickTickError(f"滴答清单存在多个「{name}」项目；本轮停止，避免写错位置")
-    if not matches:
-        return None
-    project_id = matches[0].get("id") or matches[0].get("projectId") or matches[0].get("project_id")
-    return str(project_id).strip() if isinstance(project_id, (str, int)) and str(project_id).strip() else None
+    return matches[0] if matches else None
 
 
 def _ensure_target_project(client):
@@ -649,7 +658,7 @@ def _strip_internal_markers(content):
 
 
 def _find_existing_task(client, record, marker, open_tasks, completed_tasks, notice_marker="",
-                        target_project_id=None, legacy_project_id=None):
+                        target_project_id=None, legacy_project_id=None, return_all=False):
     action = record.get("action") if record.get("action") in ("cancel", "reschedule", "correct") else "create"
     is_change = action != "create"
     task_marker = _task_marker(record.get("taskKey"))
@@ -733,6 +742,17 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
                 is_change or _same_task_cycle(record, item, similarity)
             ):
                 (semantic_target if project_id == target_project_id else semantic_legacy).append(item)
+
+    if return_all:
+        # Preview uses the same matching rules as sync, but reports every
+        # cross-project match instead of choosing one preferred task.
+        unique = {}
+        for item in exact_target + semantic_target + exact_legacy + semantic_legacy + ambiguous:
+            if item in ambiguous:
+                item["_xiaoxuAmbiguous"] = True
+            task_id = item.get("id") or item.get("taskId")
+            unique[str(task_id or id(item))] = item
+        return list(unique.values())
 
     def unique_or_stop(items, message):
         unique = {}
@@ -935,6 +955,71 @@ def _due_date(deadline):
     return day + "T23:59:00+08:00"
 
 
+def inspect_records(token, records, *, client_factory=Client):
+    """Read-only duplicate inspection using the same rules as the real sync path."""
+    if not records:
+        return {"new": 0, "existing": 0, "duplicates": 0, "ambiguous": 0, "items": []}
+
+    client = client_factory(token).connect()
+    target_project_id = _ensure_target_project(client)
+    legacy_project_ids = [
+        value for value in _find_project_ids(client, LEGACY_PROJECT, include_closed=True)
+        if value != target_project_id
+    ]
+    project_ids = list(dict.fromkeys([target_project_id] + legacy_project_ids))
+
+    now = datetime.now(timezone.utc)
+    start = (now - timedelta(days=365)).isoformat(timespec="seconds")
+    end = (now + timedelta(days=1)).isoformat(timespec="seconds")
+    open_tasks = _items(client.call("filter_tasks", {
+        "filter": {"projectIds": project_ids, "status": [0, -1]},
+        "client_timezone": CLIENT_TZ,
+    }))
+    completed_tasks = _items(client.call("list_completed_tasks_by_date", {
+        "search": {"projectIds": project_ids, "startDate": start, "endDate": end},
+        "client_timezone": CLIENT_TZ,
+    }))
+
+    inspected = []
+    counts = {"new": 0, "existing": 0, "duplicates": 0, "ambiguous": 0}
+    for record in records:
+        message_key = record.get("messageKey")
+        marker = _marker(message_key) if isinstance(message_key, str) and message_key else ""
+        notice_marker = _notice_marker(record.get("noticeKey"))
+        matches = _find_existing_task(
+            client, record, marker, open_tasks, completed_tasks, notice_marker,
+            target_project_id=target_project_id, return_all=True,
+        )
+        ambiguous = any(item.get("_xiaoxuAmbiguous") for item in matches)
+        if ambiguous:
+            state = "ambiguous"
+        elif len(matches) > 1:
+            state = "duplicate"
+        elif len(matches) == 1:
+            state = "exists_target" if matches[0].get("projectId") == target_project_id else "exists_legacy"
+        else:
+            state = "new"
+
+        counts["ambiguous" if state == "ambiguous" else
+               "duplicates" if state == "duplicate" else
+               "existing" if state.startswith("exists_") else "new"] += 1
+        inspected.append({
+            "title": str(record.get("title") or ""),
+            "state": state,
+            "matchCount": len(matches),
+            "matches": [{
+                "id": str(item.get("id") or item.get("taskId") or ""),
+                "projectId": str(item.get("projectId") or ""),
+                "title": str(item.get("title") or ""),
+                "status": item.get("status"),
+                "completed": item.get("_xiaoxuCompleted") is True,
+                "ambiguous": item.get("_xiaoxuAmbiguous") is True,
+            } for item in matches],
+        })
+
+    return {**counts, "items": inspected, "scannedProjectIds": project_ids}
+
+
 def sync_records(token, records, *, client_factory=Client):
     """Write WeChat tasks only to the canonical TickTick project; fail closed on ambiguity."""
     if not records:
@@ -943,10 +1028,11 @@ def sync_records(token, records, *, client_factory=Client):
     client = client_factory(token).connect()
     project_id = _ensure_target_project(client)
     columns = _ensure_target_columns(client, project_id)
-    legacy_project_id = _find_project_id(client, LEGACY_PROJECT, include_closed=True)
-    project_ids = [project_id]
-    if legacy_project_id and legacy_project_id != project_id:
-        project_ids.append(legacy_project_id)
+    legacy_project_ids = [
+        value for value in _find_project_ids(client, LEGACY_PROJECT, include_closed=True)
+        if value != project_id
+    ]
+    project_ids = list(dict.fromkeys([project_id] + legacy_project_ids))
 
     _ensure_review_tags(client)
     now = datetime.now(timezone.utc)
@@ -974,14 +1060,13 @@ def sync_records(token, records, *, client_factory=Client):
         column_id = columns[column_name]
         existing = _find_existing_task(
             client, record, marker, open_tasks, completed_tasks, notice_marker,
-            target_project_id=project_id, legacy_project_id=legacy_project_id,
+            target_project_id=project_id,
         )
         if existing is not None:
             duplicates += 1
             existing_project = existing.get("projectId")
             if (
-                legacy_project_id
-                and existing_project == legacy_project_id
+                existing_project in legacy_project_ids
                 and (
                     existing.get("_xiaoxuCompleted") is True
                     or existing.get("status") in (None, 0)
@@ -993,7 +1078,7 @@ def sync_records(token, records, *, client_factory=Client):
                 )
                 updated += 1
             elif (
-                existing_project != legacy_project_id
+                existing_project == project_id
                 and existing.get("_xiaoxuCompleted") is not True
                 and existing.get("status") in (None, 0)
             ):

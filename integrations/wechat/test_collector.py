@@ -37,11 +37,39 @@ class CollectorTests(TestCase):
             "高数学习群", "张老师", "2026-11-30 18:20:00", "作业",
             "周五前提交实验报告", "日期待确认：下周", "延期/改期",
             "实验报告模板.docx", "报告提交入口",
-            "没有创建滴答任务或推进游标",
+            "没有创建滴答任务或推进游标", "未执行滴答清单查重",
         ):
             self.assertIn(expected, rendered)
         self.assertNotIn("13812345678", rendered)
         self.assertNotIn("https://school.example/submit", rendered)
+
+    def test_preview_create_candidate_is_not_mislabelled_as_a_new_task(self):
+        record = {"title": "提交实验报告", "deadline": {"precision": "unknown"}}
+        output = StringIO()
+        with redirect_stdout(output):
+            bridge.print_preview([record])
+        rendered = output.getvalue()
+        self.assertIn("候选待查重", rendered)
+        self.assertIn("未执行滴答清单查重", rendered)
+        self.assertNotIn("[新任务]", rendered)
+
+    def test_preview_reports_readonly_cross_project_duplicate_matches(self):
+        record = {"title": "提交实验报告", "deadline": {"precision": "unknown"}}
+        inspection = {
+            "new": 0, "existing": 0, "duplicates": 1, "ambiguous": 0,
+            "items": [{
+                "title": "提交实验报告", "state": "duplicate", "matchCount": 2,
+                "matches": [],
+            }],
+        }
+        output = StringIO()
+        with patch.object(ticktick_mcp, "inspect_records", return_value=inspection):
+            with redirect_stdout(output):
+                bridge.print_preview([record], ticktick_token="x" * 32)
+        rendered = output.getvalue()
+        self.assertIn("跨项目重复 1 条", rendered)
+        self.assertIn("滴答查重：重复匹配（2 处）", rendered)
+        self.assertIn("没有创建滴答任务或推进游标", rendered)
 
     def test_preview_is_bounded_to_ten_candidates(self):
         records = [

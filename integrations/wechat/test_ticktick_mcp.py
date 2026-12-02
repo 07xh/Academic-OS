@@ -752,6 +752,74 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(update["tags"], [ticktick_mcp.SOURCE_TAG])
         self.assertNotIn("【校序微信消息ID:", update["content"])
 
+    def test_multiple_same_named_legacy_projects_are_scanned_and_unique_copy_is_migrated(self):
+        record = dict(self.record)
+        marker = ticktick_mcp._marker(record["messageKey"])
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.projects.extend([
+                {"id": "legacy-open", "name": ticktick_mcp.LEGACY_PROJECT, "closed": False},
+                {"id": "legacy-closed", "name": ticktick_mcp.LEGACY_PROJECT, "closed": True},
+            ])
+            client.open_tasks = [{
+                "id": "legacy-open-task", "projectId": "legacy-open", "status": 0,
+                "title": record["title"],
+                "content": "来源：高数课程群 · 张老师\\n内容：周五前提交高数作业\\n" + marker,
+            }]
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(result["updated"], 1)
+        filter_call = next(args for name, args in clients[0].calls if name == "filter_tasks")
+        self.assertEqual(
+            filter_call["filter"]["projectIds"],
+            ["project-review", "legacy-open", "legacy-closed"],
+        )
+        update = next(args["task"] for name, args in clients[0].calls if name == "update_task")
+        self.assertEqual(update["projectId"], "project-review")
+        self.assertNotIn("【校序微信消息ID:", update["content"])
+        self.assertEqual(clients[0].created, [])
+
+    def test_readonly_inspection_reports_canonical_and_open_legacy_duplicates(self):
+        record = dict(self.record)
+        marker = ticktick_mcp._marker(record["messageKey"])
+        client = FakeClient("x" * 32)
+        client.projects.extend([
+            {"id": "legacy-open", "name": ticktick_mcp.LEGACY_PROJECT, "closed": False},
+            {"id": "legacy-closed", "name": ticktick_mcp.LEGACY_PROJECT, "closed": True},
+        ])
+        client.open_tasks = [
+            {
+                "id": "canonical-task", "projectId": "project-review", "status": 0,
+                "title": "提交高数作业", "dueDate": "2026-12-04T23:59:00+08:00",
+                "content": "来源：高数课程群 · 张老师\\n内容：周五前提交高数作业",
+            },
+            {
+                "id": "duplicate-task", "projectId": "legacy-open", "status": 0,
+                "title": "提交高数作业",
+                "content": "来源：高数课程群 · 张老师\\n" + marker,
+            },
+        ]
+
+        result = ticktick_mcp.inspect_records("x" * 32, [record],
+                                              client_factory=lambda token: client)
+        self.assertEqual(result["new"], 0)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(result["items"][0]["state"], "duplicate")
+        self.assertEqual(result["items"][0]["matchCount"], 2)
+        filter_call = next(args for name, args in client.calls if name == "filter_tasks")
+        self.assertEqual(
+            filter_call["filter"]["projectIds"],
+            ["project-review", "legacy-open", "legacy-closed"],
+        )
+        self.assertEqual(client.created, [])
+        self.assertEqual(client.updated, [])
+
     def test_repeat_sync_of_new_task_is_idempotent_without_persisting_message_ids(self):
         client = FakeClient("x" * 32)
 

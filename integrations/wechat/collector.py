@@ -1275,9 +1275,18 @@ def sync_to_ticktick(config: dict, records: list[dict], next_state: dict) -> dic
     return result
 
 
-def preview_lines(records: list[dict], limit: int = 10) -> list[str]:
-    """Return a bounded, privacy-filtered local preview shared by both run modes."""
-    action_labels = {"create": "新任务", "reschedule": "延期/改期", "cancel": "取消", "correct": "更正"}
+def preview_lines(records: list[dict], limit: int = 10, inspection=None) -> list[str]:
+    """Return a bounded, privacy-filtered preview with optional read-only TickTick matches."""
+    action_labels = {"create": "候选待查重", "reschedule": "延期/改期", "cancel": "取消", "correct": "更正"}
+    inspection_items = inspection.get("items", []) if isinstance(inspection, dict) else []
+    inspection_error = inspection.get("error") if isinstance(inspection, dict) else None
+    match_labels = {
+        "new": "未发现匹配（可新建）",
+        "exists_target": "主项目已有",
+        "exists_legacy": "同名历史项目已有",
+        "duplicate": "重复匹配",
+        "ambiguous": "匹配有歧义，需人工核对",
+    }
     kind_labels = {"homework": "作业", "exam": "考试", "signup": "报名", "activity": "活动"}
     lines = []
     for item in records[:limit]:
