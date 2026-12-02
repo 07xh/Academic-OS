@@ -7,7 +7,13 @@ class FakeClient:
     def __init__(self, token):
         self.token = token
         self.calls = []
-        self.projects = [{"id": "project-review", "name": ticktick_mcp.REVIEW_PROJECT}]
+        self.projects = [{"id": "project-wechat", "name": ticktick_mcp.SOURCE_PROJECT}]
+        self.columns = [
+            {"id": "column-review", "name": ticktick_mcp.REVIEW_COLUMN},
+            {"id": "column-homework", "name": "作业学习"},
+            {"id": "column-activity", "name": "活动通知"},
+            {"id": "column-exam", "name": "考试安排"},
+        ]
         self.tags = [
             {"name": ticktick_mcp.REVIEW_TAG},
             {"name": ticktick_mcp.SOURCE_TAG},
@@ -31,6 +37,9 @@ class FakeClient:
             project = {"id": "project-created", "name": args["name"]}
             self.projects.append(project)
             return project
+        if name == "list_columns":
+            self.assertEqual(args, {"project_id": "project-wechat"})
+            return {"result": list(self.columns)}
         if name == "list_tags":
             return {"result": list(self.tags)}
         if name == "create_tag":
@@ -94,6 +103,8 @@ class TickTickMcpTests(unittest.TestCase):
         self.record = {
             "messageKey": "stable-message-hash",
             "title": "提交高数作业",
+            "kind": "homework",
+            "scopeStatus": "matched",
             "chatLabel": "高数课程群",
             "sentAt": "2026-11-30 18:00:00",
             "sourceMessage": "周五前提交高数作业",
@@ -126,13 +137,14 @@ class TickTickMcpTests(unittest.TestCase):
             "http://school.example/insecure",
         ]), ["https://school.example/report"])
 
-    def test_creates_task_in_dedicated_review_project(self):
+    def test_creates_task_in_single_wechat_project_and_category_column(self):
         result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=self.factory)
         self.assertEqual(result, {"created": 1, "updated": 0, "duplicates": 0, "total": 1})
         task = self.clients[0].created[0]
         self.assertEqual(task["title"], "提交高数作业")
-        self.assertEqual(task["projectId"], "project-review")
-        self.assertEqual(task["tags"], [ticktick_mcp.SOURCE_TAG, ticktick_mcp.REVIEW_TAG])
+        self.assertEqual(task["projectId"], "project-wechat")
+        self.assertEqual(task["columnId"], "column-homework")
+        self.assertEqual(task["tags"], [ticktick_mcp.SOURCE_TAG])
         self.assertEqual(task["priority"], 0)
         self.assertIn("来源：高数课程群 · 张老师 · 2026-11-30 18:00:00", task["content"])
         self.assertIn("内容：周五前提交高数作业", task["content"])
@@ -146,6 +158,9 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertIn("filter_tasks", names)
         filter_args = next(args for name, args in self.clients[0].calls if name == "filter_tasks")
         self.assertEqual(filter_args["filter"]["status"], [0, -1])
+        self.assertEqual(filter_args["filter"]["projectIds"], ["project-wechat"])
+        completed_args = next(args for name, args in self.clients[0].calls if name == "list_completed_tasks_by_date")
+        self.assertEqual(completed_args["search"]["projectIds"], ["project-wechat"])
         self.assertIn("list_completed_tasks_by_date", names)
         self.assertIn("create_task", names)
         self.assertNotIn("search", names)
@@ -194,10 +209,9 @@ class TickTickMcpTests(unittest.TestCase):
         created = [args["tag"]["name"] for name, args in clients[0].calls if name == "create_tag"]
         self.assertIn(ticktick_mcp.SOURCE_TAG, created)
         self.assertIn(ticktick_mcp.CHANGE_TAG, created)
-        self.assertEqual(clients[0].created[0]["tags"],
-                         [ticktick_mcp.SOURCE_TAG, ticktick_mcp.REVIEW_TAG])
+        self.assertEqual(clients[0].created[0]["tags"], [ticktick_mcp.SOURCE_TAG])
 
-    def test_creates_review_project_once_when_missing(self):
+    def test_missing_source_project_fails_closed_without_creating_another_project(self):
         client_holder = []
 
         def factory(token):
@@ -206,10 +220,53 @@ class TickTickMcpTests(unittest.TestCase):
             client_holder.append(client)
             return client
 
-        result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
-        self.assertEqual(result["created"], 1)
-        self.assertEqual(client_holder[0].created_projects, [ticktick_mcp.REVIEW_PROJECT])
-        self.assertEqual(client_holder[0].created[0]["projectId"], "project-created")
+        with self.assertRaisesRegex(ticktick_mcp.TickTickError, "未找到「微信读取」项目"):
+            ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
+        self.assertEqual(client_holder[0].created_projects, [])
+        self.assertEqual(client_holder[0].created, [])
+        self.assertFalse(any(name == "create_project" for name, _ in client_holder[0].calls))
+
+    def test_missing_required_column_fails_closed_before_task_write(self):
+        client_holder = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.columns = [row for row in client.columns if row["name"] != "考试安排"]
+            client_holder.append(client)
+            return client
+
+        with self.assertRaisesRegex(ticktick_mcp.TickTickError, "缺少必要分栏"):
+            ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
+        self.assertEqual(client_holder[0].created, [])
+
+    def test_kind_routes_to_existing_wechat_columns(self):
+        cases = [
+            ("homework", "column-homework"),
+            ("exam", "column-exam"),
+            ("signup", "column-activity"),
+            ("activity", "column-activity"),
+        ]
+        for kind, expected_column in cases:
+            with self.subTest(kind=kind):
+                record = {**self.record, "kind": kind, "scopeStatus": "matched"}
+                result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=self.factory)
+                self.assertEqual(result["created"], 1)
+                self.assertEqual(self.clients[-1].created[0]["columnId"], expected_column)
+
+    def test_uncertain_or_change_notice_goes_only_to_review_column(self):
+        cases = [
+            {**self.record, "scopeStatus": "unscoped"},
+            {**self.record, "deadline": {"precision": "ambiguous", "expression": "下周"}},
+            {**self.record, "action": "reschedule"},
+            {**self.record, "kind": "signup", "sourceMessage": "报名资格符合条件后提交申请"},
+        ]
+        for record in cases:
+            with self.subTest(record=record):
+                result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=self.factory)
+                self.assertEqual(result["created"], 1)
+                task = self.clients[-1].created[0]
+                self.assertEqual(task["columnId"], "column-review")
+                self.assertIn(ticktick_mcp.REVIEW_TAG, task["tags"])
 
     def test_duplicate_in_active_completed_or_abandoned_task_is_not_created(self):
         marker = ticktick_mcp._marker(self.record["messageKey"])
@@ -243,7 +300,7 @@ class TickTickMcpTests(unittest.TestCase):
         result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
         self.assertEqual(result["created"], 1)
         self.assertEqual(result["duplicates"], 0)
-        self.assertEqual(client_holder[0].created[0]["projectId"], "project-review")
+        self.assertEqual(client_holder[0].created[0]["projectId"], "project-wechat")
 
     def test_missing_list_content_expands_exact_title_by_task_id(self):
         marker = ticktick_mcp._marker(self.record["messageKey"])
@@ -302,7 +359,7 @@ class TickTickMcpTests(unittest.TestCase):
         def factory(token):
             client = FakeClient(token)
             client.open_tasks = [{
-                "id": "existing-task", "projectId": "project-review", "status": 0,
+                "id": "existing-task", "projectId": "project-wechat", "status": 0,
                 "title": record["title"], "content": "来源：高数课程群\n内容：周五前提交高数作业\n" + marker
             }]
             clients.append(client)
@@ -360,7 +417,7 @@ class TickTickMcpTests(unittest.TestCase):
         def factory(token):
             client = FakeClient(token)
             client.open_tasks = [{
-                "id": "notice-task", "projectId": "project-review", "status": 0,
+                "id": "notice-task", "projectId": "project-wechat", "status": 0,
                 "title": record["title"], "content": "来源：高数课程群\n内容：周五前提交高数作业\n" + notice_marker
             }]
             clients.append(client)
@@ -402,7 +459,7 @@ class TickTickMcpTests(unittest.TestCase):
         def factory(token):
             client = FakeClient(token)
             client.open_tasks = [{
-                "id": "existing-task", "projectId": "project-review", "status": 0,
+                "id": "existing-task", "projectId": "project-wechat", "status": 0,
                 "title": "提交高数作业", "dueDate": "2026-12-04T23:59:00+08:00",
                 "tags": [ticktick_mcp.SOURCE_TAG, ticktick_mcp.REVIEW_TAG],
                 "content": "来源：高数课程群\\n内容：周五前提交高数作业\\n截止：2026-12-04\\n"
@@ -449,7 +506,7 @@ class TickTickMcpTests(unittest.TestCase):
         def factory(token):
             client = FakeClient(token)
             client.open_tasks = [{
-                "id": "existing-task", "projectId": "project-review", "status": 0,
+                "id": "existing-task", "projectId": "project-wechat", "status": 0,
                 "title": "提交高数作业", "dueDate": "2026-12-04T23:59:00+08:00",
                 "tags": [ticktick_mcp.SOURCE_TAG, ticktick_mcp.REVIEW_TAG],
                 "content": "来源：高数课程群\\n内容：周五前提交高数作业\\n"
@@ -487,7 +544,7 @@ class TickTickMcpTests(unittest.TestCase):
             client = FakeClient(token)
             client.open_tasks = [{"id": "existing-task", "title": "周五前提交高数作业"}]
             client.details["existing-task"] = {
-                "id": "existing-task", "projectId": "project-review",
+                "id": "existing-task", "projectId": "project-wechat",
                 "content": "来源：高数课程群\\n内容：周五前提交高数作业\\n"
                            + ticktick_mcp._task_marker(task_key) + "\\n"
                            + ticktick_mcp._chat_marker(chat_key),
@@ -524,7 +581,7 @@ class TickTickMcpTests(unittest.TestCase):
         def factory(token):
             client = FakeClient(token)
             client.open_tasks = [{
-                "id": "original-task", "status": 0, "projectId": "project-review",
+                "id": "original-task", "status": 0, "projectId": "project-wechat",
                 "title": "提交高数作业",
                 "content": "来源：高数课程群\\n内容：周五前提交高数作业\\n"
                            + task_marker + "\\n" + chat_marker,
@@ -667,7 +724,7 @@ class TickTickMcpTests(unittest.TestCase):
         def factory(token):
             client = FakeClient(token)
             client.open_tasks = [{
-                "id": "original-task", "status": 0, "projectId": "project-review",
+                "id": "original-task", "status": 0, "projectId": "project-wechat",
                 "title": "提交高数作业",
                 "dueDate": "2026-12-04T23:59:00+08:00",
                 "content": "来源：高数课程群 · 张老师\\n内容：周五前提交高数作业\\n"
@@ -763,7 +820,7 @@ class TickTickMcpTests(unittest.TestCase):
         def factory(token):
             client = FakeClient(token)
             client.open_tasks = [{
-                "id": "legacy-task", "status": 0, "projectId": "project-review",
+                "id": "legacy-task", "status": 0, "projectId": "project-wechat",
                 "title": "提交高数作业",
                 "dueDate": "2026-12-04T23:59:00+08:00",
                 "content": "来源：高数课程群 · 张老师 · 2026-11-30 18:00:00\\n"
@@ -856,7 +913,7 @@ class TickTickMcpTests(unittest.TestCase):
         def factory(token):
             client = FakeClient(token)
             client.open_tasks = [{
-                "id": "previous-cycle", "status": 0, "projectId": "project-review",
+                "id": "previous-cycle", "status": 0, "projectId": "project-wechat",
                 "title": "提交高数作业",
                 "dueDate": "2026-12-04T23:59:00+08:00",
                 "content": "来源：高数课程群 · 张老师\\n内容：提交高数作业\\n"
@@ -926,7 +983,7 @@ class TickTickMcpTests(unittest.TestCase):
             client = FakeClient(token)
             client.open_tasks = [{"id": "legacy-task", "title": "周五前提交高数作业"}]
             client.details["legacy-task"] = {
-                "id": "legacy-task", "projectId": "project-review",
+                "id": "legacy-task", "projectId": "project-wechat",
                 "content": "来源：高数课程群 · 张老师 · 2026-11-29 18:00:00\\n内容：周五前提交高数作业",
             }
             clients.append(client)
@@ -967,7 +1024,7 @@ class TickTickMcpTests(unittest.TestCase):
         clients = []
         def factory(token):
             client = FakeClient(token)
-            client.open_tasks = [{"id": "existing-priority", "projectId": "project-review", "status": 0, "priority": 1, "title": record["title"], "content": "已有任务\n" + marker}]
+            client.open_tasks = [{"id": "existing-priority", "projectId": "project-wechat", "status": 0, "priority": 1, "title": record["title"], "content": "已有任务\n" + marker}]
             clients.append(client)
             return client
         result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
@@ -980,7 +1037,7 @@ class TickTickMcpTests(unittest.TestCase):
         record = {**record, "priority": 3}
         def lower_factory(token):
             client = FakeClient(token)
-            client.open_tasks = [{"id": "existing-priority", "projectId": "project-review", "status": 0, "priority": 5, "title": record["title"], "content": "已有任务\n" + marker}]
+            client.open_tasks = [{"id": "existing-priority", "projectId": "project-wechat", "status": 0, "priority": 5, "title": record["title"], "content": "已有任务\n" + marker}]
             clients.append(client)
             return client
         result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=lower_factory)
