@@ -232,3 +232,21 @@ class ManagedSyncTests(unittest.TestCase):
         invalid = {**self.policy, "scope": {**self.policy["scope"], "ownRoles": [""]}}
         with self.assertRaises(managed.bridge.BridgeError):
             managed.verify_policy({"revision": 1, "policy": invalid, "request": 0})
+
+    def test_managed_run_preserves_bridge_error_detail_even_if_report_fails(self):
+        def request(_config, _token, payload):
+            if payload["op"] == "poll":
+                return {"revision": 3, "policy": self.policy, "request": 0}
+            if payload.get("state") == "read_error":
+                raise managed.bridge.BridgeError("云端回执网络中断")
+            return {"acknowledged": True}
+
+        with patch.object(managed, "managed_lock", return_value=nullcontext()), \
+                patch.object(managed, "local_settings", return_value={"active": True}), \
+                patch.object(managed, "request", side_effect=request), \
+                patch.object(managed.bridge, "opened", return_value=b"wxu_" + b"q" * 43), \
+                patch.object(managed.bridge, "read_state", return_value={}), \
+                patch.object(managed.bridge, "extract_groups",
+                             side_effect=managed.bridge.BridgeError("微信读取器版本不兼容")):
+            with self.assertRaisesRegex(managed.bridge.BridgeError, "微信读取器版本不兼容"):
+                managed.run(self.config, self.key, "sync")

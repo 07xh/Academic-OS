@@ -245,15 +245,25 @@ def run(config, secret, mode):
         report("running", pending)
         try:
             records, next_state, notes = bridge.extract_groups(scan_config, secret, bridge.read_state())
-        except Exception:
-            report("read_error")
+        except Exception as exc:
+            try:
+                report("read_error")
+            except bridge.BridgeError:
+                pass
+            if isinstance(exc, bridge.BridgeError) and str(exc):
+                raise bridge.BridgeError(f"本地采集失败：{exc}") from None
             raise bridge.BridgeError("本地采集失败；请在电脑核查微信登录和授权群。") from None
         for note in notes:
             print(note)
         try:
             bridge.sync_to_ticktick(scan_config, records, next_state)
-        except Exception:
-            report("upload_error")
+        except Exception as exc:
+            try:
+                report("upload_error")
+            except bridge.BridgeError:
+                pass
+            if isinstance(exc, bridge.BridgeError) and str(exc):
+                raise bridge.BridgeError(f"滴答清单同步没有完成（本轮读取游标未推进）：{exc}") from None
             raise bridge.BridgeError("滴答清单同步没有完成；本轮读取游标未推进，可安全重试。") from None
         counts = dict.fromkeys(selected, 0)
         for item in records:

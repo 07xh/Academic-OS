@@ -47,7 +47,7 @@ def exclusive_cache_lock(cache_dir):
 
             stream.seek(0, os.SEEK_END)
             if stream.tell() == 0:
-                stream.write(b"\\0")
+                stream.write(b"\x00")
                 stream.flush()
             stream.seek(0)
             try:

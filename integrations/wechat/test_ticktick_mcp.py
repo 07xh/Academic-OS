@@ -131,11 +131,14 @@ class TickTickMcpTests(unittest.TestCase):
 
     def test_safe_links_reject_credentials_and_secret_parameters(self):
         self.assertEqual(ticktick_mcp._safe_links([
-            "https://school.example/report",
+            "https://school.example/report?author=alice",
             "https://school.example/form?access_token=secret",
+            "https://school.example/form?jwt=secret",
+            "https://school.example/form?invite_code=123",
+            "https://school.example/form?%FF=1",
             "https://user:pw@school.example/private",
             "http://school.example/insecure",
-        ]), ["https://school.example/report"])
+        ]), ["https://school.example/report?author=alice"])
 
     def test_creates_task_in_canonical_wechat_reading_project(self):
         result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=self.factory)

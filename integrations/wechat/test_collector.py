@@ -758,6 +758,45 @@ class CollectorTests(TestCase):
         self.assertEqual(next_state["正常课程群"], ts)
         self.assertTrue(any("群读取失败：暂时不可读的群" in note for note in notes))
 
+    def test_evaluate_scope_catches_greedy_prefix_target_phrases(self):
+        scope = {"school": "信息学院", "campus": "花园校区"}
+        status_school, _ = bridge.evaluate_scope("通知：仅限机械学院参加本次竞赛", scope)
+        status_campus, _ = bridge.evaluate_scope("面向龙子湖校区征集活动方案", scope)
+        self.assertEqual(status_school, "out_of_scope")
+        self.assertEqual(status_campus, "out_of_scope")
+
+    def test_standalone_sync_acquires_managed_lock(self):
+        cfg = {
+            "schema": "xiaoxu-wechat-bridge-v1",
+            "site": "https://dorm.0701000.xyz",
+            "deviceId": "wxd_" + "a" * 24,
+            "chats": ["课程群"],
+            "hmacDpapi": "ignored",
+        }
+        entered = []
+
+        class FakeLock:
+            def __enter__(self):
+                entered.append("enter")
+            def __exit__(self, *args):
+                entered.append("exit")
+
+        with TemporaryDirectory() as temp:
+            old_state = bridge.STATE
+            bridge.STATE = Path(temp) / "state.json"
+            try:
+                with patch("managed_sync.local_settings", return_value=None), \
+                     patch("managed_sync.managed_lock", return_value=FakeLock()), \
+                     patch.object(bridge, "load_config", return_value=cfg), \
+                     patch.object(bridge, "opened", return_value=b"private-hmac"), \
+                     patch.object(bridge, "extract_groups", return_value=([], {"课程群": 100}, [])), \
+                     patch.object(bridge, "sync_to_ticktick") as sync_mock:
+                    self.assertEqual(bridge.main(["sync"]), 0)
+                    sync_mock.assert_called_once()
+            finally:
+                bridge.STATE = old_state
+        self.assertEqual(entered, ["enter", "exit"])
+
 
 if __name__ == "__main__":
     main()

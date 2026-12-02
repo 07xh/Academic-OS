@@ -5,11 +5,12 @@
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import re
 import xml.etree.ElementTree as ET
 
+CHINA = timezone(timedelta(hours=8))
 MAX_XML_CHARS = 20000
 MAX_FILE_NAME_CHARS = 255
 UNSAFE_XML = re.compile(r"<!DOCTYPE|<!ENTITY", re.I)
@@ -19,6 +20,11 @@ CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 def _clean(value: object, limit: int = 240) -> str:
     text = CONTROL_CHARS.sub(" ", str(value or ""))
     return re.sub(r"\s+", " ", text).strip()[:limit]
+
+
+def _clean_filename(value: object, limit: int = MAX_FILE_NAME_CHARS) -> str:
+    text = CONTROL_CHARS.sub(" ", str(value or ""))
+    return text.strip()[:limit]
 
 
 def _xml_root(content: str):
@@ -39,7 +45,7 @@ def _exact_local_file(db_storage_dir: str, sent_ts: int, filename: str) -> Path 
     if filename in (".", "..") or "/" in filename or "\\" in filename:
         return None
     try:
-        sent_date = datetime.fromtimestamp(int(sent_ts))
+        sent_date = datetime.fromtimestamp(int(sent_ts), CHINA)
         year, month = sent_date.year, sent_date.month
         next_month = f"{year + 1:04d}-01" if month == 12 else f"{year:04d}-{month + 1:02d}"
         for month_name in (sent_date.strftime("%Y-%m"), next_month):
@@ -116,11 +122,12 @@ def parse_app_message(
         }
 
     if app_type == 6:
-        if not title:
+        raw_filename = _clean_filename(appmsg.findtext("title"), MAX_FILE_NAME_CHARS)
+        if not raw_filename:
             return None
-        local_file = _exact_local_file(db_storage_dir, sent_ts, title)
+        local_file = _exact_local_file(db_storage_dir, sent_ts, raw_filename)
         if not file_ext:
-            file_ext = Path(title).suffix.lstrip(".").lower()
+            file_ext = Path(raw_filename).suffix.lstrip(".").lower()
         if not re.fullmatch(r"[A-Za-z0-9]{1,12}", file_ext or ""):
             file_ext = ""
         if size_bytes is None and local_file is not None:
@@ -130,7 +137,7 @@ def parse_app_message(
                 size_bytes = None
         return {
             "kind": "file",
-            "name": title,
+            "name": raw_filename,
             "extension": file_ext.lower(),
             "sizeBytes": size_bytes,
             "localAvailable": local_file is not None,

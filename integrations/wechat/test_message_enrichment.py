@@ -126,6 +126,23 @@ class MessageEnrichmentTests(unittest.TestCase):
             1, self.ts, link_extractor=self.safe_links
         ))
 
+    def test_parse_file_preserves_consecutive_spaces_in_local_filename(self):
+        with TemporaryDirectory() as temp:
+            db_storage_dir = Path(temp) / "db_storage"
+            db_storage_dir.mkdir(parents=True)
+            month = datetime.fromtimestamp(self.ts).strftime("%Y-%m")
+            file_dir = db_storage_dir.parent / "msg" / "file" / month
+            file_dir.mkdir(parents=True)
+            (file_dir / "实验报告  模板.docx").write_bytes(b"synthetic-docx")
+            xml = (
+                "<msg><appmsg><title>实验报告  模板.docx</title><type>6</type>"
+                "<appattach><fileext>docx</fileext><totallen>14</totallen>"
+                "</appattach></appmsg></msg>"
+            )
+            result = parse_app_message(xml, 49, self.ts, str(db_storage_dir), self.safe_links)
+            self.assertTrue(result["localAvailable"])
+            self.assertEqual(result["name"], "实验报告  模板.docx")
+
 
 if __name__ == "__main__":
     unittest.main()

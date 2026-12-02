@@ -94,6 +94,7 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             # _iter_table_contexts and SQL query code live. Only replace the
             # OS-specific AppContext and synthetic contact lookup boundary.
             with (
+                patch.object(bridge, "CONFIG", root / "xiaoxu-bridge.json"),
                 patch.object(upstream_config, "load_config", return_value={"db_dir": str(db_storage)}),
                 patch.object(cache_safety, "cache_directory", return_value=root / "cache"),
                 patch.object(context, "AppContext", return_value=app),
@@ -174,6 +175,7 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             names = {"wxid_teacher": "张老师", username: chat}
 
             with (
+                patch.object(bridge, "CONFIG", root / "xiaoxu-bridge.json"),
                 patch.object(upstream_config, "load_config", return_value={"db_dir": str(db_storage)}),
                 patch.object(cache_safety, "cache_directory", return_value=root / "cache"),
                 patch.object(context, "AppContext", return_value=app),
@@ -237,6 +239,7 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             )
             names = {"wxid_teacher": "张老师", username: chat}
             with (
+                patch.object(bridge, "CONFIG", root / "xiaoxu-bridge.json"),
                 patch.object(upstream_config, "load_config", return_value={"db_dir": str(db_storage)}),
                 patch.object(cache_safety, "cache_directory", return_value=root / "cache"),
                 patch.object(context, "AppContext", return_value=app),
@@ -317,6 +320,7 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             # message_*.db shards. Only OS AppContext and contact lookup are
             # replaced with deterministic synthetic fixtures.
             with (
+                patch.object(bridge, "CONFIG", root / "xiaoxu-bridge.json"),
                 patch.object(upstream_config, "load_config", return_value={"db_dir": str(db_storage)}),
                 patch.object(cache_safety, "cache_directory", return_value=root / "cache"),
                 patch.object(context, "AppContext", return_value=app),
@@ -352,6 +356,77 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             self.assertTrue(
                 any("扫描 2 条消息（文字 2，资料 0，范围排除 0）" in item for item in summary)
             )
+
+    def test_upstream_024_long_reference_reply_preserves_links_and_late_deadline(self):
+        self.assertEqual(upstream_main._VERSION, "0.2.4")
+
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            db_storage = root / "account" / "db_storage"
+            db_storage.mkdir(parents=True)
+            db_path = root / "message_1.db"
+            chat = "电气工程课程群"
+            username = "course@chatroom"
+            table = "Msg_" + hashlib.md5(username.encode("utf-8")).hexdigest()
+            sent = int(datetime(2026, 11, 30, 12, 0, tzinfo=timezone.utc).timestamp())
+
+            padding = "请各位同学务必核对实验数据与图表格式要求，" * 10  # > 180 chars
+            reply_body = (
+                f"补充说明：{padding}"
+                "在线提交入口 https://course.example/submit-form?author=teacher ，"
+                "截止时间顺延到2026年12月9日"
+            )
+            reference_xml = (
+                f"wxid_teacher:\n<msg><appmsg><title>{reply_body}</title>"
+                "<type>57</type><refermsg><type>1</type><displayname>张老师</displayname>"
+                "<content>请提交电气实验报告</content>"
+                "</refermsg></appmsg></msg>"
+            )
+            with closing(sqlite3.connect(db_path)) as con, con:
+                con.execute("CREATE TABLE Name2Id (user_name TEXT)")
+                con.execute("INSERT INTO Name2Id(rowid, user_name) VALUES (1, ?)", ("wxid_teacher",))
+                con.execute(
+                    f"CREATE TABLE [{table}] (local_id INTEGER, local_type INTEGER, "
+                    "create_time INTEGER, real_sender_id INTEGER, message_content TEXT, "
+                    "WCDB_CT_message_content INTEGER)"
+                )
+                con.execute(
+                    f"INSERT INTO [{table}] VALUES (?, ?, ?, ?, ?, ?)",
+                    (1, (57 << 32) | 49, sent, 1, reference_xml, 0),
+                )
+
+            class SyntheticCache:
+                def get(self, relative_path):
+                    return str(db_path) if relative_path == "message/message_1.db" else None
+
+            app = SimpleNamespace(
+                msg_db_keys=["message/message_1.db"],
+                cache=SyntheticCache(),
+                decrypted_dir=str(root / "decrypted"),
+                db_dir=str(db_storage),
+                display_name_fn=lambda value, names: names.get(value, value),
+            )
+            names = {"wxid_teacher": "张老师", username: chat}
+
+            with (
+                patch.object(bridge, "CONFIG", root / "xiaoxu-bridge.json"),
+                patch.object(upstream_config, "load_config", return_value={"db_dir": str(db_storage)}),
+                patch.object(cache_safety, "cache_directory", return_value=root / "cache"),
+                patch.object(context, "AppContext", return_value=app),
+                patch.object(contacts, "get_contact_names", return_value=names),
+                patch.object(contacts, "resolve_username", return_value=username),
+            ):
+                records, _, _ = bridge.extract_groups(
+                    {"chats": [chat]}, b"synthetic-long-ref-key", {},
+                    now_ts=sent + 3600,
+                )
+
+            self.assertEqual(len(records), 1)
+            record = records[0]
+            self.assertEqual(record["action"], "reschedule")
+            self.assertEqual(record["deadline"], {"precision": "date", "date": "2026-12-09"})
+            self.assertEqual(record["links"], ["https://course.example/submit-form?author=teacher"])
+            self.assertNotIn("https://course.example/submit-form", record["title"])
 
 
 if __name__ == "__main__":

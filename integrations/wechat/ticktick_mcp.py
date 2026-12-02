@@ -13,7 +13,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from http_utils import NoRedirect
+from http_utils import NoRedirect, is_safe_https_url
 from task_subject import normalize_task_subject
 
 ENDPOINT = "https://mcp.dida365.com"
@@ -337,25 +337,8 @@ def _safe_links(value):
     if not isinstance(value, list):
         return []
     result = []
-    sensitive = ("token", "secret", "password", "passwd", "auth", "api_key",
-                 "apikey", "signature", "session", "cookie", "credential", "invite_code")
-    for raw in value[:3]:
-        if not isinstance(raw, str) or not 12 <= len(raw) <= 512 or any(ch.isspace() for ch in raw):
-            continue
-        try:
-            parts = urllib.parse.urlsplit(raw)
-            port = parts.port
-        except ValueError:
-            continue
-        if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
-            continue
-        if port is not None and not 0 <= port <= 65535:
-            continue
-        params = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
-        params += urllib.parse.parse_qsl(parts.fragment, keep_blank_values=True)
-        if any(any(term in key.lower() for term in sensitive) for key, _ in params):
-            continue
-        if raw not in result:
+    for raw in value[:MAX_LINKS]:
+        if is_safe_https_url(raw) and raw not in result:
             result.append(raw)
     return result
 

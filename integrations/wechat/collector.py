@@ -30,6 +30,14 @@ import urllib.parse
 
 from attachment_cache import AttachmentPreviewCache
 from attachment_text import extract_attachment_text
+from http_utils import (
+    MAX_LINK_LEN,
+    PERCENT_INVALID,
+    SENSITIVE_PARAM,
+    SENSITIVE_SUBSTR,
+    has_sensitive_params as _sensitive_params,
+    is_safe_https_url,
+)
 from message_enrichment import parse_app_message, resolve_exact_local_file
 from task_subject import normalize_task_subject
 
@@ -44,7 +52,6 @@ PAGE = 250
 OVERLAP_SECONDS = 24 * 3600
 BOOTSTRAP_SECONDS = 72 * 3600
 MAX_LINKS = 3
-MAX_LINK_LEN = 512
 RESOURCE_ASSOCIATION_SECONDS = 180
 FOLLOWUP_WORDS = re.compile(r"补充|更正|修正|延期|推迟|延后|顺延|改期|改到|调整|变更|取消|作废|撤销|模板|附件|如下|具体要求|格式|入口|链接|文件|请看|说明|注意|参考|上传|下载|群文件|提交入口")
 TASK_RULES = (
@@ -64,18 +71,6 @@ RESCHEDULE_ACTION = re.compile(r"延期|推迟|延后|顺延|改期|改到|调�
 LINK_URL = re.compile(
     r"https://[^\s<>\"'`\x5c\x7f\u2e80-\u9fff\ufe30-\ufe4f\uff00-\uffef]+", re.I)
 LINK_TRAIL_PUNCT = ".,;:!?\u2026\u00b7\u2014\u201d\uff0c\u3002\uff1b\uff01\uff1f\u3001\uff09)]}\u3011\u300d\u300f\u3009"
-# Query/fragment parameter names that mark credential-bearing URLs. Two tiers
-# keep camelCase composites covered without over-matching:
-# - SUBSTR: high-specificity credential words match anywhere in the name
-#   (authToken, clientSecret, secretKey, refreshToken, ... all hit).
-# - PARAM: generic words (code, key, auth, session, ...) only match as whole
-#   tokens separated by _ or -, so "classcode" and "keyboard" stay safe.
-SENSITIVE_SUBSTR = re.compile(
-    r"token|secret|password|passwd|credential|jwt|bearer|oauth", re.I)
-SENSITIVE_PARAM = re.compile(
-    r"(?:^|[_-])(?:auth|authorization|session|sessionid|sid|sig|signature|sas|"
-    r"apikey|api[_-]?key|api[_-]?secret|code|key|pass|pwd)(?:$|[_-])", re.I)
-PERCENT_INVALID = re.compile(r"%(?![0-9A-Fa-f]{2})")
 CLEAN_URL = re.compile(r"https?://\S+", re.I)
 CLEAN_PHONE = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
 CLEAN_LONG_ID = re.compile(r"(?<!\d)\d{8,}(?!\d)")
@@ -391,28 +386,6 @@ def due_date(text: str, sent_ts: int, *, absolute_only: bool = False) -> dict:
     return {"precision": "date", "date": parsed.isoformat()}
 
 
-def _sensitive_params(raw: str) -> bool:
-    """True when a query/fragment carries a credential-style parameter name."""
-    for piece in re.split(r"[&;]", raw):
-        if not piece:
-            continue
-        raw_name = piece.split("=", 1)[0]
-        # Malformed percent-encoding is treated as unvalidatable and dropped,
-        # matching the JavaScript contract's decode failure behaviour.
-        if PERCENT_INVALID.search(raw_name):
-            return True
-        try:
-            # errors="strict" mirrors JavaScript decodeURIComponent: byte
-            # sequences that are not valid UTF-8 (e.g. %FF) raise instead of
-            # being replaced, so both ends reject the same URLs.
-            name = urllib.parse.unquote(raw_name, errors="strict").strip()
-        except UnicodeDecodeError:
-            return True
-        if name and (SENSITIVE_SUBSTR.search(name) or SENSITIVE_PARAM.search(name)):
-            return True
-    return False
-
-
 def extract_https_links(text: str) -> list[str]:
     """Extract at most MAX_LINKS validated HTTPS links from a message body.
 
@@ -434,20 +407,7 @@ def extract_https_links(text: str) -> list[str]:
             url = url[:-1]
             while url and url[-1] in LINK_TRAIL_PUNCT:
                 url = url[:-1]
-        if not 12 <= len(url) <= MAX_LINK_LEN or url in seen:
-            continue
-        try:
-            parts = urllib.parse.urlsplit(url)
-            port = parts.port
-        except ValueError:
-            continue
-        if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
-            continue
-        if port is not None and not 0 <= port <= 65535:
-            continue
-        if _sensitive_params(parts.query) or _sensitive_params(parts.fragment):
-            continue
-        if any(ord(ch) < 0x20 or ch == "\x7f" for ch in url):
+        if url in seen or not is_safe_https_url(url):
             continue
         seen.add(url)
         links.append(url)
@@ -611,11 +571,16 @@ def _scope_aliases(value) -> list[str]:
     return [str(item).strip() for item in values if isinstance(item, str) and item.strip()]
 
 
+SCOPE_TARGET_PREFIX = re.compile(r"仅限|只限|面向|针对|适用于|适用对象|限于|只面向|仅面向")
+
+
 def _scope_is_target(text: str, start: int, end: int) -> bool:
     before = text[max(0, start - 14):start]
+    matched = text[start:end]
     after = text[end:min(len(text), end + 12)]
     return bool(
-        re.search(r"仅限|只限|面向|针对|适用于|适用对象|限于|只面向|仅面向", before)
+        SCOPE_TARGET_PREFIX.search(before)
+        or SCOPE_TARGET_PREFIX.search(matched)
         or re.match(r"\s*(?:的)?(?:学生|同学|本科生|研究生|班级|人员|报名)", after)
     )
 
@@ -1026,7 +991,8 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                         raise BridgeError("所选群不存在、名称不唯一或没有可读历史；请在电脑上核对群名称")
                     total = 0
                     for table in _iter_table_contexts(ctx):
-                        with closing(sqlite3.connect(table["db_path"])) as con:
+                        db_uri = Path(table["db_path"]).resolve().as_uri() + "?mode=ro"
+                        with closing(sqlite3.connect(db_uri, uri=True)) as con:
                             id_to_username = _load_name2id_maps(con)
                             offset = 0
                             while True:
@@ -1073,17 +1039,14 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                                     )
                                     if not parsed:
                                         continue
-                                    if parsed.get("title"):
-                                        title_limit = 180
-                                        parsed["title"] = redact_message(parsed["title"], title_limit)
-                                    if parsed.get("description"):
-                                        parsed["description"] = redact_message(parsed["description"], 300)
                                     if parsed["kind"] == "text":
-                                        quoted_text = redact_message(parsed.get("quotedText") or "", 160)
+                                        raw_reply = parsed.get("title") or ""
+                                        raw_quoted = parsed.get("quotedText") or ""
                                         quoted_sender = _public_sender_name(parsed.get("quotedSenderName") or "")
                                         # Reuse the pinned upstream formatter for the human-readable
-                                        # quote representation. Keep current reply text separate so
-                                        # quoted dates cannot override the reply's deadline.
+                                        # quote representation. Keep current reply and quoted text
+                                        # unredacted here so link extraction and deadline parsing
+                                        # run before downstream redaction.
                                         rendered = _format_app_message_text(
                                             body, local_type, True, ctx["username"], ctx["display_name"],
                                             names, app.display_name_fn,
@@ -1091,18 +1054,20 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                                         yield {
                                             **common,
                                             "kind": "text",
-                                            "text": parsed.get("title") or "",
-                                            "quotedText": quoted_text,
+                                            "text": raw_reply,
+                                            "quotedText": raw_quoted,
                                             "quotedSentTs": parsed.get("quotedSentTs"),
                                             "quotedSenderName": quoted_sender,
                                             "displayText": redact_message(
-                                                rendered or parsed.get("title") or "", 1600
+                                                rendered or raw_reply, 1600
                                             ),
                                         }
                                     elif parsed["kind"] == "file":
                                         raw_filename = parsed.get("name", "")
-                                        local_file = resolve_exact_local_file(
-                                            app.db_dir, int(ts), raw_filename
+                                        local_file = (
+                                            resolve_exact_local_file(app.db_dir, int(ts), raw_filename)
+                                            if parsed.get("localAvailable")
+                                            else None
                                         )
                                         parsed["localAvailable"] = local_file is not None
                                         if local_file is not None:
@@ -1120,6 +1085,10 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                                         parsed["name"] = redact_message(raw_filename, 180)
                                         yield {**common, "kind": "file", "attachment": parsed}
                                     else:
+                                        if parsed.get("title"):
+                                            parsed["title"] = redact_message(parsed["title"], 180)
+                                        if parsed.get("description"):
+                                            parsed["description"] = redact_message(parsed["description"], 300)
                                         yield {**common, "kind": "link", "linkCard": parsed}
                                 if len(rows) < PAGE:
                                     break
@@ -1388,15 +1357,20 @@ def main(argv=None) -> int:
         now = datetime.now(CHINA)
         if not 420 <= now.hour * 60 + now.minute <= 1380:
             return 0
-    cursors = read_state()
-    records, next_state, notes = extract_groups(config, secret, cursors)
-    for note in notes:
-        print(note)
     if args.command == "preview":
+        cursors = read_state()
+        records, _, notes = extract_groups(config, secret, cursors)
+        for note in notes:
+            print(note)
         print_preview(records)
         return 0
-    print(f"规则筛选得到 {len(records)} 条微信任务候选；未调用 GPT 或其他 AI。")
-    sync_to_ticktick(config, records, next_state)
+    with managed_sync.managed_lock():
+        cursors = read_state()
+        records, next_state, notes = extract_groups(config, secret, cursors)
+        for note in notes:
+            print(note)
+        print(f"规则筛选得到 {len(records)} 条微信任务候选；未调用 GPT 或其他 AI。")
+        sync_to_ticktick(config, records, next_state)
     return 0
 
 
