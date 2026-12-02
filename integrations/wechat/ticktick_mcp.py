@@ -207,21 +207,6 @@ def _ensure_review_tags(client):
             })
 
 
-def _project_id(value):
-    if not isinstance(value, dict):
-        return None
-    for key in ("result", "project", "data"):
-        nested = value.get(key)
-        if isinstance(nested, dict):
-            value = nested
-            break
-    for key in ("id", "projectId", "project_id"):
-        candidate = value.get(key)
-        if isinstance(candidate, (str, int)) and str(candidate).strip():
-            return str(candidate).strip()
-    return None
-
-
 def _ensure_source_project(client):
     """Resolve the one canonical WeChat project and its four existing columns.
 
