@@ -925,6 +925,96 @@ class TickTickMcpTests(unittest.TestCase):
         )
         self.assertTrue(ticktick_mcp._source_timestamp_matches(record, legacy_summary))
 
+    def test_read_only_audit_includes_all_duplicate_legacy_projects_and_reports_copies(self):
+        record = {
+            **self.record,
+            "messageKey": "multi-legacy-source",
+            "sourceMessages": [self.record["sourceMessage"]],
+        }
+        marker = ticktick_mcp._marker(record["messageKey"])
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.projects.extend([
+                {"id": "legacy-closed", "name": ticktick_mcp.LEGACY_PROJECT, "closed": True},
+                {"id": "legacy-active", "name": ticktick_mcp.LEGACY_PROJECT, "closed": False},
+            ])
+            source_line = "来源：高数课程群 · 张老师 · 2026-11-30 18:00:00"
+            client.open_tasks = [
+                {
+                    "id": "canonical-task", "projectId": "project-review", "status": 0,
+                    "title": "提交高数作业",
+                    "content": source_line + "\n内容：周五前提交高数作业",
+                },
+                {
+                    "id": "legacy-task", "projectId": "legacy-active", "status": 0,
+                    "title": "提交高数作业",
+                    "content": source_line + "\n内容：周五前提交高数作业\n" + marker,
+                },
+            ]
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.audit_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(result["existing"], 1)
+        self.assertEqual(result["unmatched"], 0)
+        self.assertEqual(result["review"], 0)
+        self.assertEqual(result["duplicateCopies"], 1)
+        item = result["items"][0]
+        self.assertEqual(item["projectName"], ticktick_mcp.TARGET_PROJECT)
+        self.assertEqual(item["duplicateCopies"], 1)
+        self.assertEqual(
+            {copy["projectId"] for copy in item["copies"]},
+            {"project-review", "legacy-active"},
+        )
+        filter_call = next(args for name, args in clients[0].calls if name == "filter_tasks")
+        self.assertEqual(
+            filter_call["filter"]["projectIds"],
+            ["project-review", "legacy-closed", "legacy-active"],
+        )
+        names = [name for name, _ in clients[0].calls]
+        for forbidden in ("create_project", "create_column", "create_tag", "create_task",
+                          "update_task", "complete_task", "delete_task"):
+            self.assertNotIn(forbidden, names)
+
+    def test_sync_deduplicates_across_multiple_legacy_projects_without_new_write(self):
+        marker = ticktick_mcp._marker(self.record["messageKey"])
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.projects.extend([
+                {"id": "legacy-closed", "name": ticktick_mcp.LEGACY_PROJECT, "closed": True},
+                {"id": "legacy-active", "name": ticktick_mcp.LEGACY_PROJECT, "closed": False},
+            ])
+            source_line = "来源：高数课程群 · 张老师 · 2026-11-30 18:00:00"
+            client.open_tasks = [
+                {
+                    "id": "canonical-task", "projectId": "project-review", "status": 0,
+                    "title": "提交高数作业",
+                    "content": source_line + "\n内容：周五前提交高数作业\n" + marker,
+                },
+                {
+                    "id": "legacy-task", "projectId": "legacy-active", "status": 0,
+                    "title": "提交高数作业",
+                    "content": source_line + "\n内容：周五前提交高数作业\n" + marker,
+                },
+            ]
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["updated"], 0)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(clients[0].created, [])
+        filter_call = next(args for name, args in clients[0].calls if name == "filter_tasks")
+        self.assertEqual(
+            filter_call["filter"]["projectIds"],
+            ["project-review", "legacy-closed", "legacy-active"],
+        )
+
     def test_read_only_audit_reports_existing_and_unmatched_without_writes(self):
         existing = {**self.record, "sourceMessages": [self.record["sourceMessage"]]}
         unmatched = {
