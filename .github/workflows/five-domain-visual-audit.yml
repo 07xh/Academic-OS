@@ -1,0 +1,52 @@
+name: Five-domain visual audit
+
+on:
+  push:
+    branches:
+      - feat/web-prototype-five-domain-integration
+    paths:
+      - 'public/index.html'
+      - 'public/xiaoxu-*.css'
+      - 'public/xiaoxu-web-router.js'
+      - 'tests/e2e/xiaoxu-five-domain-visual-audit.spec.mjs'
+      - 'playwright.config.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/five-domain-visual-audit.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  visual-audit:
+    name: Five-domain responsive screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Check out PR branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install project dependencies
+        run: npm ci
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Capture five-domain visual audit
+        run: npx playwright test tests/e2e/xiaoxu-five-domain-visual-audit.spec.mjs --reporter=line
+
+      - name: Upload page screenshots and test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: five-domain-visual-audit
+          path: test-results/**/*.png
+          if-no-files-found: warn
+          retention-days: 7
