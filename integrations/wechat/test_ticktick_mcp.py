@@ -879,5 +879,74 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertFalse(any(name == "update_task" for name, _ in clients[0].calls))
 
 
+    def test_summarized_completed_task_matches_by_chat_sender_and_source_minute(self):
+        source = "参加考试学生登录四六级官网打印四六级准考证。"
+        record = {
+            **self.record, "messageKey": "cet4-source-message",
+            "title": source, "taskSubject": "打印四六级准考证",
+            "kind": "exam", "chatLabel": "2026110班",
+            "senderName": "[编号]高宇阳", "sentAt": "2026-12-01 19:19:51",
+            "sourceMessage": source, "sourceMessages": [source],
+            "deadline": {"precision": "unknown"},
+        }
+        clients = []
+        def factory(token):
+            client = FakeClient(token)
+            client.completed_tasks = [{
+                "id": "completed-cet4", "projectId": "project-review",
+                "title": "打印 CET-4 准考证",
+                "completedTime": "2026-12-02T14:06:27+0800",
+                "content": (
+                    "来源：2026110班 · 高宇阳\n"
+                    "发送时间：2026年12月1日 19:19\n\n"
+                    "执行要点：登录全国大学英语四六级考试官网并打印准考证"
+                ),
+            }]
+            clients.append(client)
+            return client
+        result = ticktick_mcp.sync_records("x" * 32, [record], client_factory=factory)
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(result["updated"], 0)
+        self.assertFalse(any(name in ("create_task", "update_task")
+                             for name, _ in clients[0].calls))
+        different_minute = {**record, "sentAt": "2026-12-01 19:20:51"}
+        content = clients[0].completed_tasks[0]["content"]
+        self.assertFalse(ticktick_mcp._source_timestamp_matches(different_minute, content))
+
+    def test_read_only_audit_reports_existing_and_unmatched_without_writes(self):
+        existing = {**self.record, "sourceMessages": [self.record["sourceMessage"]]}
+        unmatched = {
+            **self.record, "messageKey": "unmatched-english-message",
+            "title": "准备英语四级考试资料", "taskSubject": "英语四级考试资料",
+            "chatLabel": "英语通知群", "sourceMessage": "请大家准备英语四级考试资料",
+            "sourceMessages": ["请大家准备英语四级考试资料"],
+            "deadline": {"precision": "unknown"},
+        }
+        clients = []
+        def factory(token):
+            client = FakeClient(token)
+            client.open_tasks = [{
+                "id": "existing-homework", "projectId": "project-review",
+                "status": 0, "title": "提交高数作业",
+                "dueDate": "2026-12-04T23:59:00+08:00",
+                "content": "来源：高数课程群 · 张老师 · 2026-11-30 18:00:00\n内容：周五前提交高数作业",
+            }]
+            clients.append(client)
+            return client
+        result = ticktick_mcp.audit_records("x" * 32, [existing, unmatched], client_factory=factory)
+        self.assertEqual(result["existing"], 1)
+        self.assertEqual(result["unmatched"], 1)
+        self.assertEqual(result["review"], 0)
+        self.assertEqual(result["total"], 2)
+        self.assertEqual([item["status"] for item in result["items"]], ["existing", "unmatched"])
+        names = [name for name, _ in clients[0].calls]
+        self.assertIn("filter_tasks", names)
+        self.assertIn("list_completed_tasks_by_date", names)
+        for forbidden in ("create_project", "create_column", "create_tag", "create_task",
+                          "update_task", "complete_task", "delete_task", "list_columns"):
+            self.assertNotIn(forbidden, names)
+
+
 if __name__ == "__main__":
     unittest.main()

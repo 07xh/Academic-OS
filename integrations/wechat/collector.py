@@ -1275,9 +1275,42 @@ def sync_to_ticktick(config: dict, records: list[dict], next_state: dict) -> dic
     return result
 
 
+def audit_to_ticktick(config: dict, records: list[dict]) -> dict:
+    """Compare local candidates with remote TickTick tasks without writing or checkpointing."""
+    if not records:
+        print("本轮没有微信任务候选；无需查询滴答清单。未推进读取游标。")
+        return {"existing": 0, "unmatched": 0, "review": 0, "total": 0, "items": []}
+    from ticktick_mcp import audit_records, TickTickError
+    try:
+        result = audit_records(ticktick_token(config), records)
+    except TickTickError as exc:
+        raise BridgeError(str(exc)) from None
+    print(
+        "滴答清单远端只读查重：已存在 {existing} 条，未匹配 {unmatched} 条，"
+        "需人工核对 {review} 条，共 {total} 条。".format(**result)
+    )
+    state_labels = {"active": "进行中", "completed": "已完成", "abandoned": "已放弃"}
+    for item in result["items"]:
+        title = contract_text(redact_message(str(item.get("title") or "（无标题）")), 120)
+        if item["status"] == "existing":
+            existing_title = contract_text(
+                redact_message(str(item.get("existingTitle") or "（无标题）")), 120
+            )
+            project = item.get("projectName") or "项目未知"
+            state = state_labels.get(item.get("taskState"), "状态未知")
+            print(f"· [已存在] {title} → {existing_title}（{project} / {state}）")
+        elif item["status"] == "unmatched":
+            print(f"· [未匹配，暂不创建] {title}")
+        else:
+            reason = contract_text(str(item.get("reason") or "匹配结果不明确"), 160)
+            print(f"· [需人工核对，禁止写入] {title}：{reason}")
+    print("本次只读取滴答清单并执行查重；未创建、更新或删除任务，也未推进微信读取游标。")
+    return result
+
+
 def preview_lines(records: list[dict], limit: int = 10) -> list[str]:
     """Return a bounded, privacy-filtered local preview shared by both run modes."""
-    action_labels = {"create": "新任务", "reschedule": "延期/改期", "cancel": "取消", "correct": "更正"}
+    action_labels = {"create": "待远端查重", "reschedule": "延期/改期", "cancel": "取消", "correct": "更正"}
     kind_labels = {"homework": "作业", "exam": "考试", "signup": "报名", "activity": "活动"}
     lines = []
     for item in records[:limit]:
@@ -1347,7 +1380,7 @@ def print_preview(records: list[dict]) -> None:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="校序 · 原有微信读取器 → 滴答清单 MCP（无本机 AI）")
-    parser.add_argument("command", choices=("setup", "preview", "sync", "status", "verify", "ticktick-token",
+    parser.add_argument("command", choices=("setup", "preview", "audit", "sync", "status", "verify", "ticktick-token",
                                             "manage-enable", "manage-disable", "manage-groups", "scheduled"))
     args = parser.parse_args(argv)
     if args.command == "setup":
@@ -1394,6 +1427,9 @@ def main(argv=None) -> int:
         print(note)
     if args.command == "preview":
         print_preview(records)
+        return 0
+    if args.command == "audit":
+        audit_to_ticktick(config, records)
         return 0
     print(f"规则筛选得到 {len(records)} 条微信任务候选；未调用 GPT 或其他 AI。")
     sync_to_ticktick(config, records, next_state)
