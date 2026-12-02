@@ -999,7 +999,12 @@ class TickTickMcpTests(unittest.TestCase):
                 {
                     "id": "legacy-task", "projectId": "legacy-active", "status": 0,
                     "title": "提交高数作业",
-                    "content": source_line + "\n内容：周五前提交高数作业\n" + marker,
+                    "content": source_line + "\n内容：周五前提交高数作业",
+                },
+                {
+                    "id": "unrelated-copy", "projectId": "project-review", "status": 0,
+                    "title": "提交高数作业",
+                    "content": "来源：另一个群 · 张老师 · 2026-11-30 18:00:00\n内容：周五前提交高数作业",
                 },
             ]
             clients.append(client)
