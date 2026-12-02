@@ -15,9 +15,13 @@
   body.xu-slim-rail #sidebarNav .xu-webnav-heading { display: none; }
   body.xu-slim-rail #sidebarNav .nav-link {
     justify-content: center;
+    min-width: 0;
     padding-inline: 0;
     font-size: 0;
     gap: 0;
+  }
+  body.xu-slim-rail #sidebarNav [data-console-route="review"] {
+    padding-top: 11px;
   }
   .xu-rail-toggle-btn {
     display: inline-flex;
@@ -33,11 +37,11 @@
 }
 
 .xu-tt2-shell {
-  --tt-bg: var(--card, #ffffff);
-  --tt-surface: var(--bg-soft, #f8fafc);
-  --tt-border: var(--border, #e2e8f0);
-  --tt-text: var(--text, #0f172a);
-  --tt-muted: var(--muted, #64748b);
+  --tt-bg: var(--xu-surface, #ffffff);
+  --tt-surface: var(--xu-bg, #f5f7fb);
+  --tt-border: var(--xu-line, #e5eaf1);
+  --tt-text: var(--xu-ink, #18263d);
+  --tt-muted: var(--xu-muted, #64748b);
   --tt-accent: #059669;
   --tt-accent-soft: rgba(5, 150, 105, 0.1);
   display: flex;
@@ -48,11 +52,11 @@
 
 html[data-theme="dark"] .xu-tt2-shell,
 .dark .xu-tt2-shell {
-  --tt-bg: var(--card, #0f172a);
-  --tt-surface: var(--bg-soft, #1e293b);
-  --tt-border: var(--border, #334155);
-  --tt-text: var(--text, #f1f5f9);
-  --tt-muted: var(--muted, #94a3b8);
+  --tt-bg: var(--xu-surface, #17243a);
+  --tt-surface: var(--xu-bg, #0e1726);
+  --tt-border: var(--xu-line, #33455e);
+  --tt-text: var(--xu-ink, #e8effa);
+  --tt-muted: var(--xu-muted, #a4b4cc);
   --tt-accent: #10b981;
   --tt-accent-soft: rgba(16, 185, 129, 0.14);
 }
@@ -422,6 +426,23 @@ html[data-theme="dark"] .xu-tt2-shell,
   color: #047857;
 }
 
+html[data-theme="dark"] .xu-tt2-tone-warn,
+.dark .xu-tt2-tone-warn {
+  color: var(--xu-warn, #f9be71);
+}
+
+html[data-theme="dark"] .xu-tt2-tone-danger,
+.dark .xu-tt2-tone-danger,
+html[data-theme="dark"] .xu-tt2-error,
+.dark .xu-tt2-error {
+  color: var(--xu-danger, #ff9ca3);
+}
+
+html[data-theme="dark"] .xu-tt2-tone-done,
+.dark .xu-tt2-tone-done {
+  color: var(--xu-success, #81d8a5);
+}
+
 .xu-tt2-tone-muted {
   background: var(--tt-surface);
   color: var(--tt-muted);
@@ -459,7 +480,7 @@ html[data-theme="dark"] .xu-tt2-shell,
   .xu-tt2-inspector-col {
     display: block;
     position: sticky;
-    top: 68px;
+    top: 92px;
     padding: 20px;
     border-radius: 16px;
     background: var(--tt-bg);
@@ -615,7 +636,7 @@ html[data-theme="dark"] .xu-tt2-shell,
   position: fixed;
   inset: 0;
   background: rgba(15, 23, 42, 0.45);
-  z-index: 60;
+  z-index: 120;
   display: flex;
   align-items: flex-end;
   justify-content: center;
