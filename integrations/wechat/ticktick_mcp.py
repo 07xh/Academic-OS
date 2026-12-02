@@ -840,9 +840,18 @@ def _source_copy_matches(record, marker, notice_marker, open_tasks, completed_ta
                 any(value in content for value in message_markers)
                 or bool(notice_marker and notice_marker in content)
             )
+            chat = _normalise_source_text(record.get("chatLabel"))
+            sender = _normalise_source_text(record.get("senderName"))
+            sender = re.sub(r"^编号", "", sender)
+            source_identity_match = bool(chat) and any(
+                "来源" in _normalise_source_text(line)
+                and chat in _normalise_source_text(line)
+                and (not sender or sender in _normalise_source_text(line))
+                for line in content.splitlines()[:20]
+            )
             source_match = (
-                _source_text_matches(record, content)
-                or _source_timestamp_matches(record, content)
+                _source_timestamp_matches(record, content)
+                or (source_identity_match and _source_text_matches(record, content))
             )
             if not marker_match and not source_match:
                 continue
