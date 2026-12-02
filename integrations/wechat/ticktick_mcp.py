@@ -22,7 +22,14 @@ CLIENT_TZ = "Asia/Shanghai"
 REVIEW_TAG = "微信待审核"
 SOURCE_TAG = "微信来源"
 CHANGE_TAG = "微信变更待确认"
-REVIEW_PROJECT = "微信待确认"
+SOURCE_PROJECT = "微信读取"
+REVIEW_COLUMN = "待确认"
+COLUMN_BY_KIND = {
+    "homework": "作业学习",
+    "exam": "考试安排",
+    "signup": "活动通知",
+    "activity": "活动通知",
+}
 SOURCE_MARKER = "【校序微信消息ID:"
 TASK_KEY_MARKER = "【校序微信任务键:"
 CHAT_KEY_MARKER = "【校序微信群键:"
@@ -127,7 +134,7 @@ class Client:
         listed = self.rpc("tools/list", {})
         rows = listed.get("tools", []) if isinstance(listed, dict) else []
         self.tools = {row.get("name"): row for row in rows if isinstance(row, dict) and isinstance(row.get("name"), str)}
-        required = {"list_projects", "create_project", "list_tags", "create_tag", "filter_tasks", "list_completed_tasks_by_date", "get_task_by_id", "create_task", "update_task"}
+        required = {"list_projects", "list_columns", "list_tags", "create_tag", "filter_tasks", "list_completed_tasks_by_date", "get_task_by_id", "create_task", "update_task"}
         missing = required - set(self.tools)
         if missing:
             raise TickTickError("滴答 MCP 缺少必要工具：" + ", ".join(sorted(missing)))
@@ -215,30 +222,95 @@ def _project_id(value):
     return None
 
 
-def _ensure_review_project(client):
-    def find_project():
-        projects = _items(client.call("list_projects", {"offset": 0, "limit": 100}))
-        for row in projects:
-            if not isinstance(row, dict) or row.get("name") != REVIEW_PROJECT or row.get("closed") is True:
-                continue
-            project_id = row.get("id") or row.get("projectId") or row.get("project_id")
-            if isinstance(project_id, (str, int)) and str(project_id).strip():
-                return str(project_id).strip()
-        return None
+def _ensure_source_project(client):
+    """Resolve the one canonical WeChat project and its four existing columns.
 
-    existing = find_project()
-    if existing:
-        return existing
-    created = client.call("create_project", {"name": REVIEW_PROJECT})
-    project_id = _project_id(created)
-    if project_id:
-        return project_id
-    # Some MCP wrappers return a short acknowledgement; re-read the project
-    # list before failing so a successful server-side create is not repeated.
-    project_id = find_project()
-    if project_id:
-        return project_id
-    raise TickTickError("无法确认滴答清单「微信待确认」项目 ID；本轮未创建任务")
+    Never create a second project or silently fall back to the legacy review
+    project: a missing/ambiguous target must stop the sync before any write.
+    """
+    projects = _items(client.call("list_projects", {"offset": 0, "limit": 100}))
+    matches = [
+        row for row in projects
+        if isinstance(row, dict)
+        and row.get("name") == SOURCE_PROJECT
+        and row.get("closed") is not True
+    ]
+    if len(matches) != 1:
+        if not matches:
+            raise TickTickError(
+                "滴答清单中未找到「微信读取」项目；为避免再次创建第二项目，本轮未写入"
+            )
+        raise TickTickError(
+            "滴答清单存在多个「微信读取」项目；无法确定唯一写入目标，本轮未写入"
+        )
+    row = matches[0]
+    project_id = row.get("id") or row.get("projectId") or row.get("project_id")
+    if not isinstance(project_id, (str, int)) or not str(project_id).strip():
+        raise TickTickError("「微信读取」项目缺少有效 ID；本轮未写入")
+    project_id = str(project_id).strip()
+
+    expected_columns = {REVIEW_COLUMN, *COLUMN_BY_KIND.values()}
+    columns = {}
+    for item in _items(client.call("list_columns", {"project_id": project_id})):
+        if not isinstance(item, dict):
+            continue
+        name = item.get("name")
+        column_id = item.get("id") or item.get("columnId") or item.get("column_id")
+        if name not in expected_columns:
+            continue
+        if name in columns:
+            raise TickTickError(f"「微信读取」存在重复的「{name}」分栏；本轮未写入")
+        if not isinstance(column_id, (str, int)) or not str(column_id).strip():
+            raise TickTickError(f"「微信读取」的「{name}」分栏缺少有效 ID；本轮未写入")
+        columns[name] = str(column_id).strip()
+    missing = expected_columns - set(columns)
+    if missing:
+        raise TickTickError(
+            "「微信读取」缺少必要分栏：" + "、".join(sorted(missing)) + "；本轮未写入"
+        )
+    return project_id, columns
+
+
+def _needs_review(record):
+    action = record.get("action")
+    if action in ("cancel", "reschedule", "correct"):
+        return True
+    deadline = record.get("deadline")
+    if isinstance(deadline, dict) and deadline.get("precision") == "ambiguous":
+        return True
+    if record.get("scopeStatus") == "unscoped":
+        return True
+    kind = record.get("kind")
+    if kind not in COLUMN_BY_KIND:
+        return True
+    source_messages = record.get("sourceMessages")
+    if not isinstance(source_messages, list):
+        source_messages = [record.get("sourceMessage") or ""]
+    text = " ".join(
+        str(value) for value in [record.get("title") or "", *source_messages]
+        if value
+    )
+    if re.search(r"待确认|待定|不确定|是否|另行通知|资格|符合条件|仅限", text):
+        return True
+    return False
+
+
+def _target_column(record, columns):
+    if _needs_review(record):
+        name = REVIEW_COLUMN
+    else:
+        name = COLUMN_BY_KIND.get(record.get("kind"), REVIEW_COLUMN)
+        # A past exam paper or revision resource belongs with study materials,
+        # not with scheduled exams or admission-ticket obligations.
+        if name == "考试安排":
+            source_messages = record.get("sourceMessages")
+            if not isinstance(source_messages, list):
+                source_messages = [record.get("sourceMessage") or ""]
+            text = " ".join(str(value) for value in [record.get("title") or "", *source_messages])
+            if (re.search(r"试卷|真题|题库|复习资料", text)
+                    and not re.search(r"准考证|考场|考试时间|考试安排|考试通知|考试指南|考试日期|开考", text)):
+                name = "作业学习"
+    return columns[name], name
 
 
 def _marker(message_key):
@@ -854,18 +926,20 @@ def sync_records(token, records, *, client_factory=Client):
     if not records:
         return {"created": 0, "updated": 0, "duplicates": 0, "total": 0}
     client = client_factory(token).connect()
-    project_id = _ensure_review_project(client)
+    project_id, columns = _ensure_source_project(client)
     _ensure_review_tags(client)
     now = datetime.now(timezone.utc)
     start = (now - timedelta(days=365)).isoformat(timespec="seconds")
     end = (now + timedelta(days=1)).isoformat(timespec="seconds")
-    # Include abandoned tasks as well: a user-ignored candidate must not
-    # be recreated if the same batch is retried after an interrupted sync.
+    # Scope deduplication to the canonical project only. Old/archived projects
+    # and unrelated personal tasks must never become write targets.
     open_tasks = _items(client.call("filter_tasks", {
-        "filter": {"status": [0, -1]}, "client_timezone": CLIENT_TZ
+        "filter": {"status": [0, -1], "projectIds": [project_id]},
+        "client_timezone": CLIENT_TZ
     }))
     completed_tasks = _items(client.call("list_completed_tasks_by_date", {
-        "search": {"startDate": start, "endDate": end}, "client_timezone": CLIENT_TZ
+        "search": {"projectIds": [project_id], "startDate": start, "endDate": end},
+        "client_timezone": CLIENT_TZ
     }))
     created = duplicates = updated = 0
     for record in records:
@@ -897,12 +971,16 @@ def sync_records(token, records, *, client_factory=Client):
         }
         action_prefix = action_prefixes.get(action, "")
         task_title = action_prefix + title[:max(0, 200 - len(action_prefix))]
-        task_tags = [SOURCE_TAG, REVIEW_TAG]
+        column_id, column_name = _target_column(record, columns)
+        task_tags = [SOURCE_TAG]
+        if column_name == REVIEW_COLUMN:
+            task_tags.append(REVIEW_TAG)
         if action != "create":
             task_tags.append(CHANGE_TAG)
         task = {
             "title": task_title,
             "projectId": project_id,
+            "columnId": column_id,
             "content": content[:6000],
             "timeZone": CLIENT_TZ,
             "isAllDay": True,
@@ -923,7 +1001,7 @@ def sync_records(token, records, *, client_factory=Client):
         created += 1
         created_row = {"id": result.get("id") or result.get("taskId"),
                        "title": task_title, "content": content, "status": 0,
-                       "projectId": project_id, "tags": task_tags}
+                       "projectId": project_id, "columnId": column_id, "tags": task_tags}
         if "dueDate" in task:
             created_row["dueDate"] = task["dueDate"]
         open_tasks.append(created_row)
