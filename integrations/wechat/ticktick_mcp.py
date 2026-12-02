@@ -755,7 +755,8 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
             content = str(row.get("content") or row.get("desc") or "")
             if matches_source(content, row):
                 exact_matches.append({
-                    **row, "_xiaoxuCompleted": completed, "_xiaoxuOriginMatch": True
+                    **row, "_xiaoxuCompleted": completed,
+                    "_xiaoxuOriginMatch": _source_identity_matches(record, content, row),
                 })
                 continue
             if match_task_key and task_marker in content:
@@ -795,7 +796,8 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
             merged = {**row, **detail}
             if matches_source(detail_content, merged):
                 exact_matches.append({
-                    **merged, "_xiaoxuCompleted": completed, "_xiaoxuOriginMatch": True
+                    **merged, "_xiaoxuCompleted": completed,
+                    "_xiaoxuOriginMatch": _source_identity_matches(record, detail_content, merged),
                 })
                 continue
             if match_task_key and task_marker in detail_content:
