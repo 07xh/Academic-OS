@@ -9,7 +9,7 @@ class FakeClient:
         self.calls = []
         self.projects = [{"id": "project-review", "name": ticktick_mcp.TARGET_PROJECT}]
         self.tags = [
-            {"name": ticktick_mcp.REVIEW_TAG},
+            {"name": ticktick_mcp.RETIRED_REVIEW_TAG},
             {"name": ticktick_mcp.SOURCE_TAG},
         ]
         self.created_projects = []
@@ -177,8 +177,8 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertIn("事件：取消通知（待人工核对）", task["content"])
         self.assertIn("原任务不会被自动删除或标记完成。", task["content"])
         self.assertNotIn("dueDate", task)
-        self.assertEqual(task["columnId"], "column-review")
-        self.assertIn(ticktick_mcp.REVIEW_TAG, task["tags"])
+        self.assertEqual(task["columnId"], "column-homework")
+        self.assertNotIn(ticktick_mcp.RETIRED_REVIEW_TAG, task["tags"])
 
     def test_ambiguous_deadline_is_visible_but_never_written_as_due_date(self):
         record = {
@@ -194,7 +194,7 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertIn("日期待确认：下周", task["content"])
         self.assertNotIn("dueDate", task)
         self.assertEqual(task["columnId"], "column-review")
-        self.assertIn(ticktick_mcp.REVIEW_TAG, task["tags"])
+        self.assertNotIn(ticktick_mcp.RETIRED_REVIEW_TAG, task["tags"])
         self.assertNotIn("【校序微信", task["content"])
 
     def test_creates_permanent_source_tag_when_missing(self):
@@ -202,7 +202,7 @@ class TickTickMcpTests(unittest.TestCase):
 
         def factory(token):
             client = FakeClient(token)
-            client.tags = [{"name": ticktick_mcp.REVIEW_TAG}]
+            client.tags = [{"name": ticktick_mcp.RETIRED_REVIEW_TAG}]
             clients.append(client)
             return client
 
@@ -212,6 +212,34 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertIn(ticktick_mcp.SOURCE_TAG, created)
         self.assertIn(ticktick_mcp.CHANGE_TAG, created)
         self.assertEqual(clients[0].created[0]["tags"], [ticktick_mcp.SOURCE_TAG])
+        self.assertNotIn(
+            ticktick_mcp.RETIRED_REVIEW_TAG,
+            [args["tag"]["name"] for name, args in clients[0].calls if name == "create_tag"],
+        )
+
+    def test_existing_active_task_loses_retired_review_tag_without_duplicate_creation(self):
+        marker = ticktick_mcp._marker(self.record["messageKey"])
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.open_tasks = [{
+                "id": "existing-task", "projectId": "project-review", "status": 0,
+                "title": self.record["title"], "columnId": "column-homework",
+                "tags": [ticktick_mcp.SOURCE_TAG, ticktick_mcp.RETIRED_REVIEW_TAG, "手动标签"],
+                "content": "来源：高数课程群\\n内容：周五前提交高数作业\\n" + marker,
+            }]
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(result["updated"], 1)
+        self.assertEqual(len(clients[0].created), 0)
+        update = next(args["task"] for name, args in clients[0].calls if name == "update_task")
+        self.assertEqual(update["tags"], ["手动标签", ticktick_mcp.SOURCE_TAG])
+        self.assertNotIn("columnId", update)
 
     def test_missing_canonical_project_fails_closed_without_creating_a_replacement(self):
         client_holder = []
@@ -421,7 +449,7 @@ class TickTickMcpTests(unittest.TestCase):
             client.open_tasks = [{
                 "id": "existing-task", "projectId": "project-review", "status": 0,
                 "title": "提交高数作业", "dueDate": "2026-12-04T23:59:00+08:00",
-                "tags": [ticktick_mcp.SOURCE_TAG, ticktick_mcp.REVIEW_TAG],
+                "tags": [ticktick_mcp.SOURCE_TAG, ticktick_mcp.RETIRED_REVIEW_TAG],
                 "content": "来源：高数课程群\\n内容：周五前提交高数作业\\n截止：2026-12-04\\n"
                            + old_message + "\\n" + old_notice + "\\n" + task_marker + "\\n" + chat_marker,
             }]
@@ -467,7 +495,7 @@ class TickTickMcpTests(unittest.TestCase):
             client.open_tasks = [{
                 "id": "existing-task", "projectId": "project-review", "status": 0,
                 "title": "提交高数作业", "dueDate": "2026-12-04T23:59:00+08:00",
-                "tags": [ticktick_mcp.SOURCE_TAG, ticktick_mcp.REVIEW_TAG],
+                "tags": [ticktick_mcp.SOURCE_TAG, ticktick_mcp.RETIRED_REVIEW_TAG],
                 "content": "来源：高数课程群\\n内容：周五前提交高数作业\\n"
                            + ticktick_mcp._marker("old-message") + "\\n" + task_marker + "\\n" + chat_marker,
             }]
@@ -739,7 +767,7 @@ class TickTickMcpTests(unittest.TestCase):
             client.open_tasks = [{
                 "id": "legacy-cet", "projectId": "project-legacy", "status": 0,
                 "title": "打印四级准考证",
-                "tags": [ticktick_mcp.SOURCE_TAG, ticktick_mcp.REVIEW_TAG],
+                "tags": [ticktick_mcp.SOURCE_TAG, ticktick_mcp.RETIRED_REVIEW_TAG],
                 "content": "来源：四级通知群 · 班委\\n内容：请及时打印四级准考证\\n" + marker,
             }]
             clients.append(client)

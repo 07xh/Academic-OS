@@ -152,6 +152,28 @@ class CollectorTests(TestCase):
         self.assertEqual(bridge.due_date("延期通知，原定11月6日，新日期尚未公布", ts),
                          {"precision": "unknown"})
         self.assertEqual(bridge.due_date("2027年12月5日截止", ts), {"precision": "date", "date": "2027-12-05"})
+        # Short numeric and Chinese date forms use the message's Beijing date
+        # to infer the year and remain eligible for absolute-only parsing.
+        december_ts = int(datetime(2026, 12, 3, 5, 18, tzinfo=timezone.utc).timestamp())
+        for expression in ("12.5日", "12/5", "12月5号", "12月5日"):
+            with self.subTest(expression=expression):
+                self.assertEqual(
+                    bridge.due_date(expression + " 截止", december_ts),
+                    {"precision": "date", "date": "2026-12-05"},
+                )
+        self.assertEqual(
+            bridge.due_date("各位同学军事理论课线下作业可以拍照发给我了，截止时间为12.5日",
+                            december_ts),
+            {"precision": "date", "date": "2026-12-05"},
+        )
+        self.assertEqual(
+            bridge.due_date("12/5 截止", december_ts, absolute_only=True),
+            {"precision": "date", "date": "2026-12-05"},
+        )
+        self.assertEqual(
+            bridge.due_date("13.40日截止", december_ts),
+            {"precision": "unknown"},
+        )
         self.assertEqual(
             bridge._task_subject("周五前提交高数作业"),
             bridge._task_subject("明天提交高数作业"),
