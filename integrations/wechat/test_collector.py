@@ -863,7 +863,7 @@ class CollectorTests(TestCase):
         rows = [
             {
                 "shard": "db/Msg_activity", "localId": 10, "sentTs": ts - 60,
-                "kind": "text", "text": "AI赋能·智启未来线上公益课，请扫码报名参加活动",
+                "kind": "text", "text": "AI赋能·智启未来线上公益课活动通知，请完成课程学习",
                 "senderName": sender, "senderIdentity": sender,
             },
             {
