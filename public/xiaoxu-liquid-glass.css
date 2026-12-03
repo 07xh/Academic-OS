@@ -112,7 +112,6 @@
 html {
   font-size: 16px;
   scroll-behavior: auto;
-  scrollbar-gutter: stable;
   background: var(--xu-canvas);
   color: var(--xu-ink);
   -webkit-font-smoothing: antialiased;
@@ -121,7 +120,6 @@ html {
 }
 body {
   margin: 0;
-  min-width: 320px;
   min-height: 100dvh;
   font-family: var(--xu-font-sans);
   font-size: 14px;
@@ -282,7 +280,6 @@ code, .xu-mono { font-family: var(--xu-font-mono); }
   #shell.shell {
     grid-template-columns: 228px minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
-    transition: grid-template-columns 0.22s var(--xu-spring);
   }
   body.xu-slim-rail #shell.shell { grid-template-columns: 68px minmax(0, 1fr); }
 
@@ -932,7 +929,7 @@ tbody th small { display: block; font-weight: 400; color: var(--xu-muted); font-
 .v4-import-tools { position: relative; }
 .v4-import-tools summary { list-style: none; display: inline-flex; align-items: center; min-height: 34px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--xu-hair); background: var(--xu-glass-elevated); font-size: 13px; font-weight: 600; cursor: pointer; }
 .v4-import-tools summary::-webkit-details-marker { display: none; }
-.v4-import-panel { position: absolute; right: 0; top: calc(100% + 6px); z-index: 40; display: flex; flex-direction: column; gap: 6px; min-width: 142px; padding: 8px; border-radius: 12px; background: var(--xu-glass-elevated); border: 1px solid var(--xu-hair); box-shadow: var(--xu-glass-shadow-lg); }
+.v4-import-panel { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding: 8px; border-radius: 12px; background: var(--xu-glass-elevated); border: 1px solid var(--xu-hair); box-shadow: var(--xu-glass-shadow); }
 
 .v42-day-picker { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .v42-day-picker button { min-height: 36px; padding: 5px 14px; border-radius: 11px; border: 1px solid var(--xu-hair); background: var(--xu-glass-panel); color: var(--xu-ink-2); font-size: 13px; font-weight: 600; }
@@ -1112,7 +1109,7 @@ tbody th small { display: block; font-weight: 400; color: var(--xu-muted); font-
 .xu-stat-pair b, .xu-stat-trio b, .life-preview b, .nfc-stat b { font-size: 20px; font-weight: 800; color: var(--xu-ink); font-variant-numeric: tabular-nums; }
 .xu-stat-pair span, .xu-stat-trio span, .life-preview span, .nfc-stat span { font-size: 11.5px; color: var(--xu-muted); }
 
-.config-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--xu-hair); }
+.config-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; padding: 12px 0; border-bottom: 1px solid var(--xu-hair); }
 .config-row:last-child { border-bottom: 0; }
 .config-row .detail { font-size: 12px; color: var(--xu-muted); margin-top: 2px; }
 .log-line { padding: 9px 0; border-bottom: 1px solid var(--xu-hair); font-size: 12px; color: var(--xu-muted); }
@@ -1166,7 +1163,8 @@ tbody th small { display: block; font-weight: 400; color: var(--xu-muted); font-
   .xu-band-bleed > .xu-grid > .xu-col-right { grid-row: 1; }
 }
 .v42-more-toggle { width: 30px; height: 30px; border: 0; border-radius: 8px; background: transparent; }
-.v42-menu, .v41-tag-menu { position: absolute; right: 0; top: 100%; z-index: 30; padding: 6px; border-radius: 11px; background: var(--xu-glass-elevated); border: 1px solid var(--xu-hair); box-shadow: var(--xu-glass-shadow-lg); display: grid; gap: 4px; min-width: 130px; }
+.v42-menu { position: absolute; right: 0; top: 100%; z-index: 30; padding: 6px; border-radius: 11px; background: var(--xu-glass-elevated); border: 1px solid var(--xu-hair); box-shadow: var(--xu-glass-shadow-lg); display: grid; gap: 4px; min-width: 130px; }
+.v41-tag-menu { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; padding: 8px; border-radius: 11px; background: var(--xu-glass-elevated); border: 1px solid var(--xu-hair); box-shadow: var(--xu-glass-shadow); }
 .v4-nfc-details, .xu-advanced-tools, .xu-connection-more, .xu-connection-diagnostics { border-radius: 14px; border: 1px solid var(--xu-hair); background: var(--xu-glass-panel); padding: 12px 16px; }
 .v4-nfc-details summary, .xu-advanced-tools > summary, .xu-connection-more summary, .xu-connection-diagnostics summary { cursor: pointer; font-size: 13.5px; font-weight: 650; }
 .xu-school-manage { margin-top: 8px; }
@@ -1214,6 +1212,17 @@ tbody th small { display: block; font-weight: 400; color: var(--xu-muted); font-
   box-shadow: var(--xu-glass-shadow-lg), var(--xu-glass-rim);
 }
 .xu-owner-dialog { width: min(392px, calc(100vw - 28px)); }
+@media (max-width: 767px) {
+  .editor.form-editor {
+    inset: auto 0 0 0;
+    margin: 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 88dvh;
+    border-radius: 20px 20px 0 0;
+    padding: 20px 18px calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+}
 .editor[open], .xu-owner-dialog[open] { animation: xuDialogPop 0.22s var(--xu-spring) both; }
 .editor::backdrop, .xu-owner-dialog::backdrop { background: rgba(15, 23, 42, 0.36); backdrop-filter: blur(8px); }
 .editor h2, .xu-owner-dialog h2 { margin: 0 0 14px; font-size: 18px; font-weight: 750; }

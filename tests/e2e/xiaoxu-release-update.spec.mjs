@@ -41,7 +41,7 @@ test('stale document recovers despite broken application startup and old reload-
  releaseSite.breakStartup();
  await page.goto(releaseSite.url+'/#tasks',{waitUntil:'domcontentloaded'});
  await expect(page.locator('meta[name="xiaoxu-release"]')).toHaveAttribute('content',NEW);
- await expect(page.getByRole('heading',{name:'我的任务',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'任务中心',exact:true})).toBeVisible();
  expect(releaseSite.documents).toEqual(['old','new']);
  expect(await page.evaluate(()=>localStorage.getItem('update-preserve-marker'))).toBe('keep');
  await expect.poll(()=>page.evaluate(()=>new URL(location.href).searchParams.has('_xu_release'))).toBe(false);
