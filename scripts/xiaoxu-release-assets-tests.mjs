@@ -10,7 +10,7 @@ try{
  const urls=Array.from(html.matchAll(/(?:src|href)="(\/xiaoxu-[^"]+\.(?:js|css)(?:\?[^"]*)?)"/g),m=>m[1]);
  assert.ok(urls.length>12);
  for(const url of urls)assert.equal(new URL(url,'https://test.invalid').searchParams.get('_xu_asset'),sha.slice(0,12),'all app assets must bypass old worker / browser cache keys');
- assert.equal(new URL(urls.find(u=>u.includes('owner-auth.css')),'https://test.invalid').searchParams.get('v'),'98-profile-styles','retain existing owner style key');
+ assert.equal(new URL(urls.find(u=>u.includes('liquid-glass.css')),'https://test.invalid').searchParams.get('v'),'2026-v10','retain existing unified style key');
  assert.equal(JSON.parse(readFileSync(join(dir,'public/revision.json'),'utf8')).commit,sha);
  console.log('Release stamping: revision-tagged JS/CSS cache keys and original query preservation passed');
 }finally{rmSync(dir,{recursive:true,force:true});}

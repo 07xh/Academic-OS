@@ -21,7 +21,7 @@ test('overview and task list share counts, include date-specific courses and kee
 });
 test('current shell replaces obsolete UI layers and keeps touch targets at phone widths',async({page})=>{
  await page.goto('/');
- await expect(page.locator('link[href="/xiaoxu-workspace.css"]')).toHaveCount(1);
+ await expect(page.locator('link[href^="/xiaoxu-liquid-glass.css"]')).toHaveCount(1);
  await expect(page.locator('link[href*="xiaoxu-v8"],link[href*="xiaoxu-v9"],script[src*="xiaoxu-v9"]')).toHaveCount(0);
  for(const width of [320,393,768,1365]){
   await page.setViewportSize({width,height:900});

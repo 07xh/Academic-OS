@@ -37,11 +37,12 @@ test('V8.1 academic, timetable and tasks maintain mobile no-overflow and active 
 });
 
 test('V8.1 preserves open menus when incoming live data re-renders the current view',async({page})=>{
- await page.goto('/#profile');
- await page.locator('.x-v7-legacy-links summary').click();
- await expect(page.locator('.x-v7-legacy-list [data-page="scenes"]')).toBeVisible();
+ await page.goto('/#settings');
+ const cloudTools=page.locator('.xu-advanced-tools').filter({hasText:'云端任务与提醒'});
+ await cloudTools.locator('summary').first().click();
+ await expect(cloudTools.locator('.xu-cloud-panel')).toBeVisible();
  await page.evaluate(()=>render());
- await expect(page.locator('.x-v7-legacy-list [data-page="scenes"]')).toBeVisible();
+ await expect(cloudTools.locator('.xu-cloud-panel')).toBeVisible();
  await page.goto('/#timetable');
  await page.evaluate(()=>{
   const day=now().day;

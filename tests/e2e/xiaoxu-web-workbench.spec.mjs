@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 test('workbench offers direct campus links and bookmarkable academic panels', async ({ page }) => {
  await page.goto('/');
- const workbench=page.getByRole('heading',{name:'今日总览',exact:true});
+ const workbench=page.getByRole('heading',{name:/欢迎回到校序/});
  await expect(workbench).toBeVisible();
  await expect(page.getByRole('complementary',{name:'校园信息'}).getByRole('link',{name:'青果教务'}))
   .toHaveAttribute('href','https://jwmis.ncwu.edu.cn/jwglxt/');

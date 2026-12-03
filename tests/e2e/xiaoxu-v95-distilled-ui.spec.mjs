@@ -25,7 +25,8 @@ test('我的页面保留原入口，设置页不重复说明', async ({ page }) 
  await expect(center.locator('.xu-connection-source')).toHaveCount(3);
  await expect(page.locator('#app')).not.toContainText('PREFERENCES & DATA');
  await expect(center.locator('.xu-connection-intro')).toHaveCount(0);
- await expect(page.locator('#app .xu-settings-more')).toHaveCount(1);
+ await expect(page.locator('#app #themeSelect')).toBeVisible();
+ await expect(page.locator('#app [data-action="export-encrypted"]')).toBeVisible();
 });
 
 test('连接表单仅在已验证的适配器下按需展开，保持手机端操作尺寸', async ({ page }) => {

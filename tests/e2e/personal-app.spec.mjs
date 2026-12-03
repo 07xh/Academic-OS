@@ -99,7 +99,6 @@ test('encrypted export and restore work between isolated browser contexts',async
   await page.locator('#taskTitle').fill('转移验证资料');
   await page.locator('#modalForm [type="submit"]').click();
   await page.goto('/#settings');
-  await page.locator('.xu-settings-more > summary').click();
   await page.locator('[data-action="export-encrypted"]').click();
   await page.locator('#backupPassword').fill('A-Long-Backup-Password-2026');
   await page.locator('#backupRepeat').fill('A-Long-Backup-Password-2026');
@@ -191,9 +190,8 @@ test('V7 academic navigation retains legacy management entry points',async({page
  await expect(nav.locator('[data-page]')).toHaveCount(5);
  await nav.locator('[data-page="profile"]').click();
  await expect(page.locator('#app')).toContainText('账户与设备');
- await page.locator('.x-v7-legacy-links summary').click();
  for(const id of ['nfc','scenes','life'])
-  await expect(page.locator('.x-v7-legacy-list [data-page="'+id+'"]')).toBeVisible();
+  await expect(page.locator('.xu-tool-tiles [data-page="'+id+'"]')).toBeVisible();
  await nav.locator('[data-page="academic"]').click();
  await page.locator('[data-academic-tab="services"]').click();
  await expect(page.locator('#app')).toContainText('校园服务');
@@ -220,11 +218,10 @@ test('V4 contextual add avoids duplicated task and schedule actions',async({page
 test('V7 home prioritizes courses, tasks and official notice entry without showing NFC scenes',async({page})=>{
  await page.goto('/');
  await expect(page.locator('.v4-hero')).toBeVisible();
- await expect(page.locator('.v4-main-widgets [data-home-widget]')).toHaveCount(2);
+ await expect(page.locator('.v4-main-widgets [data-home-widget]')).toHaveCount(3);
  await expect(page.locator('#app a[href="#academic/notices"]')).toBeVisible();
  await expect(page.locator('#app .v4-scene-grid')).toHaveCount(0);
- await page.locator('.x-v7-optional-widgets summary').click();
- await expect(page.locator('.v4-extra-widgets [data-home-widget="weather"]')).toBeVisible();
+ await expect(page.locator('[data-home-widget="weather"]')).toBeVisible();
  await page.goto('/#scenes');
  await expect(page.locator('#app')).toContainText('个人快捷场景');
 });

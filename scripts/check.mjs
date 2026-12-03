@@ -27,7 +27,7 @@ for (const feature of ['function dashboard()', 'function lifePage()', 'function 
 for (const old of ['REDMI Book 14 2025', 'XIAOMI_CONNECT_TYPE', '小米互联 externaltype']) {
   if (html.includes(old)) throw new Error('Deprecated laptop-only NFC behavior: '+old);
 }
-if (!html.includes('<link rel="stylesheet" href="/xiaoxu-tokens.css">') || !html.includes('<link rel="stylesheet" href="/xiaoxu-liquid-glass.css">')) throw Error('Unified Liquid Glass CSS must remain loaded after tokens');
+if (!html.includes('<link rel="stylesheet" href="/xiaoxu-tokens.css">') || !html.includes('<link rel="stylesheet" href="/xiaoxu-liquid-glass.css')) throw Error('Unified Liquid Glass CSS must remain loaded after tokens');
 if (html.includes('<style>')) throw Error('Legacy inline CSS must not return');
 for (const stale of ['function devicesPage()', 'function academicSourceHealth()', 'function checkAcademicSources(', 'function taskSummary(', 'const pad =']) if (html.includes(stale)) throw Error('Retired unused or placeholder logic: '+stale);
 if (!html.includes("theme: 'light'")) throw new Error('V3.3 default light theme missing');

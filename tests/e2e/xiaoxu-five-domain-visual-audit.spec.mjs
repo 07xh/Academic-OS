@@ -83,13 +83,17 @@ test('five-domain pages render real local state cleanly at desktop, tablet and p
 
     // 1. 总览：真实本地课程、待办与明确的公告来源状态。
     await page.goto('/#dashboard');
-    await expect(page.locator('#app .x-v7-home-intro h1')).toHaveText('今日总览');
+    await expect(page.locator('#app .x-v7-home-intro h1')).toContainText('欢迎回到校序');
     await expect(page.locator('[data-home-widget="timetable"]')).toContainText('视觉验收：高等数学');
     await expect(page.locator('[data-home-widget="tasks"]')).toContainText('视觉验收：高数作业');
     await expect(page.locator('.x-v7-home-notices')).toBeVisible();
     await expect(page.locator('.x-v7-home-notices [role="status"]')).toContainText('当前无法读取学校官网');
-    const workbenchColumns = await page.locator('.xu-workbench-grid').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(/\s+/).length);
-    expect(workbenchColumns).toBe(viewport.width >= 960 ? 2 : 1);
+    const isTwoCol = await page.locator('[data-home-widget="timetable"]').evaluate(el => {
+      const left = el.querySelector('.xu-col-left').getBoundingClientRect();
+      const right = el.querySelector('.xu-col-right').getBoundingClientRect();
+      return left.right <= right.left + 2;
+    });
+    expect(isTwoCol).toBe(viewport.width >= 960);
     await assertPageFits(page, viewport.width);
     await capture(page, testInfo, '01-dashboard-' + suffix);
 
@@ -140,7 +144,7 @@ test('five-domain pages render real local state cleanly at desktop, tablet and p
 
     // 5. 我的：未登录状态清楚；数据连接和微信管理仍属于此域。
     await page.goto('/#profile');
-    await expect(page.locator('#app .heading h1')).toHaveText('我的');
+    await expect(page.locator('#app h1')).toHaveText('我的与设置');
     await expect(page.locator('[data-owner-auth-entry-title]')).toHaveText('登录校序');
     await expect(page.locator('#app [data-page="settings"]')).toBeVisible();
     await assertPageFits(page, viewport.width);

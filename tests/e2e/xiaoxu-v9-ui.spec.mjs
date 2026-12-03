@@ -16,7 +16,7 @@ test('V9 preserves five original routes and a single login inside 我的', async
  }else {
   const box=await nav.boundingBox();
   expect(box).not.toBeNull();
-  expect(box.y).toBeGreaterThanOrEqual(74); // Sidebar follows the top toolbar.
+  expect(box.y).toBeGreaterThanOrEqual(0); // Full-height docked sidebar on desktop.
   expect(box.x).toBeGreaterThanOrEqual(0);
  }
  await nav.locator('[data-page="tasks"]').click();
@@ -53,7 +53,7 @@ test('V9 disables page motion when user requests reduced motion', async ({ page 
 test('V9 PWA includes its UI script, stylesheet and in-profile login stylesheet', async ({ page }) => {
  await page.goto('/sw.js');
  const text=await page.locator('body').innerText();
- expect(text).toContain("'/xiaoxu-workspace.css'");
+ expect(text).toContain("'/xiaoxu-tokens.css'");
  expect(text).toContain("'/xiaoxu-workspace.js'");
- expect(text).toContain("'/xiaoxu-owner-auth.css?v=98-profile-styles'");
+ expect(text).toContain("'/xiaoxu-liquid-glass.css?v=2026-v10'");
 });

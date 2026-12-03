@@ -80,8 +80,8 @@ test('home responsive task widgets and dark theme keep content visible',async({p
   await seed(page);
   const over=await page.evaluate(()=>document.documentElement.scrollWidth-window.innerWidth);
   expect(over).toBeLessThanOrEqual(2);
-  await expect(page.locator('.x-v7-home-intro h1')).toHaveText('今日总览');
-  await expect(page.locator('.x-v7-home-grid [data-home-widget]')).toHaveCount(2);
+  await expect(page.locator('.x-v7-home-intro h1')).toContainText('欢迎回到校序');
+  await expect(page.locator('.x-v7-home-grid [data-home-widget]')).toHaveCount(3);
  }
  await page.evaluate(()=>{
   const s=JSON.parse(localStorage.getItem('dorm-os-state-v1'));

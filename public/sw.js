@@ -1,7 +1,7 @@
 // CI stamps this placeholder with the exact deployed commit. A new deploy
 // activates a new app-shell cache instead of retaining yesterday's files.
 const CACHE='dorm-os-shell-__XIAOXU_RELEASE_SHA__';
-const ASSETS=['/xiaoxu-android-return.js','/xiaoxu-updates.js','/xiaoxu-theme-bootstrap.js','/','/xiaoxu-tokens.css','/xiaoxu-liquid-glass.css','/xiaoxu-ticktick-board.css','/manifest.webmanifest','/icons/dorm-os.svg','/icons/icon-192.png','/icons/icon-512.png','/xiaoxu-task-import.js','/xiaoxu-chaoxing-cli.js','/xiaoxu-chaoxing-homework.js','/xiaoxu-chaoxing-inbox.js','/xiaoxu-notices.js','/xiaoxu-academic-client.js','/xiaoxu-cloud-tasks.js','/xiaoxu-wechat-admin.js','/xiaoxu-ticktick-board.js','/xiaoxu-deadline-reminders.js','/xiaoxu-reminders.js','/xiaoxu-owner-auth-ui.js','/xiaoxu-ui-motion.js','/xiaoxu-workspace.js','/xiaoxu-web-router.js'];
+const ASSETS=['/xiaoxu-android-return.js','/xiaoxu-updates.js','/xiaoxu-theme-bootstrap.js','/','/xiaoxu-tokens.css','/xiaoxu-liquid-glass.css?v=2026-v10','/xiaoxu-ticktick-board.css','/manifest.webmanifest','/icons/dorm-os.svg','/icons/icon-192.png','/icons/icon-512.png','/xiaoxu-task-import.js','/xiaoxu-chaoxing-cli.js','/xiaoxu-chaoxing-homework.js','/xiaoxu-chaoxing-inbox.js','/xiaoxu-notices.js','/xiaoxu-academic-client.js','/xiaoxu-cloud-tasks.js','/xiaoxu-wechat-admin.js','/xiaoxu-ticktick-board.js','/xiaoxu-deadline-reminders.js','/xiaoxu-reminders.js','/xiaoxu-owner-auth-ui.js','/xiaoxu-ui-motion.js','/xiaoxu-workspace.js','/xiaoxu-web-router.js'];
 self.addEventListener('install',e=>{e.waitUntil((async()=>{
  const cache=await caches.open(CACHE);
  // Keep the complete old offline app until the new HTML, scripts and styles

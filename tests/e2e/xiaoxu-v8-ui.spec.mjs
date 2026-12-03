@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 
 test('V8 approved visual shell preserves existing navigation and real-data dashboard', async ({ page }) => {
   await page.goto('/#dashboard');
-  await expect(page.locator('link[href="/xiaoxu-workspace.css"]')).toHaveCount(1);
+  await expect(page.locator('link[href^="/xiaoxu-liquid-glass.css"]')).toHaveCount(1);
   await expect(page.locator('#sidebarNav [data-page]')).toHaveCount(5);
   await expect(page.locator('.x-v8-stat')).toHaveCount(0);
   await expect(page.locator('.x-v7-home-grid')).toBeVisible();

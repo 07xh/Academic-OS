@@ -29,10 +29,7 @@ test('import original xuexitong-cli hw JSON and keep deadline time without persi
  await expect(page.locator('#app')).toContainText('19:30');
  await expect(page.locator('#app [data-action="import-task-batch"]')).toHaveCount(0);
  await page.goto('/#settings');
- await page.locator('.xu-settings-more > summary').click();
- const importPanel=page.locator('.xu-advanced-tools:not(.xu-settings-more)').filter({hasText:'导入旧任务'});
- await importPanel.locator('summary').first().click();
- await expect(importPanel.locator('[data-action="import-task-batch"]')).toBeVisible();
+ await expect(page.locator('[data-action="import-task-batch"]')).toBeVisible();
  expect(errors).toEqual([]);
 });
 test('hw-ls without due date does not delete previously recorded deadline; missing work ID fails atomically',async({page})=>{
