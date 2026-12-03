@@ -269,8 +269,7 @@ def _column_for_record(record):
     precision = deadline.get("precision") if isinstance(deadline, dict) else "unknown"
     kind = record.get("kind")
     if (
-        action != "create"
-        or precision == "ambiguous"
+        precision == "ambiguous"
         or record.get("scopeStatus") in ("unscoped", "out_of_scope")
     ):
         return "待确认"
@@ -1064,7 +1063,7 @@ def _append_missing_resources(client, existing, record, target_project_id, colum
     current_tags = detail.get("tags") or existing.get("tags") or []
     current_column = detail.get("columnId") or existing.get("columnId")
     current_project = detail.get("projectId") or existing.get("projectId")
-    reclassify = _column_for_record(record) == "待确认" or action != "create"
+    reclassify = current_column != column_id
     # Always normalize system tags on matched active tasks. This removes the
     # retired review tag without changing unrelated user tags.
     tags = _task_tags(record, current_tags)
