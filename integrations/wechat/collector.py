@@ -772,7 +772,9 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
         # Image/file-only quote replies have no classifiable quoted text. Keep
         # them as context and resolve them through the exact quoted timestamp
         # and sender instead of misclassifying words like "活动" as a new task.
-        if not quoted_text and has_reference_anchor:
+        if has_reference_anchor and (
+            not quoted_text or event.get("quotedType") not in (None, 1)
+        ):
             event["referenceOnlyFollowup"] = True
             event["changeAction"] = ""
             context_events.append(event)
