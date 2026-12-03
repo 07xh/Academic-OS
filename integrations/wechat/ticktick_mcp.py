@@ -1065,7 +1065,11 @@ def _append_missing_resources(client, existing, record, target_project_id, colum
     reclassify = current_column != column_id
     # Always normalize system tags on matched active tasks. This removes the
     # retired review tag without changing unrelated user tags.
-    tags = _task_tags(record, current_tags)
+    tags = (
+        _task_tags(record, current_tags)
+        if reclassify or RETIRED_REVIEW_TAG in current_tags
+        else current_tags
+    )
     target_column = column_id if reclassify else current_column
     needs_update = (
         updated_content != content
