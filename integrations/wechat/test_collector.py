@@ -880,7 +880,7 @@ class CollectorTests(TestCase):
             {}, reader=lambda *_: rows, now_ts=ts + 7 * 3600,
         )
         self.assertEqual(len(records), 1)
-        self.assertIn("AI赋能", records[0]["taskSubject"])
+        self.assertIn("ai赋能", records[0]["taskSubject"])
         self.assertIn("该活动最少需要四天", records[0]["sourceMessage"])
         self.assertEqual(records[0]["kind"], "activity")
 
