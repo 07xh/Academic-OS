@@ -19,7 +19,7 @@ from task_subject import normalize_task_subject
 ENDPOINT = "https://mcp.dida365.com"
 PROTOCOL = "2025-03-26"
 CLIENT_TZ = "Asia/Shanghai"
-REVIEW_TAG = "微信待审核"
+RETIRED_REVIEW_TAG = "微信待审核"
 SOURCE_TAG = "微信来源"
 CHANGE_TAG = "微信变更待确认"
 TARGET_PROJECT = "微信读取"
@@ -189,13 +189,13 @@ def _task_detail(client, result):
     return value if isinstance(value, dict) else None
 
 
-def _ensure_review_tags(client):
+def _ensure_source_tags(client):
     tags = _items(client.call("list_tags", {}))
     existing = {
         row.get("name") or row.get("label")
         for row in tags if isinstance(row, dict)
     }
-    for name in (SOURCE_TAG, REVIEW_TAG, CHANGE_TAG):
+    for name in (SOURCE_TAG, CHANGE_TAG):
         if name not in existing:
             client.call("create_tag", {
                 "tag": {"name": name, "label": name, "type": 1}
@@ -285,12 +285,10 @@ def _column_for_record(record):
 def _task_tags(record, existing=None):
     tags = [
         value for value in (existing if isinstance(existing, list) else [])
-        if isinstance(value, str) and value not in (SOURCE_TAG, REVIEW_TAG, CHANGE_TAG)
+        if isinstance(value, str) and value not in (SOURCE_TAG, RETIRED_REVIEW_TAG, CHANGE_TAG)
     ]
     if SOURCE_TAG not in tags:
         tags.append(SOURCE_TAG)
-    if _column_for_record(record) == "待确认":
-        tags.append(REVIEW_TAG)
     action = record.get("action") if record.get("action") in ("cancel", "reschedule", "correct") else "create"
     if action != "create":
         tags.append(CHANGE_TAG)
@@ -1067,11 +1065,13 @@ def _append_missing_resources(client, existing, record, target_project_id, colum
     current_column = detail.get("columnId") or existing.get("columnId")
     current_project = detail.get("projectId") or existing.get("projectId")
     reclassify = _column_for_record(record) == "待确认" or action != "create"
-    tags = _task_tags(record, current_tags) if reclassify else current_tags
+    # Always normalize system tags on matched active tasks. This removes the
+    # retired review tag without changing unrelated user tags.
+    tags = _task_tags(record, current_tags)
     target_column = column_id if reclassify else current_column
     needs_update = (
         updated_content != content
-        or (reclassify and tags != current_tags)
+        or tags != current_tags
         or (reclassify and current_column != target_column)
         or current_project != target_project_id
         or priority_update
@@ -1084,6 +1084,7 @@ def _append_missing_resources(client, existing, record, target_project_id, colum
         task["projectId"] = target_project_id
     if reclassify:
         task["columnId"] = target_column
+    if tags != current_tags:
         task["tags"] = tags
     if updated_content != content:
         task["content"] = updated_content
@@ -1134,7 +1135,7 @@ def sync_records(token, records, *, client_factory=Client):
     legacy_project_ids = [value for value in legacy_project_ids if value != project_id]
     project_ids = [project_id, *legacy_project_ids]
 
-    _ensure_review_tags(client)
+    _ensure_source_tags(client)
     now = datetime.now(timezone.utc)
     start = (now - timedelta(days=365)).isoformat(timespec="seconds")
     end = (now + timedelta(days=1)).isoformat(timespec="seconds")
