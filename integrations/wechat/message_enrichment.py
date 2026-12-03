@@ -104,8 +104,11 @@ def parse_app_message(
         )
         raw_quoted_ts = reference.findtext("createtime", "") if reference is not None else ""
         quoted_ts = int(raw_quoted_ts) if re.fullmatch(r"[0-9]{1,10}", raw_quoted_ts) else None
+        raw_quoted_type = reference.findtext("type", "") if reference is not None else ""
+        quoted_type = int(raw_quoted_type) if re.fullmatch(r"[0-9]{1,3}", raw_quoted_type) else None
+        quoted_title = _clean(reference.findtext("title") if reference is not None else "", 180)
         reference_title = _clean(appmsg.findtext("title"), 1200)
-        if not reference_title and not quoted_text:
+        if not reference_title and not quoted_text and not (quoted_ts and quoted_sender):
             return None
         return {
             "kind": "text",
@@ -113,6 +116,8 @@ def parse_app_message(
             "quotedText": quoted_text,
             "quotedSentTs": quoted_ts,
             "quotedSenderName": quoted_sender,
+            "quotedType": quoted_type,
+            "quotedTitle": quoted_title,
         }
 
     if app_type == 6:
