@@ -688,9 +688,22 @@ def _nearest_candidate_group(groups: list[dict], event: dict, window_seconds: in
             matches.append((distance, int(group["firstTs"]), group))
     return min(matches, key=lambda item: (item[0], item[1]))[2] if matches else None
 
+def _merge_item_identity(field: str, item):
+    if field == "attachments" and isinstance(item, dict):
+        return item.get("name"), item.get("extension"), item.get("sizeBytes")
+    if field == "linkCards" and isinstance(item, dict):
+        return item.get("title"), item.get("url"), item.get("kind")
+    return item
 
 
-
+def _merge_unique_field(target: dict, record: dict, field: str) -> None:
+    existing = target.setdefault(field, [])
+    seen = {_merge_item_identity(field, item) for item in existing}
+    for item in record.get(field, []):
+        identity = _merge_item_identity(field, item)
+        if identity not in seen:
+            existing.append(item)
+            seen.add(identity)
 
 
 def _merge_duplicate_notices(records: list[dict]) -> list[dict]:
@@ -705,26 +718,7 @@ def _merge_duplicate_notices(records: list[dict]) -> list[dict]:
             merged[key] = record
             continue
         for field in ("sourceMessages", "links", "linkCards", "attachments"):
-            existing = target.setdefault(field, [])
-            seen = {
-                (item.get("name"), item.get("extension"), item.get("sizeBytes"))
-                if field == "attachments" and isinstance(item, dict)
-                else (item.get("title"), item.get("url"), item.get("kind"))
-                if field == "linkCards" and isinstance(item, dict)
-                else item
-                for item in existing
-            }
-            for item in record.get(field, []):
-                identity = (
-                    (item.get("name"), item.get("extension"), item.get("sizeBytes"))
-                    if field == "attachments" and isinstance(item, dict)
-                    else (item.get("title"), item.get("url"), item.get("kind"))
-                    if field == "linkCards" and isinstance(item, dict)
-                    else item
-                )
-                if identity not in seen:
-                    existing.append(item)
-                    seen.add(identity)
+            _merge_unique_field(target, record, field)
         source_keys = target.setdefault("sourceMessageKeys", [])
         for source_key in record.get("sourceMessageKeys", []):
             if source_key not in source_keys:
