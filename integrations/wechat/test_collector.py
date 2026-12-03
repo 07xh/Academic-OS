@@ -813,6 +813,47 @@ class CollectorTests(TestCase):
         self.assertEqual(next_state["正常课程群"], ts)
         self.assertTrue(any("群读取失败：暂时不可读的群" in note for note in notes))
 
+    def test_merge_duplicate_notices_deduplicates_resources_by_stable_identity(self):
+        first = {
+            "noticeKey": "same-notice",
+            "candidateKey": "candidate-a",
+            "sentAtTs": 100,
+            "sourceMessages": ["原始通知"],
+            "links": ["https://school.example/form"],
+            "linkCards": [
+                {"kind": "link", "title": "报名入口", "url": "https://school.example/form"}
+            ],
+            "attachments": [
+                {"name": "通知.pdf", "extension": "pdf", "sizeBytes": 100}
+            ],
+        }
+        second = {
+            "noticeKey": "same-notice",
+            "candidateKey": "candidate-b",
+            "sentAtTs": 110,
+            "sourceMessages": ["原始通知", "补充通知"],
+            "links": ["https://school.example/form", "https://school.example/rules"],
+            "linkCards": [
+                {"kind": "link", "title": "报名入口", "url": "https://school.example/form"},
+                {"kind": "link", "title": "活动规则", "url": "https://school.example/rules"},
+            ],
+            "attachments": [
+                {"name": "通知.pdf", "extension": "pdf", "sizeBytes": 100},
+                {"name": "名单.xlsx", "extension": "xlsx", "sizeBytes": 200},
+            ],
+        }
+
+        merged = bridge._merge_duplicate_notices([first, second])
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(merged[0]["sourceMessages"], ["原始通知", "补充通知"])
+        self.assertEqual(merged[0]["links"], [
+            "https://school.example/form", "https://school.example/rules"
+        ])
+        self.assertEqual(len(merged[0]["linkCards"]), 2)
+        self.assertEqual(len(merged[0]["attachments"]), 2)
+        self.assertEqual(merged[0]["sourceMessage"], "原始通知；补充通知")
+
+
 
 if __name__ == "__main__":
     main()
