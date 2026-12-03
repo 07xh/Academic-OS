@@ -1092,5 +1092,55 @@ class TickTickMcpTests(unittest.TestCase):
             self.assertNotIn(forbidden, names)
 
 
+    def test_project_lookup_pages_past_first_hundred_projects(self):
+        class PagedClient:
+            def __init__(inner):
+                inner.calls = []
+
+            def call(inner, name, arguments):
+                self.assertEqual(name, "list_projects")
+                inner.calls.append(arguments)
+                offset = arguments["offset"]
+                if offset == 0:
+                    return {"result": [
+                        {"id": f"project-{index}", "name": f"普通项目 {index}"}
+                        for index in range(100)
+                    ]}
+                if offset == 100:
+                    return {"result": [
+                        {"id": "legacy-after-first-page",
+                         "name": ticktick_mcp.LEGACY_PROJECT, "closed": True}
+                    ]}
+                return {"result": []}
+
+        client = PagedClient()
+        self.assertEqual(
+            ticktick_mcp._find_project_ids(
+                client, ticktick_mcp.LEGACY_PROJECT, include_closed=True
+            ),
+            ["legacy-after-first-page"],
+        )
+        self.assertEqual(
+            [call["offset"] for call in client.calls],
+            [0, 100],
+        )
+
+    def test_project_lookup_fails_closed_when_provider_repeats_a_full_page(self):
+        class RepeatingClient:
+            def call(inner, name, arguments):
+                self.assertEqual(name, "list_projects")
+                return {"result": [
+                    {"id": f"project-{index}", "name": f"普通项目 {index}"}
+                    for index in range(100)
+                ]}
+
+        with self.assertRaisesRegex(
+            ticktick_mcp.TickTickError, "分页重复"
+        ):
+            ticktick_mcp._find_project_ids(
+                RepeatingClient(), ticktick_mcp.LEGACY_PROJECT, include_closed=True
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
