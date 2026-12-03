@@ -19,6 +19,7 @@ from task_subject import normalize_task_subject
 ENDPOINT = "https://mcp.dida365.com"
 PROTOCOL = "2025-03-26"
 CLIENT_TZ = "Asia/Shanghai"
+# Migration-only: strip this legacy tag from old tasks; never create or attach it.
 RETIRED_REVIEW_TAG = "微信待审核"
 SOURCE_TAG = "微信来源"
 CHANGE_TAG = "微信变更待确认"
