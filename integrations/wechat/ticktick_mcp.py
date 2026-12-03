@@ -203,37 +203,46 @@ def _ensure_source_tags(client):
             })
 
 
-def _project_id(value):
-    if not isinstance(value, dict):
-        return None
-    for key in ("result", "project", "data"):
-        nested = value.get(key)
-        if isinstance(nested, dict):
-            value = nested
-            break
-    for key in ("id", "projectId", "project_id"):
-        candidate = value.get(key)
-        if isinstance(candidate, (str, int)) and str(candidate).strip():
-            return str(candidate).strip()
-    return None
+PROJECT_PAGE_SIZE = 100
+MAX_PROJECT_PAGES = 20
 
 
 def _find_project_ids(client, name, include_closed=False):
-    """Return every matching project ID; useful for read-only legacy archives."""
-    projects = _items(client.call("list_projects", {"offset": 0, "limit": 100}))
+    """Return every matching project ID, paging fully before deduplication."""
     matches = []
-    for row in projects:
-        if not isinstance(row, dict) or row.get("name") != name:
-            continue
-        if not include_closed and row.get("closed") is True:
-            continue
-        project_id = row.get("id") or row.get("projectId") or row.get("project_id")
-        if not isinstance(project_id, (str, int)) or not str(project_id).strip():
-            raise TickTickError(f"滴答清单「{name}」项目缺少有效 ID；本轮停止")
-        value = str(project_id).strip()
-        if value not in matches:
-            matches.append(value)
-    return matches
+    seen_pages = set()
+    offset = 0
+    for _ in range(MAX_PROJECT_PAGES):
+        projects = _items(client.call("list_projects", {
+            "offset": offset, "limit": PROJECT_PAGE_SIZE,
+        }))
+        if not projects:
+            return matches
+        page_identity = tuple(
+            str(row.get("id") or row.get("projectId") or row.get("project_id") or "")
+            for row in projects if isinstance(row, dict)
+        )
+        if page_identity in seen_pages:
+            raise TickTickError("滴答清单项目列表分页重复；本轮停止，避免漏查历史项目")
+        seen_pages.add(page_identity)
+        for row in projects:
+            if not isinstance(row, dict) or row.get("name") != name:
+                continue
+            if not include_closed and row.get("closed") is True:
+                continue
+            project_id = row.get("id") or row.get("projectId") or row.get("project_id")
+            if not isinstance(project_id, (str, int)) or not str(project_id).strip():
+                raise TickTickError(f"滴答清单「{name}」项目缺少有效 ID；本轮停止")
+            value = str(project_id).strip()
+            if value not in matches:
+                matches.append(value)
+        if len(projects) < PROJECT_PAGE_SIZE:
+            return matches
+        offset += len(projects)
+    raise TickTickError(
+        f"滴答清单项目超过安全分页上限（{PROJECT_PAGE_SIZE * MAX_PROJECT_PAGES}）；"
+        "本轮停止，避免漏查历史项目"
+    )
 
 
 def _find_project_id(client, name, include_closed=False):
