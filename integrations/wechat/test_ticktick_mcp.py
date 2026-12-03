@@ -9,7 +9,7 @@ class FakeClient:
         self.calls = []
         self.projects = [{"id": "project-review", "name": ticktick_mcp.TARGET_PROJECT}]
         self.tags = [
-            {"name": ticktick_mcp.REVIEW_TAG},
+            {"name": ticktick_mcp.RETIRED_REVIEW_TAG},
             {"name": ticktick_mcp.SOURCE_TAG},
         ]
         self.created_projects = []
@@ -212,6 +212,34 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertIn(ticktick_mcp.SOURCE_TAG, created)
         self.assertIn(ticktick_mcp.CHANGE_TAG, created)
         self.assertEqual(clients[0].created[0]["tags"], [ticktick_mcp.SOURCE_TAG])
+        self.assertNotIn(
+            ticktick_mcp.RETIRED_REVIEW_TAG,
+            [args["tag"]["name"] for name, args in clients[0].calls if name == "create_tag"],
+        )
+
+    def test_existing_active_task_loses_retired_review_tag_without_duplicate_creation(self):
+        marker = ticktick_mcp._marker(self.record["messageKey"])
+        clients = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.open_tasks = [{
+                "id": "existing-task", "projectId": "project-review", "status": 0,
+                "title": self.record["title"], "columnId": "column-homework",
+                "tags": [ticktick_mcp.SOURCE_TAG, ticktick_mcp.RETIRED_REVIEW_TAG, "手动标签"],
+                "content": "来源：高数课程群\\n内容：周五前提交高数作业\\n" + marker,
+            }]
+            clients.append(client)
+            return client
+
+        result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
+        self.assertEqual(result["created"], 0)
+        self.assertEqual(result["duplicates"], 1)
+        self.assertEqual(result["updated"], 1)
+        self.assertEqual(len(clients[0].created), 0)
+        update = next(args["task"] for name, args in clients[0].calls if name == "update_task")
+        self.assertEqual(update["tags"], [ticktick_mcp.SOURCE_TAG, "手动标签"])
+        self.assertNotIn("columnId", update)
 
     def test_missing_canonical_project_fails_closed_without_creating_a_replacement(self):
         client_holder = []
