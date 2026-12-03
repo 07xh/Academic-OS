@@ -238,7 +238,7 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(result["updated"], 1)
         self.assertEqual(len(clients[0].created), 0)
         update = next(args["task"] for name, args in clients[0].calls if name == "update_task")
-        self.assertEqual(update["tags"], [ticktick_mcp.SOURCE_TAG, "手动标签"])
+        self.assertEqual(update["tags"], ["手动标签", ticktick_mcp.SOURCE_TAG])
         self.assertNotIn("columnId", update)
 
     def test_missing_canonical_project_fails_closed_without_creating_a_replacement(self):
