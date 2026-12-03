@@ -873,13 +873,19 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
         if event.get("referenceOnlyFollowup"):
             quoted_ts = event.get("quotedSentTs")
             quoted_sender = str(event.get("quotedSenderName") or "").strip()
-            anchor_sender_key = fingerprint(secret, "sender", event["chatLabel"], quoted_sender)
-            anchor = {
-                "chatKey": event["chatKey"],
-                "senderKey": anchor_sender_key,
-                "sentTs": int(quoted_ts),
-            }
-            group = _nearest_candidate_group(groups, anchor, window_seconds)
+            anchored = [
+                (min(abs(int(quoted_ts) - int(item["sentTs"])) for item in group["allEvents"]),
+                 int(group["firstTs"]), group)
+                for group in groups
+                if group["chatKey"] == event["chatKey"]
+                and any(
+                    str(item.get("senderName") or "").casefold() == quoted_sender.casefold()
+                    for item in group["allEvents"]
+                )
+                and min(abs(int(quoted_ts) - int(item["sentTs"])) for item in group["allEvents"])
+                    <= window_seconds
+            ]
+            group = min(anchored, key=lambda item: (item[0], item[1]))[2] if anchored else None
         else:
             if not (FOLLOWUP_WORDS.search(event["text"]) or event.get("changeAction")):
                 continue
