@@ -658,6 +658,7 @@ code, .xu-mono { font-family: var(--xu-font-mono); }
 .card-title small { font-size: 12px; font-weight: 500; color: var(--xu-muted); }
 
 @media (max-width: 960px) {
+  .xu-grid, .xu-tt-layout { grid-template-columns: minmax(0, 1fr); column-gap: 0; }
   .xu-col-hero-text, .xu-col-hero-num, .xu-col-left, .xu-col-right,
   .xu-col-7, .xu-col-5, .xu-col-6-l, .xu-col-6-r,
   .xu-tt-layout > .xu-split-main, .xu-tt-layout > .xu-split-side { grid-column: 1 / -1; grid-row: auto; }
