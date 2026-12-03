@@ -81,7 +81,7 @@ CLEAN_PHONE = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
 CLEAN_LONG_ID = re.compile(r"(?<!\d)\d{8,}(?!\d)")
 CLEAN_EMAIL = re.compile(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}")
 DAY_ISO = re.compile(r"(?<!\d)(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?!\d)")
-DAY_SHORT = re.compile(r"(?<!\d)(\d{1,2})月(\d{1,2})日")
+DAY_SHORT = re.compile(r"(?<!\d)(\d{1,2})(?:月|[./])(\d{1,2})(?:日|号)?(?!\d)")
 ID = re.compile(r"^wxd_[A-Za-z0-9_-]{24}$")
 TOKEN = re.compile(r"^wxu_[A-Za-z0-9_-]{43}$")
 
@@ -338,6 +338,7 @@ def due_date(text: str, sent_ts: int, *, absolute_only: bool = False) -> dict:
 
     if absolute_only:
         explicit_dates = {match.span() for match in iso_matches}
+        explicit_dates.update(match.span() for match in DAY_SHORT.finditer(text))
         candidates = [item for item in candidates if item[:2] in explicit_dates]
     candidates = [item for item in candidates if not is_opening_date(item)]
     if not candidates:
