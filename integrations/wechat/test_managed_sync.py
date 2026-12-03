@@ -228,6 +228,37 @@ class ManagedSyncTests(unittest.TestCase):
         self.assertEqual(reports[-1]["state"], "read_error")
         self.assertEqual(reports[-1]["counts"], {})
 
+    def test_slot_checkpoint_failure_does_not_skip_final_cloud_receipt(self):
+        history = []
+
+        def request(_config, _token, payload):
+            history.append(payload)
+            if payload["op"] == "poll":
+                return {"revision": 3, "policy": self.policy, "request": 0}
+            return {"acknowledged": True}
+
+        def save_json(path, _value):
+            if path == managed.CONTROL:
+                raise PermissionError("synthetic slot write failure")
+
+        with (
+            patch.object(managed, "managed_lock", return_value=nullcontext()),
+            patch.object(managed, "local_settings", return_value={"active": True}),
+            patch.object(managed, "request", side_effect=request),
+            patch.object(managed, "schedule_slot", return_value=("2026-12-03", 0, True)),
+            patch.object(managed.bridge, "opened", return_value=b"wxu_" + b"q" * 43),
+            patch.object(managed.bridge, "read_state", return_value={}),
+            patch.object(managed.bridge, "extract_groups", return_value=([], {}, [])),
+            patch.object(managed.bridge, "sync_to_ticktick") as sync,
+            patch.object(managed.bridge, "save_json", side_effect=save_json),
+        ):
+            self.assertEqual(managed.run(self.config, self.key, "sync"), 0)
+
+        sync.assert_called_once()
+        reports = [item for item in history if item["op"] == "report"]
+        self.assertEqual(reports[-1]["state"], "complete")
+        self.assertEqual(reports[-1]["counts"], {self.first: 0, self.second: 0})
+
     def test_invalid_policy_refused_before_reading(self):
         self.policy["interval"] = 1
         with self.assertRaises(managed.bridge.BridgeError):
