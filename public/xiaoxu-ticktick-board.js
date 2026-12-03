@@ -106,6 +106,13 @@
     return '';
   }
 
+  function highlightEscapedText(escapedSegment) {
+    return escapedSegment.replace(
+      /(\d{4}年\d{1,2}月\d{1,2}日(?:[—\-至到]\d{1,2}月\d{1,2}日)?|\d{1,2}月\d{1,2}日(?:\s*\d{1,2}:\d{2})?|今[天晚]\d{1,2}[点时:：]\d{0,2}前?|明[天晚]\d{1,2}[点时:：]\d{0,2}前?|截止[时间日期：:\s]*[^\n，。；]{2,18})/g,
+      '<mark class="xu-tt2-hl">$1</mark>'
+    );
+  }
+
   function linkifySafe(text) {
     const raw = String(text || '');
     const re = /https?:\/\/[^\s<>"'）)】》]+/g;
@@ -113,7 +120,7 @@
     let last = 0;
     let match;
     while ((match = re.exec(raw)) !== null) {
-      out += esc(raw.slice(last, match.index));
+      out += highlightEscapedText(esc(raw.slice(last, match.index)));
       const candidate = match[0].replace(/[.,;:!?，。；：！？]+$/, '');
       const trailing = match[0].slice(candidate.length);
       const safe = safeExternalUrl(candidate);
@@ -124,7 +131,7 @@
       }
       last = match.index + match[0].length;
     }
-    out += esc(raw.slice(last));
+    out += highlightEscapedText(esc(raw.slice(last)));
     return out;
   }
 
@@ -204,15 +211,16 @@
     const statusTone = task.status === 2 ? 'done' : task.status === -1 ? 'muted' : (isReview ? 'warn' : 'open');
 
     return `
-      <article
-        class="xu-tt2-card ${selected ? 'is-selected' : ''}"
-        data-tt-select="${esc(key)}"
-        role="button"
-        tabindex="0"
-        aria-pressed="${selected ? 'true' : 'false'}"
-      >
+      <article class="xu-tt2-card ${selected ? 'is-selected' : ''}">
         <div class="xu-tt2-card-head">
-          <h3 class="xu-tt2-title">${esc(task.title)}</h3>
+          <h3 class="xu-tt2-title">
+            <button
+              type="button"
+              class="xu-tt2-card-trigger"
+              data-tt-select="${esc(key)}"
+              aria-pressed="${selected ? 'true' : 'false'}"
+            >${esc(task.title)}</button>
+          </h3>
           <span class="xu-tt2-due xu-tt2-tone-${due.tone}">${esc(due.text)}</span>
         </div>
         ${snippet ? `<p class="xu-tt2-snippet">${esc(snippet)}</p>` : ''}
@@ -665,14 +673,24 @@
     if (copyBtn) { copyContentByKey(copyBtn.dataset.ttCopy); return; }
     if (e.target.matches('[data-tt-drawer-backdrop]') || e.target.closest('[data-tt-close-drawer]')) {
       mobileDrawerOpen = false;
+      document.body.style.overflow = '';
       update();
+      if (selectedTaskKey) {
+        host()?.querySelector(`[data-tt-select="${CSS.escape(selectedTaskKey)}"]`)?.focus({ preventScroll: true });
+      }
       return;
     }
     const card = e.target.closest('[data-tt-select]');
     if (card) {
       selectedTaskKey = card.dataset.ttSelect;
-      if (window.innerWidth < 960) { mobileDrawerOpen = true; update(); }
-      else patchWorkspaceOnly();
+      if (window.innerWidth < 960) {
+        mobileDrawerOpen = true;
+        document.body.style.overflow = 'hidden';
+        update();
+        host()?.querySelector('[data-tt-close-drawer]')?.focus({ preventScroll: true });
+      } else {
+        patchWorkspaceOnly();
+      }
     }
   });
 
@@ -693,8 +711,16 @@
     const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.target.isContentEditable;
 
     if (e.key === 'Escape') {
-      if (mobileDrawerOpen) { mobileDrawerOpen = false; update(); }
-      else if (inInput && rootEl.contains(e.target)) e.target.blur();
+      if (mobileDrawerOpen) {
+        mobileDrawerOpen = false;
+        document.body.style.overflow = '';
+        update();
+        if (selectedTaskKey) {
+          host()?.querySelector(`[data-tt-select="${CSS.escape(selectedTaskKey)}"]`)?.focus({ preventScroll: true });
+        }
+      } else if (inInput && rootEl.contains(e.target)) {
+        e.target.blur();
+      }
       return;
     }
     if (inInput) return;
@@ -717,15 +743,22 @@
       patchWorkspaceOnly();
       const activeCard = rootEl.querySelector(`[data-tt-select="${CSS.escape(selectedTaskKey)}"]`);
       if (restoreFocus) activeCard?.focus({ preventScroll: true });
-      activeCard?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+      activeCard?.scrollIntoView({ block: 'nearest', behavior: reducedMotion ? 'auto' : 'smooth' });
       return;
     }
     const card = e.target.matches?.('[data-tt-select]') ? e.target : null;
     if (card && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
       selectedTaskKey = card.dataset.ttSelect;
-      if (window.innerWidth < 960) { mobileDrawerOpen = true; update(); }
-      else patchWorkspaceOnly();
+      if (window.innerWidth < 960) {
+        mobileDrawerOpen = true;
+        document.body.style.overflow = 'hidden';
+        update();
+        host()?.querySelector('[data-tt-close-drawer]')?.focus({ preventScroll: true });
+      } else {
+        patchWorkspaceOnly();
+      }
     }
   });
 

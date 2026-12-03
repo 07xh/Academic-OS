@@ -5,20 +5,18 @@ import { runInNewContext } from 'node:vm';
 const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 const html = read('public/index.html');
 const tokens = read('public/xiaoxu-tokens.css');
-const workspace = read('public/xiaoxu-workspace.css');
-const academic = read('public/xiaoxu-academic.css');
+const design = read('public/xiaoxu-liquid-glass.css');
 const bootstrap = read('public/xiaoxu-theme-bootstrap.js');
 const ticktick = read('public/xiaoxu-ticktick-board.css');
 
 const firstPaint = html.indexOf('/xiaoxu-theme-bootstrap.js');
-const base = html.indexOf('/xiaoxu-base.css');
 const palette = html.indexOf('/xiaoxu-tokens.css');
-const components = html.indexOf('/xiaoxu-academic.css');
-assert(firstPaint > 0 && firstPaint < base, 'Apply the saved theme before CSS loads');
-assert(base < palette && palette < components, 'Tokens must load between base and components');
+const components = html.indexOf('/xiaoxu-liquid-glass.css');
+assert(firstPaint > 0 && firstPaint < palette, 'Apply the saved theme before CSS loads');
+assert(palette < components, 'Tokens must load before the unified design system');
 assert.equal(html.split('/xiaoxu-tokens.css').length - 1, 1);
-assert(!workspace.includes('--xu-bg:'), 'Workspace must not redefine shared palette');
-assert(!workspace.includes('--base:'), 'Workspace must not duplicate legacy aliases');
+assert(!design.includes('--xu-bg:'), 'Design system must not redefine shared base surface token');
+assert(!design.includes('--base:'), 'Design system must not duplicate legacy aliases');
 assert(tokens.includes(':root[data-theme="dark"]'), 'Dark theme token block missing');
 assert(/--xu-brand:\s*#166534;/i.test(tokens) && /--xu-ring:\s*#86c69b[;}]/i.test(tokens),
   'Selected green accent must be used in light theme');
@@ -27,7 +25,7 @@ assert(/--xu-brand:\s*#4ade80;/i.test(tokens) && /--xu-soft:\s*#112a22;/i.test(t
 for (const name of ['--xu-danger:', '--xu-warn:', '--xu-success:']) {
   assert(tokens.includes(name), 'Missing semantic status token: ' + name);
 }
-assert(academic.includes('color:var(--xu-danger)'), 'Error component must use semantic color');
+assert(/color:\s*var\(--xu-danger\)/.test(design), 'Error component must use semantic color');
 assert(/--tt-accent:\s*var\(--xu-brand/.test(ticktick), 'TickTick accent must consume the shared brand token');
 assert(/\.xu-tt2-tone-done\s*\{[^}]*color:\s*var\(--tt-accent\)/s.test(ticktick),
   'TickTick completed-state text must follow the active light/dark brand token');

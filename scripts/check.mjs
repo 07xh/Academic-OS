@@ -11,7 +11,7 @@ new Script(readFileSync(new URL('../public/xiaoxu-chaoxing-inbox.js', import.met
 new Script(readFileSync(new URL('../public/xiaoxu-chaoxing-homework.js', import.meta.url), 'utf8'), {filename:'xiaoxu-chaoxing-homework.js'});
 if(!html.includes('<script src="/xiaoxu-chaoxing-homework.js"></script>')||
    !html.includes('XiaoxuChaoxingHomework.panel()'))throw Error('Missing real homework browser');
-if(!html.includes('<script src="/xiaoxu-chaoxing-inbox.js"></script>')||!html.includes('XiaoxuChaoxingInbox.panel()')||!html.includes('/xiaoxu-chaoxing-inbox.css'))throw Error('Missing integrated Chaoxing inbox panel');
+if(!html.includes('<script src="/xiaoxu-chaoxing-inbox.js"></script>')||!html.includes('XiaoxuChaoxingInbox.panel()')||!html.includes('/xiaoxu-liquid-glass.css'))throw Error('Missing integrated Chaoxing inbox panel');
 if(!html.includes('<script src="/xiaoxu-chaoxing-cli.js"></script>'))throw Error('Missing Chaoxing CLI source');
 if(!html.includes('<script src="/xiaoxu-task-import.js"></script>'))throw Error('Missing task import source');
 
@@ -27,7 +27,7 @@ for (const feature of ['function dashboard()', 'function lifePage()', 'function 
 for (const old of ['REDMI Book 14 2025', 'XIAOMI_CONNECT_TYPE', '小米互联 externaltype']) {
   if (html.includes(old)) throw new Error('Deprecated laptop-only NFC behavior: '+old);
 }
-if (!html.includes('<link rel="stylesheet" href="/xiaoxu-base.css">')) throw Error('Base CSS must remain loaded before themed layers');
+if (!html.includes('<link rel="stylesheet" href="/xiaoxu-tokens.css">') || !html.includes('<link rel="stylesheet" href="/xiaoxu-liquid-glass.css">')) throw Error('Unified Liquid Glass CSS must remain loaded after tokens');
 if (html.includes('<style>')) throw Error('Legacy inline CSS must not return');
 for (const stale of ['function devicesPage()', 'function academicSourceHealth()', 'function checkAcademicSources(', 'function taskSummary(', 'const pad =']) if (html.includes(stale)) throw Error('Retired unused or placeholder logic: '+stale);
 if (!html.includes("theme: 'light'")) throw new Error('V3.3 default light theme missing');

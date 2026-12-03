@@ -6,11 +6,11 @@
 }
 
 .xu-tt2-shell {
-  --tt-bg: var(--card, #ffffff);
-  --tt-surface: var(--bg-soft, #f8fafc);
-  --tt-border: var(--border, #e2e8f0);
-  --tt-text: var(--text, #0f172a);
-  --tt-muted: var(--muted, #64748b);
+  --tt-bg: var(--xu-glass-panel, var(--card, #ffffff));
+  --tt-surface: var(--xu-glass-inset, var(--bg-soft, #f8fafc));
+  --tt-border: var(--xu-glass-stroke, var(--border, #e2e8f0));
+  --tt-text: var(--xu-ink, var(--text, #0f172a));
+  --tt-muted: var(--xu-muted, var(--muted, #64748b));
   --tt-accent: var(--xu-brand, #166534);
   --tt-accent-ink: var(--xu-brand-ink, #ffffff);
   --tt-accent-soft: var(--xu-soft, #ecfdf5);
@@ -22,11 +22,11 @@
 
 html[data-theme="dark"] .xu-tt2-shell,
 .dark .xu-tt2-shell {
-  --tt-bg: var(--card, #0f172a);
-  --tt-surface: var(--bg-soft, #1e293b);
-  --tt-border: var(--border, #334155);
-  --tt-text: var(--text, #f1f5f9);
-  --tt-muted: var(--muted, #94a3b8);
+  --tt-bg: var(--xu-glass-panel, var(--card, #0f172a));
+  --tt-surface: var(--xu-glass-inset, var(--bg-soft, #1e293b));
+  --tt-border: var(--xu-glass-stroke, var(--border, #334155));
+  --tt-text: var(--xu-ink, var(--text, #f1f5f9));
+  --tt-muted: var(--xu-muted, var(--muted, #94a3b8));
   --tt-accent: var(--xu-brand, #4ade80);
   --tt-accent-ink: var(--xu-brand-ink, #052e16);
   --tt-accent-soft: var(--xu-soft, #112a22);
@@ -172,8 +172,9 @@ html[data-theme="dark"] .xu-tt2-shell,
   font-size: 12.5px;
 }
 
-.xu-tt2-search-wrap input:focus {
-  outline: none;
+.xu-tt2-search-wrap input:focus-visible {
+  outline: 3px solid var(--xu-ring);
+  outline-offset: 2px;
   border-color: var(--tt-accent);
 }
 
@@ -243,6 +244,7 @@ html[data-theme="dark"] .xu-tt2-shell,
   display: flex;
   flex-direction: column;
   gap: 14px;
+  min-width: 0;
 }
 
 .xu-tt2-group {
@@ -288,16 +290,23 @@ html[data-theme="dark"] .xu-tt2-shell,
 /* High-Readability 15px Task Cards */
 .xu-tt2-card {
   position: relative;
-  padding: 14px 16px;
-  border-radius: 12px;
+  padding: 15px 17px;
+  border-radius: 16px;
   background: var(--tt-bg);
-  border: 1px solid var(--tt-border);
+  border: 1px solid var(--xu-hairline, var(--tt-border));
+  box-shadow: var(--xu-shadow-card);
   cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 0.18s var(--xu-ease), box-shadow 0.22s var(--xu-ease), transform 0.2s var(--xu-spring);
 }
 
 .xu-tt2-card:hover {
   border-color: color-mix(in srgb, var(--tt-accent) 45%, transparent);
+  box-shadow: var(--xu-shadow-hover);
+  transform: translateY(-1px);
+}
+
+.xu-tt2-card:active {
+  transform: scale(0.99);
 }
 
 .xu-tt2-card.is-selected {
@@ -316,23 +325,59 @@ html[data-theme="dark"] .xu-tt2-shell,
   background: var(--tt-accent);
 }
 
+.xu-tt2-card:has(.xu-tt2-card-trigger:focus-visible) {
+  outline: 3px solid var(--xu-ring);
+  outline-offset: 2px;
+}
+
 .xu-tt2-card-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
+  min-width: 0;
 }
 
 .xu-tt2-title {
   margin: 0;
+  min-width: 0;
+  flex: 1 1 auto;
   font-size: 15px;
   font-weight: 650;
   line-height: 1.45;
   color: var(--tt-text);
+  overflow-wrap: anywhere;
+}
+
+.xu-tt2-card-trigger {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.xu-tt2-card-trigger::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.xu-tt2-card-trigger:focus-visible {
+  outline: none;
+}
+
+.xu-tt2-tags {
+  position: relative;
+  z-index: 2;
 }
 
 .xu-tt2-snippet {
@@ -434,11 +479,15 @@ html[data-theme="dark"] .xu-tt2-shell,
   .xu-tt2-inspector-col {
     display: block;
     position: sticky;
-    top: 68px;
+    top: 66px;
+    min-width: 0;
     padding: 20px;
     border-radius: 16px;
     background: var(--tt-bg);
+    backdrop-filter: var(--xu-blur);
+    -webkit-backdrop-filter: var(--xu-blur);
     border: 1px solid var(--tt-border);
+    box-shadow: var(--xu-glass-shadow, var(--xu-shadow-card)), var(--xu-glass-rim, 0 0 0 transparent);
   }
 }
 
@@ -446,6 +495,7 @@ html[data-theme="dark"] .xu-tt2-shell,
   display: flex;
   flex-direction: column;
   gap: 16px;
+  animation: xuSlideInRight 0.16s var(--xu-ease) both;
 }
 
 .xu-tt2-inspector-top {
@@ -466,6 +516,7 @@ html[data-theme="dark"] .xu-tt2-shell,
   font-weight: 700;
   line-height: 1.4;
   color: var(--tt-text);
+  overflow-wrap: anywhere;
 }
 
 .xu-tt2-fact-pills {
@@ -589,11 +640,14 @@ html[data-theme="dark"] .xu-tt2-shell,
 .xu-tt2-drawer-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(15, 23, 42, 0.45);
-  z-index: 60;
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: saturate(150%) blur(10px);
+  -webkit-backdrop-filter: saturate(150%) blur(10px);
+  z-index: 120;
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  animation: xuBackdropIn 0.2s ease both;
 }
 
 @media (min-width: 960px) {
@@ -603,13 +657,27 @@ html[data-theme="dark"] .xu-tt2-shell,
 }
 
 .xu-tt2-drawer {
+  position: relative;
   width: 100%;
   max-height: 85vh;
   background: var(--tt-bg);
-  border-radius: 16px 16px 0 0;
-  border-top: 1px solid var(--tt-border);
+  border-radius: 22px 22px 0 0;
+  border-top: 1px solid var(--xu-hairline, var(--tt-border));
+  box-shadow: var(--xu-shadow-sheet);
   display: flex;
   flex-direction: column;
+  animation: xuSheetUp 0.28s var(--xu-spring) both;
+}
+
+.xu-tt2-drawer::before {
+  content: "";
+  display: block;
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--xu-line);
+  margin: 8px auto 0;
+  flex: none;
 }
 
 .xu-tt2-drawer-bar {
@@ -623,15 +691,26 @@ html[data-theme="dark"] .xu-tt2-shell,
 }
 
 .xu-tt2-drawer-close {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
   border: 0;
+  border-radius: 10px;
   background: transparent;
-  font-size: 20px;
+  font-size: 22px;
   line-height: 1;
   color: var(--tt-muted);
   cursor: pointer;
 }
 
+.xu-tt2-drawer-close:hover {
+  background: var(--tt-accent-soft);
+  color: var(--tt-accent);
+}
+
 .xu-tt2-drawer-body {
   padding: 16px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }

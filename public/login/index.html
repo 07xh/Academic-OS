@@ -3,42 +3,73 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F5F7FA">
 <title>登录 · 校序</title>
+<script src="/xiaoxu-theme-bootstrap.js"></script>
+<link rel="stylesheet" href="/xiaoxu-tokens.css">
 <style>
-:root{font-family:Inter,system-ui,"PingFang SC","Microsoft YaHei",sans-serif;color:#1a3150;background:#f4f8ff}
+:root{font-family:"Inter",-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Microsoft YaHei",sans-serif;color:var(--xu-ink);background:var(--xu-bg);--login-accent:#059669;--login-accent-hover:#047857;--login-accent-soft:#ecfdf5;--login-accent-ink:#ffffff}
+:root[data-theme="dark"]{--login-accent:#10b981;--login-accent-hover:#059669;--login-accent-soft:rgba(16,185,129,.16);--login-accent-ink:#022c22}
+:root[data-accent="blue"]{--login-accent:#007aff;--login-accent-hover:#0062cc;--login-accent-soft:#eff6ff;--login-accent-ink:#ffffff}
+:root[data-theme="dark"][data-accent="blue"]{--login-accent:#38bdf8;--login-accent-hover:#0ea5e9;--login-accent-soft:rgba(56,189,248,.16);--login-accent-ink:#082f49}
+:root[data-accent="violet"]{--login-accent:#7c3aed;--login-accent-hover:#6d28d9;--login-accent-soft:#f5f3ff;--login-accent-ink:#ffffff}
+:root[data-theme="dark"][data-accent="violet"]{--login-accent:#a78bfa;--login-accent-hover:#8b5cf6;--login-accent-soft:rgba(167,139,250,.16);--login-accent-ink:#2e1065}
+:root[data-accent="amber"]{--login-accent:#d97706;--login-accent-hover:#b45309;--login-accent-soft:#fffbeb;--login-accent-ink:#ffffff}
+:root[data-theme="dark"][data-accent="amber"]{--login-accent:#fbbf24;--login-accent-hover:#f59e0b;--login-accent-soft:rgba(251,191,36,.16);--login-accent-ink:#451a03}
+:root[data-accent="graphite"]{--login-accent:#1e293b;--login-accent-hover:#0f172a;--login-accent-soft:#f1f5f9;--login-accent-ink:#ffffff}
+:root[data-theme="dark"][data-accent="graphite"]{--login-accent:#e2e8f0;--login-accent-hover:#cbd5e1;--login-accent-soft:rgba(226,232,240,.14);--login-accent-ink:#0f172a}
 *{box-sizing:border-box}
-body{min-height:100dvh;margin:0;padding:clamp(40px,10vh,96px) 18px 30px;display:flex;justify-content:center;align-items:flex-start;background:radial-gradient(ellipse at 50% 0%,#e8f1ff 0%,#f4f8ff 58%,#f9fbff 100%)}
-main{width:min(100%,380px);padding:28px;background:#fff;border:1px solid #e5ecf6;border-radius:20px;box-shadow:0 15px 46px rgba(36,80,143,.07)}
-.brand{display:flex;align-items:center;gap:9px;font-size:17px;font-weight:750;letter-spacing:-.02em}
-.logo{width:34px;height:34px;display:grid;place-items:center;border-radius:11px;color:#fff;background:#2c71e9;font-size:19px;font-weight:750}
-h1{font-size:25px;line-height:1.25;margin:18px 0 14px;letter-spacing:-.035em}
-label{display:block;margin:0 0 9px;font-size:13px;font-weight:660;color:#48617e}
+body{min-height:100dvh;margin:0;padding:clamp(40px,10vh,96px) 18px 30px;display:flex;justify-content:center;align-items:flex-start;-webkit-font-smoothing:antialiased;background:radial-gradient(ellipse 75% 45% at 20% 0%,color-mix(in srgb,var(--login-accent) 14%,transparent),transparent 62%),radial-gradient(ellipse 60% 42% at 85% 6%,rgba(56,189,248,.10),transparent 60%),var(--xu-bg)}
+main{width:min(100%,396px);padding:28px;background:var(--xu-glass-strong,var(--xu-surface));backdrop-filter:saturate(190%) blur(22px);-webkit-backdrop-filter:saturate(190%) blur(22px);border:1px solid var(--xu-hairline,var(--xu-line));border-radius:24px;box-shadow:var(--xu-shadow-sheet,var(--xu-shadow)),var(--xu-highlight);animation:loginEnter .32s var(--xu-spring,ease) both}
+@keyframes loginEnter{from{opacity:0;transform:translateY(12px) scale(.975)}to{opacity:1;transform:translateY(0) scale(1)}}
+.top-bar{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:750;letter-spacing:-.02em;color:var(--xu-ink)}
+.logo{width:34px;height:36px;display:grid;place-items:center;border:2px solid var(--login-accent);border-radius:11px;color:var(--login-accent);background:var(--login-accent-soft);font-size:18px;font-weight:800}
+.theme-toggle{display:inline-flex;align-items:center;justify-content:center;min-width:44px;min-height:40px;padding:0 13px;border:1px solid var(--xu-hairline,var(--xu-line));border-radius:11px;background:color-mix(in srgb,var(--xu-surface) 76%,transparent);color:var(--xu-ink);font-size:12.5px;font-weight:600;cursor:pointer;transition:background-color .15s ease,color .15s ease,border-color .15s ease}
+.theme-toggle:hover{background:var(--login-accent-soft);color:var(--login-accent);border-color:color-mix(in srgb,var(--login-accent) 45%,transparent)}
+h1{font-size:25px;line-height:1.25;margin:18px 0 14px;letter-spacing:-.035em;color:var(--xu-ink)}
+label{display:block;margin:0 0 8px;font-size:13px;font-weight:660;color:var(--xu-muted)}
 .password-field{position:relative}
-input{width:100%;height:48px;border:1px solid #ccd9ec;border-radius:12px;background:#fff;padding:0 62px 0 14px;font:inherit;font-size:15px;color:#1a3150;transition:border-color .16s,box-shadow .16s}
-input::placeholder{color:#9aaabd}
-input:focus{outline:none;border-color:#3474e9;box-shadow:0 0 0 3px rgba(52,116,233,.12)}
-.toggle{position:absolute;right:5px;top:4px;min-width:50px;height:40px;padding:0 7px;border:0;background:transparent;color:#526d93;font-size:13px;font-weight:600;cursor:pointer;border-radius:9px}
-.toggle:focus-visible,.back:focus-visible{outline:2px solid #3474e9;outline-offset:3px}
-.primary{display:block;width:100%;height:48px;margin-top:17px;border:0;border-radius:12px;background:#2869e4;color:white;font:inherit;font-weight:700;font-size:15px;cursor:pointer;transition:background .16s,transform .16s}
-.primary:hover{background:#195bd5}
+input,select{width:100%;height:48px;border:1px solid var(--xu-line);border-radius:12px;background:var(--xu-surface);padding:0 14px;font:inherit;font-size:15px;color:var(--xu-ink);transition:border-color .16s,box-shadow .16s}
+.password-field input{padding-right:64px}
+input::placeholder{color:var(--xu-muted);opacity:.8}
+input:hover,select:hover{border-color:var(--login-accent)}
+input:focus,select:focus{outline:none;border-color:var(--login-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--login-accent) 18%,transparent)}
+.toggle{position:absolute;right:5px;top:4px;min-width:50px;height:40px;padding:0 8px;border:0;background:transparent;color:var(--xu-muted);font-size:13px;font-weight:600;cursor:pointer;border-radius:9px}
+.toggle:hover{background:var(--login-accent-soft);color:var(--login-accent)}
+.toggle:focus-visible,.back:focus-visible,.primary:focus-visible,select:focus-visible,.theme-toggle:focus-visible{outline:3px solid var(--xu-ring);outline-offset:2px}
+.primary{display:block;width:100%;height:48px;margin-top:18px;border:0;border-radius:12px;background:var(--login-accent);color:var(--login-accent-ink);font:inherit;font-weight:700;font-size:15px;cursor:pointer;transition:background-color .16s,transform .14s}
+.primary:hover{background:var(--login-accent-hover)}
 .primary:active{transform:scale(.99)}
-.primary:disabled{opacity:.65;cursor:wait}
-#logout{background:#edf3fe;color:#205ec4}
-#result{margin-top:15px;font-size:13px;line-height:1.55;color:#526782;overflow-wrap:anywhere}
+.primary:disabled{opacity:.6;cursor:not-allowed}
+.primary[aria-busy="true"]:disabled{cursor:wait}
+#logout{background:var(--xu-soft);color:var(--xu-brand);border:1px solid var(--xu-success-line)}
+#result{margin-top:15px;padding:11px 13px;border-radius:11px;border:1px solid var(--xu-line);background:var(--xu-soft);font-size:13px;line-height:1.55;color:var(--xu-ink);overflow-wrap:anywhere}
+#result[data-state="error"]{border-color:var(--xu-danger-line);background:var(--xu-danger-soft);color:var(--xu-danger);font-weight:600}
+#result[data-state="ok"]{border-color:var(--xu-success-line);background:var(--xu-success-soft);color:var(--xu-success)}
 #result:empty{display:none}
-.back{display:block;width:max-content;margin:17px auto 0;color:#6b819f;text-decoration:none;font-size:13px}
-.back:hover{text-decoration:underline;color:#2664d1}
+.back{display:inline-flex;align-items:center;justify-content:center;min-height:44px;margin:12px auto 0;padding:0 12px;color:var(--xu-muted);text-decoration:none;font-size:13px;border-radius:9px;width:100%}
+.back:hover{background:var(--xu-soft);color:var(--xu-brand)}
 [hidden]{display:none!important}
-@media(max-width:420px){main{padding:25px 22px;border-radius:18px}body{padding-top:clamp(28px,8vh,72px)}h1{margin-top:17px;margin-bottom:14px}}
-@media(prefers-reduced-motion:reduce){input,.primary{transition:none}}
-
-.duration-preference{margin-top:10px}.duration-preference label{margin:0 0 5px;font-size:13px}.duration-controls{display:flex;gap:8px}.duration-controls select,.duration-controls input{height:42px;min-width:0;border:1px solid #ccd9ec;border-radius:10px;background:#fff;color:#1a3150;padding:0 10px;font:inherit;font-size:14px}.duration-controls select{flex:1}.duration-controls input{width:86px}.duration-preference small{display:block;margin-top:7px;color:#71839e;font-size:11px}.duration-controls [hidden]{display:none!important}
+.duration-preference{margin-top:14px}
+.duration-preference label{margin:0 0 6px;font-size:13px}
+.duration-controls{display:flex;align-items:center;gap:8px}
+.duration-controls select,.duration-controls input{height:44px;min-width:0;border-radius:10px;padding:10px 12px;font-size:14px;line-height:22px}
+.duration-controls select{flex:1}
+.duration-controls input{width:92px;text-align:center;font-variant-numeric:tabular-nums}
+.duration-preference small{display:block;margin-top:7px;color:var(--xu-muted);font-size:12px}
+.duration-controls [hidden]{display:none!important}
+@media(max-width:420px){main{padding:24px 20px;border-radius:18px}body{padding-top:clamp(28px,8vh,72px)}h1{margin-top:16px;margin-bottom:14px}}
+@media(prefers-reduced-motion:reduce){main,input,select,.primary,.theme-toggle{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <main data-owner-auth-surface>
-  <div class="brand"><span class="logo" aria-hidden="true">序</span><span>校序</span></div>
+  <div class="top-bar">
+    <div class="brand"><span class="logo" aria-hidden="true">序</span><span>校序</span></div>
+    <button id="loginThemeToggle" class="theme-toggle" type="button" aria-label="切换深浅色主题">深色</button>
+  </div>
   <h1 id="title" data-owner-auth-title>登录</h1>
   <form id="form" data-owner-auth-form>
     <label for="passphrase">个人密码</label>
@@ -65,6 +96,45 @@ input:focus{outline:none;border-color:#3474e9;box-shadow:0 0 0 3px rgba(52,116,2
   <div id="result" data-owner-auth-result role="status" aria-live="polite"></div>
   <a href="/" class="back">返回首页</a>
 </main>
+<script>
+(() => {
+  const root = document.documentElement;
+  const btn = document.getElementById('loginThemeToggle');
+  const syncThemeUi = () => {
+    const dark = root.dataset.theme === 'dark';
+    if (btn) btn.textContent = dark ? '浅色' : '深色';
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', dark ? '#0B1220' : '#F5F7FA');
+  };
+  syncThemeUi();
+  btn?.addEventListener('click', () => {
+    const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+    root.dataset.theme = next;
+    root.classList.toggle('theme-light', next === 'light');
+    try {
+      const raw = localStorage.getItem('dorm-os-state-v1');
+      const saved = raw ? JSON.parse(raw) : { version: 1, settings: {} };
+      if (saved && saved.version === 1) {
+        saved.settings = Object.assign({}, saved.settings, { theme: next });
+        localStorage.setItem('dorm-os-state-v1', JSON.stringify(saved));
+      }
+    } catch {}
+    syncThemeUi();
+  });
+  const result = document.getElementById('result');
+  if (result && typeof MutationObserver === 'function') {
+    const updateResultState = () => {
+      const text = (result.textContent || '').trim();
+      if (!text) { delete result.dataset.state; return; }
+      if (/失败|错误|无效|异常|拒绝|过期|超限|请输入|至少|不能/.test(text)) result.dataset.state = 'error';
+      else if (/成功|已登录|已退出|已保存/.test(text)) result.dataset.state = 'ok';
+      else delete result.dataset.state;
+    };
+    new MutationObserver(updateResultState).observe(result, { childList: true, characterData: true, subtree: true });
+    updateResultState();
+  }
+})();
+</script>
 <script src="/xiaoxu-owner-auth-ui.js" defer></script>
 </body>
 </html>

@@ -14,31 +14,26 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icons/dorm-os.svg" type="image/svg+xml">
   <meta name="apple-mobile-web-app-capable" content="yes">
-      <link rel="stylesheet" href="/xiaoxu-base.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/xiaoxu-tokens.css">
-
-
-  <link rel="stylesheet" href="/xiaoxu-academic.css">
-  <link rel="stylesheet" href="/xiaoxu-owner-auth.css?v=98-profile-styles">
-
+  <link rel="stylesheet" href="/xiaoxu-liquid-glass.css">
+  <link rel="stylesheet" href="/xiaoxu-ticktick-board.css">
   <title>校序 · 华水校园工作台</title>
-<link rel="stylesheet" href="/xiaoxu-chaoxing-inbox.css">
-<link rel="stylesheet" href="/xiaoxu-workspace.css">
-<link rel="stylesheet" href="/xiaoxu-web-console.css">
-<link rel="stylesheet" href="/xiaoxu-ticktick-board.css">
 </head>
 <body>
 <svg class="dorm-icon-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><symbol id="dicon-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></symbol><symbol id="dicon-study" viewBox="0 0 24 24"><path d="M12 7v14M3 18V5a2 2 0 0 1 2-2h2a7 7 0 0 1 5 2 7 7 0 0 1 5-2h2a2 2 0 0 1 2 2v13h-4a7 7 0 0 0-5 2 7 7 0 0 0-5-2z"/></symbol><symbol id="dicon-nfc" viewBox="0 0 24 24"><path d="M3 16a9 9 0 0 1 9-9m0 14a9 9 0 0 0 9-9M7 16a5 5 0 0 1 5-5m0 6a5 5 0 0 0 5-5M12 3v1m0 16v1"/></symbol><symbol id="dicon-life" viewBox="0 0 24 24"><path d="M12 21s-8-5-9-11a5 5 0 0 1 9-4 5 5 0 0 1 9 4c-1 6-9 11-9 11Z"/></symbol><symbol id="dicon-profile" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M5 21v-2a7 7 0 0 1 14 0v2"/></symbol><symbol id="dicon-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m16 16 5 5"/></symbol><symbol id="dicon-scan" viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4m6 0h4a1 1 0 0 1 1 1v4m0 6v4a1 1 0 0 1-1 1h-4m-6 0H5a1 1 0 0 1-1-1v-4M7 12h10"/></symbol></svg>
 <div id="shell" class="shell">
   <header class="x-v7-header">
     <div class="x-v7-header-inner">
-      <a class="x-v7-brand" href="#dashboard" aria-label="校序总览"><span class="x-v7-brand-mark" aria-hidden="true">序</span><span class="x-v8-brand-text">校序</span><span class="xu-web-brand-caption">华水校园工作台</span></a>
+      <div class="xu-header-left"><a class="x-v7-brand" href="#dashboard" aria-label="校序总览"><span class="x-v7-brand-mark" aria-hidden="true">序</span><span class="x-v8-brand-text">校序</span><span class="xu-web-brand-caption">华水校园工作台</span></a><span id="breadcrumb" class="xu-header-crumb">校园工作台</span><span class="xu-header-sep" aria-hidden="true">/</span><span id="headerSub" class="xu-header-sub">华水校园工作台</span><span id="campusChip" class="campus-chip">江淮校区</span></div>
 
-      <div class="x-v8-header-actions"><div class="xu-header-tools"><span id="breadcrumb" hidden></span><span id="dateChip" class="header-date">—</span><span hidden id="campusChip" class="campus-chip">江淮校区</span><button type="button" class="header-action search-action" data-action="global-search" title="全站搜索（Ctrl / ⌘ K）" aria-label="全站搜索"><svg class="dorm-ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#dicon-search"></use></svg><span class="x-v8-search-label">搜索</span><kbd class="x-v8-shortcut">Ctrl K</kbd></button><button type="button" id="quickAdd" class="header-action v4-add" data-action="add-task" title="新增" aria-label="新增任务">＋<span class="v4-add-label">新增</span></button></div><button type="button" class="x-v8-header-theme" data-action="theme-v8" aria-label="切换深浅色主题" title="切换深浅色主题"><svg class="dorm-ui-icon x-v8-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 14.1A8.5 8.5 0 0 1 9.9 3.6 8.5 8.5 0 1 0 20.4 14.1Z"/></svg><svg class="dorm-ui-icon x-v8-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></button></div>
+      <div class="x-v8-header-actions"><div class="xu-header-tools"><span id="dateChip" class="header-date">—</span><button type="button" class="header-action search-action" data-action="global-search" title="全站搜索（Ctrl / ⌘ K）" aria-label="全站搜索"><svg class="dorm-ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#dicon-search"></use></svg><span class="x-v8-search-label">全站搜索…</span><kbd class="x-v8-shortcut">Ctrl K</kbd></button><button type="button" id="quickAdd" class="header-action v4-add" data-action="add-task" title="新增" aria-label="新增任务">＋<span class="v4-add-label">新增</span></button></div><button type="button" class="x-v8-header-theme" data-action="theme-v8" aria-label="切换深浅色主题" title="切换深浅色主题"><svg class="dorm-ui-icon x-v8-icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.4 14.1A8.5 8.5 0 0 1 9.9 3.6 8.5 8.5 0 1 0 20.4 14.1Z"/></svg><svg class="dorm-ui-icon x-v8-icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg></button></div>
     </div>
   </header>
   <nav class="main-nav x-v7-primary-nav" id="sidebarNav" aria-label="主导航">
-    <span class="xu-webnav-heading" aria-hidden="true">校园工作台</span>
+    <span class="xu-webnav-heading" aria-hidden="true"><span class="xu-nav-brand-copy"><b>校序</b><small>华水工作台</small></span></span>
     <button type="button" data-page="dashboard" class="nav-link xu-nav-item active"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10h-5v-7H9v7H3z"/></svg>总览</button>
     <button type="button" data-page="timetable" class="nav-link xu-nav-item"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18M7 14h3m4 0h3"/></svg>课表</button>
     <button type="button" data-page="academic" class="nav-link xu-nav-item"><svg class="xu-nav-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M4 19V7l8-4 8 4v12M2 21h20M9 21v-6h6v6"/></svg>学业</button>
@@ -91,6 +86,7 @@
 <script src="/xiaoxu-reminders.js"></script>
 <script src="/xiaoxu-web-router.js"></script>
 <script src="/xiaoxu-owner-auth-ui.js" defer></script>
+<script src="/xiaoxu-ui-motion.js" defer></script>
 <script>
 // This is an opt-in preference, NEVER a session, credential or authorization.
 const CLOUD_RESUME_PREF='xiaoxu-cloud-opted-in-v1';
@@ -460,8 +456,8 @@ function renderGlobalSearchResults(raw){
 function openGlobalSearch(){
  const dialog=$('editor');
  if(dialog.open){if(dialog.classList.contains('search-editor'))$('globalSearchInput')?.focus();else toast('请先保存或关闭当前编辑窗口');return;}
- $('editorContent').innerHTML=`<section class='search-panel' aria-label='全站搜索'><div class='search-heading'><div><span class='eyebrow'>校序 · COMMAND PALETTE</span><h2>全站搜索</h2><p class='small muted'>搜索个人资料，或直接跳转页面与切换主题</p></div><button type='button' class='secondary' data-action='close-modal'>关闭</button></div><label class='search-label' for='globalSearchInput'>搜索关键词</label><input id='globalSearchInput' type='search' maxlength='80' autocomplete='off' placeholder='输入命令、课程、任务或公告关键词'><div class='search-hint'><span>输入关键词即时筛选</span><kbd>Ctrl K / ⌘ K</kbd></div><div id='globalSearchResults' class='search-results' aria-live='polite'></div></section>`;
- dialog.classList.remove('form-editor');dialog.classList.add('search-editor');dialog.setAttribute('aria-label','全站搜索');dialog.showModal();
+ $('editorContent').innerHTML=`<section class='search-panel' aria-label='全站搜索'><div class='search-heading'><div><span class='eyebrow'>校序 · COMMAND PALETTE</span><h2>全站搜索</h2><p class='small muted'>搜索个人资料，或直接跳转页面与切换主题</p></div><button type='button' class='secondary' data-action='close-modal'>关闭</button></div><label class='search-label' for='globalSearchInput'>搜索关键词</label><input id='globalSearchInput' type='search' maxlength='80' autocomplete='off' placeholder='输入命令、课程、任务或公告关键词'><div class='search-hint'><span>输入关键词即时筛选</span><span class='xu-cmd-keys search-dialog-kbd'><kbd>↑↓</kbd> 选择 · <kbd>↵</kbd> 执行 · <kbd>Esc</kbd> 关闭</span></div><div id='globalSearchResults' class='search-results' aria-live='polite'></div></section>`;
+ dialog.classList.remove('form-editor','home-layout-dialog');dialog.classList.add('search-editor');dialog.setAttribute('aria-label','全站搜索');dialog.showModal();
  const input=$('globalSearchInput');let gsComp=false;input.addEventListener('compositionstart',()=>{gsComp=true;});input.addEventListener('compositionend',()=>{gsComp=false;renderGlobalSearchResults(input.value);});input.addEventListener('input',()=>{if(!gsComp)renderGlobalSearchResults(input.value);});
  renderGlobalSearchResults('');input.focus();
 }
@@ -529,8 +525,7 @@ function homeWidgetContent(id,courseView){
   const others=courses.filter(course=>course!==next);
   const hasSchoolSchedule=XiaoxuAcademic.hasData('schedule');
   return `<section class="card home-panel home-widget xu-course-brief" data-home-widget="timetable">
-   <div class="card-header"><h2 class="card-title">${['今日课程','明日课程','后天课程'][homeDayOffset]} <small>${courses.length} 节</small></h2><button type="button" class="action-link" data-page="timetable">完整课表 →</button></div>
-   <div class="xu-course-toolbar"><span class="small muted xu-course-date">${esc(fmtDate(date))}</span><div class="x-v7-day-selector" role="group" aria-label="选择日程日期">${tabs}</div></div>
+   <div class="card-header"><div class="xu-card-head-left"><h2 class="card-title">${['今日课程','明日课程','后天课程'][homeDayOffset]} <small>${courses.length} 节 · ${esc(fmtDate(date))}</small></h2></div><div class="xu-card-head-right"><div class="x-v7-day-selector" role="group" aria-label="选择日程日期">${tabs}</div><button type="button" class="action-link" data-page="timetable">完整课表 →</button></div></div>
    ${next?`<div class="x-v91-next-area"><button type="button" class="x-v91-next-summary" data-page="timetable"><span><small>${['当前 / 下一节','明日首节','后天首节'][homeDayOffset]}</small><strong>${esc(next.subject)}</strong><span>${esc(next.start)}–${esc(next.end)} · ${esc(next.location||'教室未填写')}</span></span><span aria-hidden="true">→</span></button></div>`:''}
    ${courses.length?others.slice(0,next?3:4).map(classRow).join(''):`<div class="friendly-empty x-v91-course-empty"><strong>暂无已登记课程</strong><span>${hasSchoolSchedule?'学校课表已保存，可在完整课表查看原始节次。':'可在课表页导入，或手动添加课程。'}</span><button type="button" class="secondary" data-action="add-class">添加课程</button></div>`}
   </section>`;
@@ -539,7 +534,7 @@ function homeWidgetContent(id,courseView){
   const rows=workspaceTasks('open');
   return `<section class="card home-panel home-widget" data-home-widget="tasks"><div class="card-header"><span class="card-title">近期待办 <small>${rows.length} 项</small></span><button type="button" class="action-link" data-page="review">审核消息 →</button><button class="action-link" data-page="tasks">全部任务 →</button></div>${rows.length?rows.slice(0,4).map(r=>workspaceTaskRow(r,false)).join(''):'<div class="friendly-empty xu-task-empty"><span>暂无待办</span><button type="button" class="secondary" data-action="add-task">添加任务</button></div>'}</section>`;
  }
- if(id==='focus')return `<section class="card home-panel home-widget focus-widget" data-home-widget="focus"><div class="card-header"><span class="card-title">专注计时</span><button class="action-link" data-page="scenes">场景设置 →</button></div><div class="focus-widget-time" id="timerDisplay" role="timer" aria-live="off">${timerText()}</div><div class="button-row focus-widget-durations" role="group" aria-label="专注时长">${[15,25,45].map(n=>`<button type="button" class="secondary" data-timer-duration="${n}" aria-pressed="${timer.duration===n}">${n} 分钟</button>`).join('')}</div><div class="button-row"><button type="button" class="primary" data-action="timer-toggle">${timer.running?'暂停专注':'开始专注'}</button><button type="button" class="secondary" data-action="timer-reset">重置</button></div></section>`;
+ if(id==='focus')return `<section class="card home-panel home-widget focus-widget ${timer.running?'is-running':''}" data-home-widget="focus"><div class="card-header"><span class="card-title"><span class="xu-focus-dot" aria-hidden="true"></span>专注计时</span><div class="focus-widget-durations" role="group" aria-label="专注时长">${[15,25,45].map(n=>`<button type="button" class="focus-dur-chip" data-timer-duration="${n}" aria-pressed="${timer.duration===n}">${n}分钟</button>`).join('')}</div></div><div class="xu-focus-ring-wrap"><svg class="xu-focus-ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="xu-focus-ring-bg" cx="60" cy="60" r="54"></circle><circle class="xu-focus-ring-fg" cx="60" cy="60" r="54"></circle></svg><div class="focus-widget-time" id="timerDisplay" role="timer" aria-live="off">${timerText()}</div></div><div class="focus-widget-actions"><button type="button" class="primary" data-action="timer-toggle">${timer.running?'暂停专注':'开始专注'}</button><button type="button" class="secondary" data-action="timer-reset">重置</button></div></section>`;
  if(id==='life'){
   const rem=state.reminders.filter(x=>!x.done).length;
   return `<section class="card home-panel home-widget" data-home-widget="life"><div class="card-header"><span class="card-title">个人生活</span><button class="action-link" data-page="life">管理生活 →</button></div><div class="life-preview"><div><b>${rem}</b><span>待办提醒</span></div><div><b>${state.items.length}</b><span>我的物品</span></div><div><b>${state.nfcTags.length}</b><span>NFC 标签</span></div></div></section>`;
@@ -570,38 +565,93 @@ function saveHomeLayout(){
 function dashboard(){
  const today=now(),layout=normalizeHomeLayout(state.settings.homeLayout);
  const visible=layout.order.filter(id=>!layout.hidden.includes(id));
- const essentials=visible.filter(id=>id==='timetable'||id==='tasks');
- const extras=visible.filter(id=>!essentials.includes(id));
+ const showCourses=visible.includes('timetable');
+ const showTasks=visible.includes('tasks');
+ const showFocus=visible.includes('focus');
+ const extras=visible.filter(id=>!['timetable','tasks','focus','weather'].includes(id));
  const date=addDays(today.date,homeDayOffset);
  const courses=XiaoxuWorkspace.courses(state,date,weekday(date));
  const next=courses.find(c=>homeDayOffset!==0||c.end>today.time);
  const tabs=['今天','明天','后天'].map((label,n)=>
   '<button type="button" class="x-v7-day-chip '+(homeDayOffset===n?'selected':'')+'" data-home-day="'+n+'" aria-pressed="'+(homeDayOffset===n)+'">'+label+'</button>'
  ).join('');
- const showNoticeStatus=!noticeFeed?.length||noticeStatus==='error'||noticeStatus==='stale'||XiaoxuNotices.isStaleFeed(noticeUpdatedAt);
+ const openTasks=workspaceTasks('open');
+ const datedOpenCount=openTasks.filter(t=>t.due).length;
+ const unreadNotices=publicUnread();
+ const totalNotices=Array.isArray(noticeFeed)?noticeFeed.length:0;
+ const campusMeta=CAMPUSES[state.settings.campus];
+ const hour=Number(today.time.slice(0,2));
+ const greeting=hour<6?'夜深了':hour<11?'上午好':hour<14?'中午好':hour<18?'下午好':'晚上好';
+ const wInfo=weather?weatherInfo(weather.code):null;
+ const weatherLine=weather?`${Math.round(weather.temp)}° ${wInfo.name}（体感 ${Math.round(weather.feels)}°）· ${weatherAdvice(weather)}`:(weatherLoading?'正在获取实时天气…':'点击刷新实时天气');
+ const courseOthers=courses.filter(c=>c!==next);
+ const showNoticeStatus=!noticeFeed?.length||noticeStatus==='error';
  const noticeStatusLine=showNoticeStatus?'<p class="small muted" role="status">'+esc(publicNoticeState())+'</p>':'';
- return `<section class="v4-hero x-v7-home-intro">
-   <div class="xu-page-head"><div><h1>今日总览</h1><p class="x-v7-home-date">${esc(CAMPUSES[state.settings.campus].name)} · ${esc(fmtDate(today.date))} · ${WEEKDAYS[today.day]}</p></div>
-   <div class="xu-home-actions"><a class="primary" href="#ticktick">打开滴答只读看板</a><button type="button" class="secondary" data-action="home-layout">调整布局</button></div></div>
-  </section>
-  <div class="xu-workbench xu-workbench-grid">
-   <div class="xu-workbench-main">
-    ${essentials.length?'<div class="home-widget-grid v4-main-widgets x-v7-home-grid">'+essentials.map(id=>homeWidgetContent(id,{courses,date,next,tabs})).join('')+'</div>':''}
-    ${extras.length?'<details class="v4-expansion x-v7-optional-widgets"><summary>更多个人信息</summary><div class="home-widget-grid v4-extra-widgets">'+extras.map(id=>homeWidgetContent(id)).join('')+'</div></details>':''}
+ return `<header class="v4-hero x-v7-home-intro">
+   <div class="xu-grid"><div class="xu-col-hero-text">
+    <h1>${greeting}，欢迎回到校序</h1>
+    <p class="xu-deck">${esc(campusMeta.city)} · ${esc(campusMeta.name)} · ${esc(fmtDate(today.date))} ${WEEKDAYS[today.day]} · ${esc(weatherLine)}</p>
+    <div class="xu-hero-actions"><a class="primary" href="#ticktick">进入滴答看板 →</a><button type="button" class="secondary" data-action="toggle-campus">切换校区</button><button type="button" class="secondary" data-action="home-layout">调整布局</button></div>
    </div>
-   <aside class="xu-workbench-side" aria-label="校园信息">
-    <section class="card x-v7-home-notices"><div class="card-header"><h2 class="card-title">校园通知</h2><a class="action-link" href="#academic/notices">全部通知 →</a></div>${noticeStatusLine}${noticeFeed?.length?publicNoticeList(3,{filter:'all',query:''}):''}</section>
-    <section class="card xu-campus-directory"><div class="card-header"><h2 class="card-title">常用校园服务</h2><a class="action-link" href="#campus">服务目录 →</a></div>${campusOfficialLinks()}</section>
-    <nav class="card xu-academic-shortcuts" aria-label="教务查询">
-     <a class="action-link" href="#academic/exams">考试安排</a>
-     <a class="action-link" href="#academic/grades">成绩查询</a>
-     <a class="action-link" href="#settings">数据连接</a>
-     <a class="action-link" href="#ticktick">滴答清单</a>
-     <a class="action-link" href="#reconcile">任务对账</a>
-     <a class="action-link" href="#wechat-admin">微信采集管理</a>
-    </nav>
-   </aside>
-  </div>`;
+   <div class="xu-col-hero-num">
+    <div class="xu-hero-num">${openTasks.length}<small>项待办</small></div>
+    <p class="xu-hero-num-cap">${datedOpenCount?datedOpenCount+' 项含明确截止时间 · ':''}今日 ${courses.length} 节课程 · 公开通知 ${totalNotices} 条。</p>
+   </div>
+   <div class="xu-col-full xu-verdict-strip" aria-label="今日关键概览">
+    <div class="xu-verdict-item">
+     <span class="xu-verdict-kicker">01 / ${['今日课程','明日课程','后天课程'][homeDayOffset]}</span>
+     <h3><b>${courses.length}</b> 节排课</h3>
+     <p>${next?'下一节：'+esc(next.start+'–'+next.end+' '+next.subject)+'（'+esc(next.location||'教室未填')+'）':'当前时段暂无待上课程，可前往课表导入或新增。'}</p>
+     <div class="xu-verdict-foot"><button type="button" class="action-link" data-page="timetable">完整课表 →</button></div>
+    </div>
+    <div class="xu-verdict-item">
+     <span class="xu-verdict-kicker">02 / 待办任务</span>
+     <h3><b>${openTasks.length}</b> 项待处理</h3>
+     <p>${datedOpenCount?datedOpenCount+' 项已标记明确截止时间，建议优先处理或对照滴答看板核验。':'个人待办、学习通作业与滴答清单统一在此汇总。'}</p>
+     <div class="xu-verdict-foot"><button type="button" class="action-link" data-page="tasks">任务中心 →</button><a class="action-link" href="#reconcile">任务对账</a></div>
+    </div>
+    <div class="xu-verdict-item">
+     <span class="xu-verdict-kicker">03 / 天气与教务通知</span>
+     <h3><b>${weather?Math.round(weather.temp)+'°':(unreadNotices||totalNotices)}</b> ${weather?esc(wInfo.name):'条公开通知'}</h3>
+     <p>${esc(campusMeta.name)} · 已同步 ${totalNotices} 条教务公开通知${unreadNotices?'，其中 '+unreadNotices+' 条未读':''}。</p>
+     <div class="xu-verdict-foot"><button type="button" class="action-link" data-page="academic">教务中心 →</button><button type="button" class="action-link" data-action="refresh-weather">刷新天气</button></div>
+    </div>
+   </div></div>
+  </header>
+  ${showCourses?`<section class="xu-sec"><div class="home-widget-grid v4-main-widgets x-v7-home-grid xu-grid">
+   <div class="xu-col-left">
+    <h2>${['今日课程安排','明日课程安排','后天课程安排'][homeDayOffset]}</h2>
+    <p class="small muted">${esc(fmtDate(date))} · 共 ${courses.length} 节</p>
+    <div style="margin:14px 0"><div class="x-v7-day-selector" role="group" aria-label="选择日程日期">${tabs}</div></div>
+    <div class="button-row"><button type="button" class="secondary" data-action="add-class">＋ 添加课程</button><button type="button" class="action-link" data-page="timetable">完整课表 →</button></div>
+   </div>
+   <div class="xu-col-right" data-home-widget="timetable">
+    ${next?`<button type="button" class="x-v91-next-summary" data-page="timetable"><span><small>${['NEXT / 当前或下一节','NEXT / 明日首节','NEXT / 后天首节'][homeDayOffset]}</small><strong>${esc(next.subject)}</strong><span>${esc(next.start)}–${esc(next.end)} · ${esc(next.location||'教室未填写')}</span></span><span aria-hidden="true">→</span></button>`:''}
+    ${courses.length?(courseOthers.length?courseOthers.slice(0,4).map(classRow).join(''):''):`<div class="friendly-empty"><strong>暂无已登记课程</strong><span>可在课表页导入 .ics / CSV，或点击左侧手动添加。</span></div>`}
+   </div></div>
+  </section>`:'<div class="home-widget-grid v4-main-widgets x-v7-home-grid" hidden></div>'}
+  ${(showFocus||showTasks)?`<section class="xu-band-bleed">
+   <div class="xu-grid">
+    ${showFocus?`<div class="xu-col-left">${homeWidgetContent('focus')}</div>`:''}
+    ${showTasks?`<div class="${showFocus?'xu-col-right xu-col-divider':'xu-col-full'}" data-home-widget="tasks">
+     <div class="card-header"><h2>近期重点待办 <small class="xu-mono muted" style="font-size:13px;font-weight:500">${openTasks.length}</small></h2><div class="button-row"><button type="button" class="action-link" data-page="review">审核消息</button><button type="button" class="action-link" data-page="tasks">全部任务 →</button></div></div>
+     ${openTasks.length?openTasks.slice(0,4).map(r=>workspaceTaskRow(r,false)).join(''):'<div class="friendly-empty">暂无待办任务。<button type="button" class="action-link" data-action="add-task" style="margin-left:8px">＋ 立即添加</button></div>'}
+    </div>`:''}
+   </div>
+  </section>`:''}
+  <section class="xu-sec xu-grid">
+   <div class="xu-col-left">
+    <h2>校园通知与服务入口</h2>
+    <p class="small muted">官方直达链接与常用工作流，全部只读核验、不留存学校密码。</p>
+    <div style="margin-top:14px">${campusOfficialLinks()}</div>
+    <div class="xu-quick-pills"><a href="#academic/exams">考试安排</a><a href="#academic/grades">成绩查询</a><a href="#reconcile">任务对账</a><a href="#settings">数据连接</a><a href="#wechat-admin">微信采集</a></div>
+   </div>
+   <div class="xu-col-right x-v7-home-notices">
+    <div class="card-header"><span class="card-title">最新公开通知</span><a class="action-link" href="#academic/notices">全部 ${totalNotices} 条 →</a></div>
+    ${noticeStatusLine}${noticeFeed?.length?publicNoticeList(4,{filter:'all',query:''}):''}
+   </div>
+  </section>
+  ${extras.length?`<section class="xu-sec">${extras.map(id=>homeWidgetContent(id)).join('')}</section>`:''}`;
 }
 
 const sceneDefs=[{id:'study',icon:'📘',label:'学习模式',desc:'任务看板 + 专注计时器'},{id:'rest',icon:'🌙',label:'休息模式',desc:'休息提示 + 低干扰'},{id:'dev',icon:'💻',label:'开发模式',desc:'开发项目快捷入口'},{id:'away',icon:'🎒',label:'出门模式',desc:'天气 + 上课物品清单'}];
@@ -611,7 +661,7 @@ function awayChecksForDate(data,date){
 }
 function awayChecklistPanel(){
   const today=now().date, checked=awayChecksForDate(state.awayChecklist,today);
-  return `<div class="away-checklist"><div class="small muted" style="margin:12px 0">今日出门清单 · 已确认 ${checked.length}/${AWAY_ITEMS.length}</div>${AWAY_ITEMS.map(item=>`<label class="away-check"><input type="checkbox" data-away-check="${item.id}" ${checked.includes(item.id)?'checked':''}><span>${esc(item.name)}</span></label>`).join('')}</div><p class="tiny muted">仅在本浏览器保存；按北京时间自然日重置，不会自动控制其他设备。</p>`;
+  return `<div class="small muted" style="margin:12px 0">今日出门清单 · 已确认 ${checked.length}/${AWAY_ITEMS.length}</div><div class="away-checklist">${AWAY_ITEMS.map(item=>`<label class="away-check"><input type="checkbox" data-away-check="${item.id}" ${checked.includes(item.id)?'checked':''}><span>${esc(item.name)}</span></label>`).join('')}</div><p class="tiny muted">仅在本浏览器保存；按北京时间自然日重置，不会自动控制其他设备。</p>`;
 }
 function personalSceneUrl(scene){
   if(!sceneDefs.some(x=>x.id===scene))return '';
@@ -673,9 +723,9 @@ function studyPage(){
  <button type="button" class="v41-more-link" data-page="campus"><span aria-hidden="true">🎓</span><span><strong>校园服务</strong><small>学校官方入口与常用链接</small></span><b aria-hidden="true">›</b></button></section>`;
 }
 function timetableCourseCard(c){
- return `<div class="class-card v42-class-card"><div class="v42-class-description"><strong>${esc(c.subject)}</strong><span class="class-time">${esc(c.start)}–${esc(c.end)}</span><span class="v42-class-location">${esc(c.location||'未填写教室')}</span></div><div class="v42-class-actions"><button type="button" class="secondary" data-class-edit="${esc(c.id)}">编辑</button><details class="v42-row-more"><summary aria-label="更多 ${esc(c.subject)} 操作">更多</summary><div class="v42-row-menu"><button type="button" class="secondary danger-btn" data-class-delete="${esc(c.id)}">删除课程</button></div></details></div></div>`;
+ return `<div class="class-card v42-class-card"><div class="xu-tt-timebox" aria-hidden="true"><b>${esc(c.start)}</b><span>${esc(c.end)}</span></div><div class="v42-class-description"><strong>${esc(c.subject)}</strong><span class="class-time">${esc(c.start)}–${esc(c.end)}</span><span class="v42-class-location">${esc(c.location||'未填写教室')}</span></div><div class="v42-class-actions"><button type="button" class="secondary" data-class-edit="${esc(c.id)}">编辑</button><details class="v42-row-more"><summary aria-label="更多 ${esc(c.subject)} 操作">更多</summary><div class="v42-row-menu"><button type="button" class="secondary danger-btn" data-class-delete="${esc(c.id)}">删除课程</button></div></details></div></div>`;
 }
-function calendarCourseCard(c){return `<div class="class-card v42-class-card" aria-label="按日期导入的课程"><div class="v42-class-description"><strong>${esc(c.subject)}</strong><span class="class-time">${esc(c.start)}–${esc(c.end)}</span><span class="v42-class-location">${esc(c.location||"未填写教室")}</span><small>${esc(c.date)} · 日期导入</small></div></div>`;}
+function calendarCourseCard(c){return `<div class="class-card v42-class-card" aria-label="按日期导入的课程"><div class="xu-tt-timebox" aria-hidden="true"><b>${esc(c.start)}</b><span>${esc(c.end)}</span></div><div class="v42-class-description"><strong>${esc(c.subject)}</strong><span class="class-time">${esc(c.start)}–${esc(c.end)}</span><span class="v42-class-location">${esc(c.location||"未填写教室")}</span><small>${esc(c.date)} · 日期导入</small></div></div>`;}
 function timetableDayPanel(day,weekStart){
  const p=now(),date=addDays(weekStart,(day+6)%7),arr=XiaoxuWorkspace.courses(state,date,day);
  return `<section class="weekday v42-day-card ${p.date===date?'today':''}" aria-label="${WEEKDAYS[day]}课程"><div class="weekday-title"><strong>${WEEKDAYS[day]}</strong>${p.date===date?badge('今天','green'):badge(arr.length+' 节')}</div>${arr.length?arr.map(c=>c.origin==='calendar'?calendarCourseCard(c):timetableCourseCard(c)).join(''):'<div class="v42-week-empty">暂无课程</div>'}</section>`;
@@ -741,16 +791,35 @@ function selectTimetableDay(chosen){
 }
 function timetable(){
  const p=now(),weekStart=addDays(p.date,-((p.day+6)%7)+timetableWeekOffset*7);
- return `${titleBlock('','我的课表','单日与整周视图 · 本地导入与教务对照')}
- <div class="v42-schedule-toolbar"><div class="v42-segments" role="group" aria-label="课表视图">
- <button type="button" data-timetable-mode="day" aria-pressed="${timetableMode==='day'}" class="${timetableMode==='day'?'active':''}">单日</button>
- <button type="button" data-timetable-mode="week" aria-pressed="${timetableMode==='week'}" class="${timetableMode==='week'?'active':''}">整周</button>
- </div><details class="v4-import-tools"><summary>导入课表 ›</summary><div class="v4-import-panel"><button type="button" data-action="csv-template" class="secondary">CSV 模板</button><button type="button" data-action="csv-import" class="secondary">导入 CSV</button><button type="button" data-action="ics-import" class="secondary">导入 .ics</button></div></details></div>
- <div class="button-row" style="flex-wrap:wrap;align-items:center;gap:8px" role="group" aria-label="课表周次"><button type="button" class="secondary" data-timetable-week="-1">上一周</button><span data-timetable-range aria-live="polite">${esc(fmtDate(weekStart))} – ${esc(fmtDate(addDays(weekStart,6)))}${timetableWeekOffset===0?" · 本周":""}</span><button type="button" class="secondary" data-timetable-week="1">下一周</button><button type="button" class="secondary" data-timetable-week="0" ${timetableWeekOffset===0?'hidden':''}>回本周</button></div>
- <div data-timetable-view>${timetableViewMarkup(p,weekStart)}</div>
- ${state.calendarEvents.length?`<details class="v42-imported"><summary>按日期导入的课程 <span>${state.calendarEvents.length} 条</span></summary><section class="card">${calendarPreview(12)}</section></details>`:''}
- ${XiaoxuAcademic.panel('schedule')}
- <p class="v42-schedule-hint">本地每周课程和按日期导入的日历课程会在所选周一同显示，但仍分别保存；授权课表按原始节次展示，不猜测学校作息。</p>`;
+ const weekTotal=[1,2,3,4,5,6,0].reduce((sum,d)=>sum+XiaoxuWorkspace.courses(state,addDays(weekStart,(d+6)%7),d).length,0);
+ const sideCol=`<aside class="xu-split-side">
+  <div><h2>本周排课概览</h2><p class="small muted">本地固定课程与导入的教务日历会按周合并显示，但分别存储、互不覆盖。</p>
+  <div class="xu-stat-pair" style="margin-top:14px"><div><b>${state.classes.length}</b><span>每周固定</span></div><div><b>${state.calendarEvents.length}</b><span>日历导入</span></div></div></div>
+  ${XiaoxuAcademic.panel('schedule')}
+  ${state.calendarEvents.length?`<details class="v42-imported"><summary>按日期导入的课程 (${state.calendarEvents.length})</summary><section class="card">${calendarPreview(10)}</section></details>`:''}
+ </aside>`;
+ return `<header class="xu-grid">
+  <div class="xu-col-hero-text">
+   <h1>我的课表</h1>
+   <p class="xu-deck">单日与整周排课视图，支持本地每周排课、CSV / iCalendar (.ics) 导入以及授权教务课表原始节次对照。</p>
+   <div class="xu-hero-actions">
+    <div class="v42-segments" role="group" aria-label="课表视图"><button type="button" data-timetable-mode="day" aria-pressed="${timetableMode==='day'}" class="${timetableMode==='day'?'active':''}">日视图</button><button type="button" data-timetable-mode="week" aria-pressed="${timetableMode==='week'}" class="${timetableMode==='week'?'active':''}">周视图</button></div>
+    <button type="button" class="primary" data-action="add-class">＋ 添加课程</button>
+    <details class="v4-import-tools"><summary>导入课表 ›</summary><div class="v4-import-panel"><button type="button" data-action="csv-template" class="secondary">CSV 模板</button><button type="button" data-action="csv-import" class="secondary">导入 CSV</button><button type="button" data-action="ics-import" class="secondary">导入 .ics</button></div></details>
+   </div>
+  </div>
+  <div class="xu-col-hero-num">
+   <div class="xu-hero-num">${weekTotal}<small>节 / 周</small></div>
+   <p class="xu-hero-num-cap">本地 ${state.classes.length} 节固定排课 · ${state.calendarEvents.length} 条日历课程。</p>
+  </div>
+ </header>
+ <section class="xu-sec">
+  <div class="xu-week-nav-bar" role="group" aria-label="课表周次"><button type="button" class="secondary" data-timetable-week="-1">‹ 上一周</button><span data-timetable-range aria-live="polite">${esc(fmtDate(weekStart))} – ${esc(fmtDate(addDays(weekStart,6)))}${timetableWeekOffset===0?" · 本周":""}</span><button type="button" class="secondary" data-timetable-week="1">下一周 ›</button><button type="button" class="secondary" data-timetable-week="0" ${timetableWeekOffset===0?'hidden':''}>回本周</button></div>
+  <div class="xu-tt-layout">
+   <div class="xu-split-main" data-timetable-view>${timetableViewMarkup(p,weekStart)}</div>
+   ${sideCol}
+  </div>
+ </section>`;
 }
 function calendarPreview(limit=8){
   const t=now();const entries=upcomingCalendar(state.calendarEvents,t.date,t.time,limit);
@@ -925,34 +994,31 @@ function academicPage(){
  let content='';
  if(academicTab==='notices'){
   const buttons=['all','unread','notice','exam'].map((k,i)=>
-   '<button type="button" data-notice-filter="'+k+'" aria-pressed="'+(noticeFilter===k)+'" class="'+(noticeFilter===k?'selected':'')+'">'+['全部','未读','通知','考试公告'][i]+'</button>').join('');
-  content='<section class="card x-v7-academic-card"><div class="card-header"><span class="card-title">教务处官方通知</span>'
-   +'<button type="button" class="action-link" data-action="refresh-notices">刷新</button></div>'
-   +'<p class="x-v7-notice-meta" role="status">'+esc(publicNoticeState())+'</p>'
-   +'<div class="x-v7-alert-pref"><button type="button" class="x-v7-alert-toggle" data-action="notice-alert-toggle">'+(noticeAlertsEnabled&&canShowSchoolAlerts()&&Notification.permission==='granted'?'关闭浏览器提醒':'开启浏览器提醒')+'</button><span>网页打开且检查到新公告时提醒；关闭网页后不会后台推送。</span></div>'
-   +(publicUnread()?'<button type="button" class="x-v7-mark-all" data-action="notice-mark-all">全部标记已读（'+publicUnread()+'）</button>':'')
-   +(noticeFeed?'<div class="x-v83-notice-tools"><label class="x-v83-notice-search" for="noticeSearch"><svg class="dorm-ui-icon" aria-hidden="true"><use href="#dicon-search"></use></svg><input id="noticeSearch" type="search" maxlength="80" autocomplete="off" aria-label="搜索公开通知标题、来源、日期" placeholder="搜索已加载的官方通知" value="'+esc(noticeQuery)+'"></label><nav class="x-v7-notice-filters" aria-label="公告类型筛选">'+buttons+'</nav></div><div id="publicNoticeList" aria-live="polite">'+publicNoticeList()+'</div>':
-    '<div class="x-v7-notice-empty">'+esc(publicNoticeState())+'</div>')
-   +'<div class="x-v7-notice-footer">'+safeLink('教务处通知原文','https://www2.ncwu.edu.cn/jiaowu/jwdt/tzgg.htm')
-   +safeLink('考试公告原文','https://www2.ncwu.edu.cn/jiaowu/ksap.htm')+'</div></section>';
+   '<button type="button" data-notice-filter="'+k+'" aria-pressed="'+(noticeFilter===k)+'" class="'+(noticeFilter===k?'selected':'')+'">'+['全部','未读','教务通知','考试公告'][i]+'</button>').join('');
+  content='<div class="xu-notice-workspace">'
+   +(noticeFeed?'<div class="card xu-toolbar-card"><label class="x-v83-notice-search" for="noticeSearch"><svg class="dorm-ui-icon" aria-hidden="true"><use href="#dicon-search"></use></svg><input id="noticeSearch" type="search" maxlength="80" autocomplete="off" aria-label="搜索公开通知标题、来源、日期" placeholder="搜索教务通知标题、来源或日期…" value="'+esc(noticeQuery)+'"></label><nav class="x-v7-notice-filters" aria-label="公告类型筛选">'+buttons+'</nav></div><div id="publicNoticeList" aria-live="polite">'+publicNoticeList()+'</div>':
+    '<section class="card x-v7-academic-card"><div class="x-v7-notice-empty">'+esc(publicNoticeState())+'</div></section>')
+   +'<div class="xu-notice-status-bar"><span class="small muted" role="status">'+esc(publicNoticeState())+'</span><div class="xu-notice-bar-links"><button type="button" class="action-link" data-action="notice-alert-toggle">'+(noticeAlertsEnabled&&canShowSchoolAlerts()&&Notification.permission==='granted'?'关闭浏览器提醒':'开启新公告提醒')+'</button><a class="action-link" href="https://www2.ncwu.edu.cn/jiaowu/jwdt/tzgg.htm" target="_blank" rel="noopener noreferrer">教务处原文 ↗</a><a class="action-link" href="https://www2.ncwu.edu.cn/jiaowu/ksap.htm" target="_blank" rel="noopener noreferrer">考试公告 ↗</a></div></div></div>';
  }else if(['grades','exams','second'].includes(academicTab)){
   const kind=({grades:'grades',exams:'exams',second:'second-class'})[academicTab];
   const label=({grades:'我的成绩',exams:'考试安排',second:'第二课堂'})[academicTab];
   const status=XiaoxuAcademic.state(kind).status;
   const message=status==='loading'?'正在读取数据…':status==='error'?'本次读取失败，请重试。':XiaoxuAcademic.isReady()?'暂无已同步记录。':academicTab==='grades'?'未连接青果成绩查询 · 尚未连接本人账号':academicTab==='second'?'第二课堂数据未连接 · 尚未连接本人账号':'暂无可验证的个人考试安排 · 尚未连接本人账号';
-  content='<section class="card x-v7-academic-card"><h2>'+label+'</h2><div class="friendly-empty" role="status">'+message+'</div><button type="button" class="secondary" data-page="settings">查看数据连接</button></section>';
+  content='<section class="card x-v7-academic-card xu-empty-panel"><h2>'+label+'</h2><div class="friendly-empty" role="status">'+message+'</div><div class="button-row"><button type="button" class="primary" data-page="settings">前往数据连接</button></div></section>';
  }else{
   const links=state.campusLinks.map(l=>'<div class="campus-custom-link">'+safeLink(l.name,l.url)
     +'<button type="button" class="icon-btn" data-campus-link-delete="'+esc(l.id)+'" aria-label="删除 '+esc(l.name)+'">×</button></div>').join('');
-  content='<section class="card x-v7-academic-card"><h2>校园服务</h2>'
-  +safeLink('华水学堂','https://ncwu.fanya.chaoxing.com/portal','学校学习平台 · 作业将在任务页统一展示')
-  +'<div class="x-v7-services-head"><strong>我的常用入口</strong><button type="button" class="action-link" data-action="add-campus-link">＋ 添加</button></div>'
-  +(links||'<p class="small muted">暂未添加常用入口。</p>')+'<a class="action-link" href="#campus">完整服务目录 →</a></section>';
+  content='<div class="page-grid"><section class="card x-v7-academic-card"><div class="card-header"><span class="card-title">华水官方服务</span><a class="action-link" href="#campus">完整目录 →</a></div><div class="xu-campus-bento">'+campusOfficialLinks()+'</div></section>'
+  +'<section class="card x-v7-academic-card"><div class="card-header"><span class="card-title">我的常用入口</span><button type="button" class="action-link" data-action="add-campus-link">＋ 添加</button></div>'
+  +(links||'<div class="friendly-empty">暂未添加自定义入口。</div>')+'</section></div>';
  }
  if(academicTab==='grades'&&XiaoxuAcademic.hasData('grades'))content=XiaoxuAcademic.panel('grades');
  if(academicTab==='exams'&&XiaoxuAcademic.hasData('exams'))content=XiaoxuAcademic.panel('exams');
  if(academicTab==='second'&&XiaoxuAcademic.hasData('second-class'))content=XiaoxuAcademic.panel('second-class');
- return titleBlock('','教务中心','官方通知 · 成绩与考试 · 第二课堂 · 校园服务')+'<div class="x-v7-academic-content" role="tabpanel" id="xu-academic-panel" aria-labelledby="xu-tab-'+academicTab+'">'+content+'</div>';
+ const totalN=Array.isArray(noticeFeed)?noticeFeed.length:0;
+ const unreadN=publicUnread();
+ const acadActions=academicTab==='notices'?(unreadN?'<button type="button" class="primary" data-action="notice-mark-all">全部标为已读 ('+unreadN+')</button>':'')+'<button type="button" class="secondary" data-action="refresh-notices">刷新通知</button>':'';
+ return '<header class="xu-grid"><div class="xu-col-hero-text"><h1>教务中心</h1><p class="xu-deck">华水教务公开通知、考试安排、成绩查询、第二课堂与官方校园服务统一索引。</p>'+(acadActions?'<div class="xu-hero-actions">'+acadActions+'</div>':'')+'</div><div class="xu-col-hero-num"><div class="xu-hero-num">'+(unreadN||totalN)+'<small>'+(unreadN?'条未读':'条已载')+'</small></div><p class="xu-hero-num-cap">所有公开公告均来自学校固定白名单来源。</p></div></header><section class="xu-sec x-v7-academic-content" role="tabpanel" id="xu-academic-panel" aria-labelledby="xu-tab-'+academicTab+'">'+content+'</section>';
 }
 
 function campusOfficialLinks(){
@@ -967,12 +1033,12 @@ function campusPage(){
  return `${titleBlock('','校园服务')}
  <div class="page-grid" role="tabpanel" id="xu-academic-panel" aria-labelledby="xu-tab-campus">
  <section class="card"><div class="card-header"><span class="card-title">华水校园服务</span></div>
- ${campusOfficialLinks()}</section>
+ <div class="xu-campus-bento">${campusOfficialLinks()}</div></section>
  <section class="card"><div class="card-header"><span class="card-title">我的快捷入口</span><button type="button" data-action="add-campus-link" class="action-link">＋ 添加</button></div>
  ${found?state.campusLinks.map(l=>`<div class="campus-custom-link">${safeLink(l.name,l.url)}<button type="button" class="icon-btn" data-campus-link-delete="${esc(l.id)}" aria-label="删除 ${esc(l.name)}">×</button></div>`).join(''):'<div class="friendly-empty">没有添加额外的校园服务。</div>'}</section>
  </div>`;
 }
-function campusLinkDialog(){openDialog(formFrame('添加校园服务入口',`<div class="form-field"><label>服务名称</label><input name="name" maxlength="40" required placeholder="例如：学校官方教务平台"></div><div class="form-field"><label>官方网址（HTTPS）</label><input name="url" type="url" maxlength="300" required placeholder="https://..."></div><p class="small muted">只保存链接，不保存账号或密码。</p>`));$('modalForm').dataset.form='campus-link';}
+function campusLinkDialog(){openDialog(formFrame('添加校园服务入口',`<div class="form-field"><label for="campusLinkName">服务名称</label><input id="campusLinkName" name="name" maxlength="40" required placeholder="例如：学校官方教务平台"></div><div class="form-field"><label for="campusLinkUrl">官方网址（HTTPS）</label><input id="campusLinkUrl" name="url" type="url" maxlength="300" required placeholder="https://..."></div><p class="small muted">只保存链接，不保存账号或密码。</p>`));$('modalForm').dataset.form='campus-link';}
 async function icsImport(){const f=$('icsInput');f.value='';f.click();}
 function taskListRows(){
  const query=taskQuery.trim().normalize('NFKC').toLocaleLowerCase('zh-CN');
@@ -1022,14 +1088,39 @@ function ticktickPage(){
 }
 function tasksPage(){
  const rows=taskListRows(),review=taskFilter==='review';
- return `${titleBlock('','我的任务','待办 · 滴答清单 · 学习通审核 · 任务对账')}
- <section class="v4-task-toolbar" aria-label="任务视图"><div class="list-controls v4-filters">${[['all','全部'],['open','待完成'],['done','已完成'],['review','待确认']].map(([k,l])=>`<button type="button" class="filter-btn ${taskFilter===k?'active':''}" data-filter="${k}" aria-pressed="${taskFilter===k}">${l}</button>`).join('')}</div>
- <div class="button-row"><select data-task-source aria-label="任务来源" ${review?'hidden':''}>${[['all','全部来源'],['chaoxing','学习通'],['ncwu','青果教务'],['second_class','第二课堂'],['wechat','微信'],['manual','个人']].map(([id,label])=>`<option value="${id}" ${taskSource===id?'selected':''}>${label}</option>`).join('')}</select><details class="xu-task-tools"><summary>任务工具</summary><div class="xu-task-menu"><button type="button" class="action-link" data-page="settings">管理数据连接</button></div></details><button type="button" class="secondary v4-export" data-action="export-deadlines" ${review?'hidden':''}>添加到日历</button></div></section>
- <div ${review?'hidden':''} data-task-list-view><div class="xu-task-find"><label for="taskSearch">搜索任务</label><input id="taskSearch" type="search" maxlength="80" autocomplete="off" placeholder="按任务、课程或来源搜索" value="${esc(taskQuery)}"></div><div class="task-context"><span data-workspace-count aria-live="polite">${rows.length} 项任务</span><span class="muted">个人完成与平台提交分别记录 · 学习通未连接自动同步时仅展示已有数据</span></div>
- <section class="card v4-task-list">${taskListMarkup(rows)}</section>
- ${XiaoxuDeadlineReminders.panel([...state.tasks,...XiaoxuCloudTasks.reminderCandidates(state.tasks)])}
- <div id="xuChaoxingWorkHost">${XiaoxuChaoxingHomework.panel()}</div></div>
- <div ${review?'':'hidden'} data-task-review-view><p class="small muted xu-review-hint">学习通消息线索待核实，确认后再加入任务。</p><div id="xuChaoxingInboxHost">${XiaoxuChaoxingInbox.panel()}</div></div>`;
+ const allOpen=workspaceTasks('open');
+ const allDone=workspaceTasks('done');
+ const todayStr=now().date;
+ const dueToday=allOpen.filter(r=>r.due===todayStr).length;
+ return `<header class="xu-grid">
+  <div class="xu-col-hero-text">
+   <h1>任务中心</h1>
+   <p class="xu-deck">统一管理个人待办、滴答只读看板、学习通作业与审核线索；个人完成状态与平台提交记录严格隔离。</p>
+   <div class="xu-hero-actions"><button type="button" class="primary" data-action="add-task">＋ 新建任务</button><a class="secondary" href="#ticktick">滴答只读看板 →</a>${review?'':'<button type="button" class="secondary v4-export" data-action="export-deadlines">导出日历 .ics</button>'}<button type="button" class="secondary" data-page="settings">数据连接</button></div>
+  </div>
+  <div class="xu-col-hero-num">
+   <div class="xu-hero-num">${allOpen.length}<small>项待办</small></div>
+   <p class="xu-hero-num-cap">今日截止 ${dueToday} 项 · 已完成 ${allDone.length} 项。</p>
+  </div>
+ </header>
+ <section class="xu-sec">
+  <div class="v4-task-toolbar" aria-label="任务视图"><div class="list-controls v4-filters">${[['all','全部'],['open','待完成'],['done','已完成'],['review','待确认']].map(([k,l])=>`<button type="button" class="filter-btn ${taskFilter===k?'active':''}" data-filter="${k}" aria-pressed="${taskFilter===k}">${l}</button>`).join('')}</div>
+  <div class="button-row"><select data-task-source aria-label="任务来源" ${review?'hidden':''}>${[['all','全部来源'],['chaoxing','学习通'],['ncwu','青果教务'],['second_class','第二课堂'],['wechat','微信'],['manual','个人']].map(([id,label])=>`<option value="${id}" ${taskSource===id?'selected':''}>${label}</option>`).join('')}</select><div class="xu-task-find" ${review?'hidden':''}><label for="taskSearch">搜索任务</label><input id="taskSearch" type="search" maxlength="80" autocomplete="off" placeholder="搜索任务、课程或来源…" value="${esc(taskQuery)}"></div></div></div>
+  <div ${review?'hidden':''} data-task-list-view class="xu-grid" style="margin-top:20px">
+   <div class="xu-col-7">
+    <form class="xu-quick-add-bar" data-quick-task-form><span class="xu-quick-add-icon" aria-hidden="true">＋</span><input id="xuQuickTaskInput" name="title" type="text" maxlength="100" autocomplete="off" placeholder="快速记一条个人待办，回车立即添加…" aria-label="快速添加个人待办"><button type="submit" class="primary xu-quick-add-btn">添加</button></form>
+    <div class="task-context"><span data-workspace-count aria-live="polite">${rows.length} 项任务</span><span>个人完成与平台提交分开记录</span></div>
+    <section class="v4-task-list">${taskListMarkup(rows)}</section>
+   </div>
+   <aside class="xu-col-5 xu-col-divider">
+    <div class="card-header"><span class="card-title">统计概览</span><a class="action-link" href="#reconcile">任务对账 →</a></div>
+    <div class="xu-stat-trio" style="margin-bottom:18px"><div><b>${allOpen.length}</b><span>待完成</span></div><div><b>${dueToday}</b><span>今日截止</span></div><div><b>${allDone.length}</b><span>已完成</span></div></div>
+    ${XiaoxuDeadlineReminders.panel([...state.tasks,...XiaoxuCloudTasks.reminderCandidates(state.tasks)])}
+    <div id="xuChaoxingWorkHost" style="margin-top:16px">${XiaoxuChaoxingHomework.panel()}</div>
+   </aside>
+  </div>
+  <div ${review?'':'hidden'} data-task-review-view style="margin-top:18px"><p class="small muted xu-review-hint">学习通消息线索待核实，确认后再加入任务。</p><div id="xuChaoxingInboxHost">${XiaoxuChaoxingInbox.panel()}</div></div>
+ </section>`;
 }
 function auditRows(){
  const feed=XiaoxuAcademic.state('assignments');
@@ -1089,24 +1180,36 @@ function scenesPage(){
  const rest='<div class="v4-scene-hint">享受安静时间。系统勿扰需在手机设置中开启。</div>';
  const dev=`<div class="button-row v4-link-buttons"><a class="secondary" href="https://github.com/07xh/dorm-os" target="_blank" rel="noopener noreferrer">校序 ↗</a><a class="secondary" href="https://drawing.0701000.xyz" target="_blank" rel="noopener noreferrer">绘序 · DraftFlow ↗</a><a class="secondary" href="https://0701000.xyz" target="_blank" rel="noopener noreferrer">博客 ↗</a></div>`;
  const away=`${awayChecklistPanel()}<p class="small muted">${esc(weatherAdvice(weather))} · 今日已登记 ${classForDay(state.classes,p.day).length} 节课程</p>`;
- return `${titleBlock('','个人快捷场景')}<div class="v4-section"><div class="v4-section-title"><h2>切换场景</h2>${badge(sceneLabel(state.scene))}</div>${sceneButtons()}</div>
- <section class="card v4-active-scene"><div class="card-header"><span class="card-title">${esc(sceneLabel(state.scene))}</span><button type="button" class="action-link" data-action="scene-copy" ${state.scene==='none'?'disabled':''}>复制链接</button></div>
- ${state.scene==='study'?study:state.scene==='rest'?rest:state.scene==='dev'?dev:state.scene==='away'?away:'<div class="friendly-empty">选择一个场景，开始使用。</div>'}</section>
- ${sceneQuickLinks(state.scene)}
- <section class="v4-nfc-shortcut"><span aria-hidden="true">◉</span><div><strong>NFC 标签</strong><small>绑定、写入和扫描验证</small></div><button type="button" class="secondary" data-page="nfc">管理 ›</button></section>
- <details class="v4-expansion"><summary>场景操作记录 <span>${state.events.length} 条</span></summary><div class="card">${state.events.length?state.events.slice(-10).reverse().map(e=>`<div class="log-line">${esc(e.text)}</div>`).join(''):'<p class="small muted">暂无操作记录</p>'}</div></details>`;
+ return `${titleBlock('','个人快捷场景','专注计时 · 出门清单 · 自定义快捷入口',badge(sceneLabel(state.scene)))}
+ <div class="v4-section">${sceneButtons()}</div>
+ <div class="xu-split-75" style="margin-top:16px">
+  <div class="xu-split-main">
+   <section class="card v4-active-scene" style="margin-top:0"><div class="card-header"><span class="card-title">${esc(sceneLabel(state.scene))}</span><button type="button" class="action-link" data-action="scene-copy" ${state.scene==='none'?'disabled':''}>复制场景链接</button></div>
+   ${state.scene==='study'?study:state.scene==='rest'?rest:state.scene==='dev'?dev:state.scene==='away'?away:'<div class="friendly-empty">选择一个场景，开始使用。</div>'}</section>
+   ${sceneQuickLinks(state.scene)}
+  </div>
+  <aside class="xu-split-side">
+   <section class="v4-nfc-shortcut" style="margin-top:0"><span aria-hidden="true">◉</span><div><strong>NFC 标签联动</strong><small>绑定、写入和扫描验证</small></div><button type="button" class="secondary" data-page="nfc">管理 ›</button></section>
+   <section class="card"><div class="card-header"><span class="card-title">最近操作记录</span><span class="small muted">${state.events.length} 条</span></div>${state.events.length?state.events.slice(-6).reverse().map(e=>`<div class="log-line">${esc(e.text)}</div>`).join(''):'<p class="small muted">暂无操作记录</p>'}</section>
+  </aside>
+ </div>`;
 }
 function profilePage(){
  const ownerConnected=window.XiaoxuOwnerAuth?.connected?.()===true;
  const ownerDays=window.XiaoxuOwnerAuth?.durationDays?.()??7;
  const ownerCustom=window.XiaoxuOwnerAuth?.isCustomDuration?.()??![1,7,30].includes(ownerDays);
- return titleBlock('','我的','账户与偏好 · 数据连接 · 微信采集管理')+'<section class="card v4-profile-card">'
- +'<div class="v4-profile-head"><div><strong>账户与设备</strong></div></div>'
- +'<div class="v4-profile-links"><a href="/login/" class="v4-profile-link" data-owner-auth-open>'
- +'<span class="v4-profile-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg></span><span><strong data-owner-auth-entry-title>'+(ownerConnected?'云端已连接':'登录校序')+'</strong><small data-owner-auth-entry-subtitle>'+(ownerConnected?'查看或退出当前设备':'管理个人云端登录')+'</small></span><b>›</b></a>'
+ const curTheme=state.settings.theme==='dark'?'dark':'light';
+ const curAccent=['emerald','blue','violet','amber','graphite'].includes(state.settings.accent)?state.settings.accent:'emerald';
+ const curMaterial=state.settings.material==='glass'?'glass':'clean';
+ const curDensity=state.settings.density==='compact'?'compact':'comfortable';
+ const curCampus=state.settings.campus==='huayuan'?'huayuan':'jianghuai';
+ const accents=[['emerald','翡翠绿','#059669'],['blue','苹果蓝','#007AFF'],['violet','极光紫','#7C3AED'],['amber','落日橙','#D97706'],['graphite','石墨灰','#334155']];
+ return '<header class="xu-grid"><div class="xu-col-hero-text"><h1>我的与设置</h1><p class="xu-deck">管理个人云端账户、默认校区、全局外观与显示规范，以及本地加密数据备份。</p><div class="xu-hero-actions"><button type="button" class="primary" data-page="settings">数据连接中心 →</button><button type="button" class="secondary" data-action="home-layout">自定义首页布局</button></div></div><div class="xu-col-hero-num"><div class="xu-hero-num">'+(ownerConnected?'ONLINE':'LOCAL')+'</div><p class="xu-hero-num-cap">'+(ownerConnected?'当前设备已连接校序个人云端':'当前仅使用本机浏览器本地存储')+' · 保持登录 '+ownerDays+' 天。</p></div></header>'
+ +'<section class="xu-sec xu-grid"><div class="xu-col-left"><h2>账户、校区与工具</h2><p class="small muted">切换校区仅影响天气与提示，不会改动已录入的本地课表与任务。</p></div>'
+ +'<div class="xu-col-right"><div class="v4-profile-links"><a href="/login/" class="v4-profile-link" data-owner-auth-open>'
+ +'<span class="v4-profile-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg></span><span><strong data-owner-auth-entry-title>'+(ownerConnected?'云端已连接':'登录校序')+'</strong><small data-owner-auth-entry-subtitle>'+(ownerConnected?'查看或退出当前设备':'管理个人云端登录')+'</small></span><b>→</b></a>'
  +'<button type="button" class="v4-profile-link" data-page="settings">'
- +'<span class="v4-profile-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 10h8m-8 4h8M10 8v4m4 0v4"/></svg></span><span><strong>数据连接</strong><small>青果、学习通、第二课堂、微信</small></span><b>›</b></button></div>'
-
+ +'<span class="v4-profile-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="1"/><path d="M8 10h8m-8 4h8M10 8v4m4 0v4"/></svg></span><span><strong>数据连接</strong><small>青果教务、学习通、第二课堂、微信</small></span><b>→</b></button></div>'
  +'<div class="xu-owner-duration-pref">'
  +'<button type="button" class="xu-owner-duration-trigger" data-owner-duration-toggle aria-expanded="false" aria-controls="xuOwnerDurationChoices">'
  +'<span class="xu-owner-duration-copy"><strong>保持登录时间</strong><small>更改将在下次登录时生效</small></span>'
@@ -1124,13 +1227,37 @@ function profilePage(){
  +'<span>1–30 天</span></div>'
  +'<p class="xu-owner-duration-feedback" data-owner-duration-feedback role="status" aria-live="polite"></p>'
  +'</div></div>'
- +'<details class="x-v7-legacy-links"><summary>更多工具</summary>'
- +'<div class="x-v7-legacy-list"><button type="button" data-page="nfc">NFC 标签管理</button>'
- +'<button type="button" data-page="scenes">个人场景</button><button type="button" data-page="life">生活管理</button>'
- +'</div></details></section>';
+ +'<div style="margin-top:20px"><span class="xu-app-label" style="display:block;margin-bottom:8px">默认校区</span><div class="xu-campus-seg" role="group" aria-label="默认校区">'
+ +'<button type="button" data-set-campus="jianghuai" aria-pressed="'+(curCampus==='jianghuai')+'">江淮校区（罗山）</button>'
+ +'<button type="button" data-set-campus="huayuan" aria-pressed="'+(curCampus==='huayuan')+'">花园校区（郑州）</button></div></div>'
+ +'<div class="xu-tool-tiles"><button type="button" data-page="scenes"><b>01</b><span>个人场景</span></button><button type="button" data-page="nfc"><b>02</b><span>NFC 标签</span></button><button type="button" data-page="life"><b>03</b><span>生活管理</span></button><button type="button" data-page="wechat-admin"><b>04</b><span>微信采集</span></button></div></div></section>'
+ +'<section class="xu-band-bleed" aria-label="外观与显示"><div class="xu-grid"><div class="xu-col-left"><h2>外观与显示</h2><p class="small muted">所有配色、几何形态与排版密度零刷新实时生效，并同步应用至登录页与全站。</p><span class="xu-pill xu-pill-brand" style="margin-top:8px">LIVE / 实时生效</span></div>'
+ +'<div class="xu-col-right"><div class="xu-appearance-card">'
+ +'<div class="xu-app-group"><span class="xu-app-label">主题模式</span><div class="xu-theme-cards" role="group" aria-label="主题模式">'
+ +'<button type="button" class="xu-theme-preview is-light" data-appearance-theme="light" aria-pressed="'+(curTheme==='light')+'"><span class="xu-mini-win" aria-hidden="true"><i></i><b></b></span><span>浅色 · 霜白</span></button>'
+ +'<button type="button" class="xu-theme-preview is-dark" data-appearance-theme="dark" aria-pressed="'+(curTheme==='dark')+'"><span class="xu-mini-win" aria-hidden="true"><i></i><b></b></span><span>深色 · 深空</span></button>'
+ +'</div></div>'
+ +'<div class="xu-app-group"><span class="xu-app-label">主题强调色</span><div class="xu-accent-row" role="group" aria-label="主题强调色">'
+ +accents.map(([id,name,hex])=>'<button type="button" class="xu-accent-btn" data-appearance-accent="'+id+'" aria-pressed="'+(curAccent===id)+'" title="'+name+'"><span class="xu-accent-dot" style="background:'+hex+'"></span><span>'+name+'</span></button>').join('')
+ +'</div></div>'
+ +'<div class="xu-app-split">'
+ +'<div class="xu-app-group"><span class="xu-app-label">表面材质</span><div class="xu-app-seg" role="group" aria-label="表面材质">'
+ +'<button type="button" data-appearance-material="glass" aria-pressed="'+(curMaterial==='glass')+'">液态玻璃</button>'
+ +'<button type="button" data-appearance-material="clean" aria-pressed="'+(curMaterial==='clean')+'">纯净现代</button>'
+ +'</div></div>'
+ +'<div class="xu-app-group"><span class="xu-app-label">信息密度</span><div class="xu-app-seg" role="group" aria-label="界面密度">'
+ +'<button type="button" data-appearance-density="comfortable" aria-pressed="'+(curDensity==='comfortable')+'">舒适</button>'
+ +'<button type="button" data-appearance-density="compact" aria-pressed="'+(curDensity==='compact')+'">紧凑</button>'
+ +'</div></div></div></div></div></div></section>'
+ +'<section class="xu-sec xu-grid"><div class="xu-col-left"><h2>数据源与本地备份</h2><p class="small muted">本地课程、待办与 NFC 仅存于当前浏览器，支持 AES-256-GCM 加密导出迁移。</p></div>'
+ +'<div class="xu-col-right"><div class="xu-status-rows">'
+ +'<div class="xu-status-row"><span>校序个人云端</span><strong class="'+(ownerConnected?'is-ok':'')+'">'+(ownerConnected?'已连接':'未登录')+'</strong></div>'
+ +'<div class="xu-status-row"><span>学校教务数据</span><strong class="'+(XiaoxuAcademic.isReady()?'is-ok':'')+'">'+(XiaoxuAcademic.isReady()?'已载入':'待读取')+'</strong></div>'
+ +'<div class="xu-status-row"><span>本地课程 / 待办</span><strong>'+state.classes.length+' 课 · '+state.tasks.length+' 任务</strong></div>'
+ +'</div><div class="button-row" style="margin-top:16px"><button type="button" class="primary" data-action="export-encrypted">导出加密备份</button><button type="button" class="secondary" data-action="import">恢复备份</button><button type="button" class="action-link" data-page="settings">管理全部连接 →</button></div></div></section>';
 }
 
-function settingsPage(){const c=state.settings.campus;return `${titleBlock('','数据连接')}<div class="page-grid xu-connections-page">${XiaoxuAcademic.connectionPanel()}<details class="xu-advanced-tools xu-settings-more"><summary>更多设置</summary><div class="page-grid"><details class="xu-advanced-tools"><summary>云端任务与提醒</summary>${XiaoxuCloudTasks.panel(state.tasks)}${XiaoxuCloudTasks.deadlineSummary(state.tasks)}${XiaoxuReminders.panel()}</details><section class="card"><div class="card-header"><span class="card-title">基本设置</span></div><div class="config-row"><div><strong>使用校区</strong><div class="detail">切换天气地点，不影响课程</div></div><select id="campusSelect" aria-label="使用校区"><option value="jianghuai" ${c==='jianghuai'?'selected':''}>江淮校区</option><option value="huayuan" ${c==='huayuan'?'selected':''}>花园校区</option></select></div><div class="config-row"><div><strong>界面主题</strong></div><select id="themeSelect" aria-label="界面主题"><option value="dark" ${state.settings.theme==='dark'?'selected':''}>深色</option><option value="light" ${state.settings.theme==='light'?'selected':''}>浅色</option></select></div><div class="config-row"><div><strong>首页布局</strong></div><button type="button" class="secondary" data-action="home-layout">自定义布局</button></div><div class="config-row"><div><strong>宿舍电费余额</strong><div class="detail">手动填写 · ${state.electricity.updatedAt?`更新于 ${esc(new Date(state.electricity.updatedAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}))}`:'尚未录入'}</div></div><div style="text-align:right"><strong>${state.electricity.balance===null?'未录入':`¥${state.electricity.balance.toFixed(2)}`}</strong><br><button data-action="balance" class="action-link">更新余额</button></div></div></section><section class="card"><div class="card-header"><span class="card-title">数据管理</span></div><div class="notice neutral">本地课程、任务和 NFC 尚未跨设备同步。可导出备份手动迁移；导入默认合并，也可选择覆盖。备份密码无法找回，浏览器本地数据未加密。</div><div class="button-row" style="margin-top:14px"><button type="button" class="primary" data-action="export-encrypted">导出加密备份</button><button type="button" class="secondary" data-action="export">导出普通 JSON</button><button type="button" class="secondary" data-action="import">恢复备份</button><button type="button" class="secondary" data-action="eink-export">导出墨水屏 JSON</button></div><div style="margin-top:20px"><button type="button" class="secondary danger-btn" data-action="reset">清空本地数据</button></div></section><details class="xu-advanced-tools"><summary>导入旧任务</summary><button type="button" class="secondary" data-action="import-task-batch">导入任务文件</button></details><section class="card"><div class="card-header"><span class="card-title">安装到手机桌面</span></div><p class="small muted">可添加到手机桌面，离线时仍能访问已保存的基本功能。不支持一键安装时，请使用浏览器的「添加到主屏幕」。</p><div class="button-row"><button type="button" class="secondary" data-action="pwa-install">安装校序</button></div><p class="tiny muted">天气更新和外部链接仍需网络；设备 NFC 支持由浏览器及系统决定。</p></section></div></details></div>`;}
+function settingsPage(){const c=state.settings.campus;return `<header class="xu-grid"><div class="xu-col-hero-text"><h1>数据连接与系统设置</h1><p class="xu-deck">青果教务、学习通、第二课堂连接管理，以及基础偏好、宿舍电费记录与加密数据备份。</p><div class="xu-hero-actions"><button type="button" class="secondary" data-page="profile">← 返回我的</button></div></div><div class="xu-col-hero-num"><div class="xu-hero-num">${XiaoxuAcademic.isReady()?'READY':'IDLE'}</div><p class="xu-hero-num-cap">仅按需读取本人已授权的只读学业快照。</p></div></header><section class="xu-sec xu-grid xu-connections-page"><div class="xu-col-7">${XiaoxuAcademic.connectionPanel()}<details class="xu-advanced-tools" style="margin-top:18px"><summary>云端任务与站内提醒</summary>${XiaoxuCloudTasks.panel(state.tasks)}${XiaoxuCloudTasks.deadlineSummary(state.tasks)}${XiaoxuReminders.panel()}</details></div><aside class="xu-col-5 xu-col-divider"><h2>基本设置</h2><div class="config-row"><div><strong>使用校区</strong><div class="detail">切换天气地点，不影响课程</div></div><select id="campusSelect" aria-label="使用校区"><option value="jianghuai" ${c==='jianghuai'?'selected':''}>江淮校区</option><option value="huayuan" ${c==='huayuan'?'selected':''}>花园校区</option></select></div><div class="config-row"><div><strong>界面主题</strong></div><select id="themeSelect" aria-label="界面主题"><option value="dark" ${state.settings.theme==='dark'?'selected':''}>深色</option><option value="light" ${state.settings.theme==='light'?'selected':''}>浅色</option></select></div><div class="config-row"><div><strong>首页布局</strong></div><button type="button" class="secondary" data-action="home-layout">自定义布局</button></div><div class="config-row"><div><strong>宿舍电费余额</strong><div class="detail">手动填写 · ${state.electricity.updatedAt?`更新于 ${esc(new Date(state.electricity.updatedAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}))}`:'尚未录入'}</div></div><div style="text-align:right"><strong>${state.electricity.balance===null?'未录入':`¥${state.electricity.balance.toFixed(2)}`}</strong><br><button data-action="balance" class="action-link">更新余额</button></div></div><h2 style="margin-top:28px">数据备份与安装</h2><div class="notice">本地课程、任务和 NFC 仅保存在当前浏览器，建议定期导出 AES-256-GCM 加密备份。</div><div class="button-row" style="margin-top:14px"><button type="button" class="primary" data-action="export-encrypted">导出加密备份</button><button type="button" class="secondary" data-action="export">普通 JSON</button><button type="button" class="secondary" data-action="import">恢复备份</button><button type="button" class="secondary" data-action="eink-export">墨水屏 JSON</button><button type="button" class="secondary" data-action="import-task-batch">导入任务文件</button><button type="button" class="secondary" data-action="pwa-install">安装到桌面</button></div><div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--xu-hair)"><button type="button" class="danger-btn" data-action="reset">清空本地数据</button></div></aside></section>`;}
 function nfcSceneOptions(value='study') {return sceneDefs.map(x=>`<option value="${x.id}" ${x.id===value?'selected':''}>${esc(x.label)}</option>`).join('');}
 function tagLink(tag){const url=new URL(location.pathname,location.origin);url.searchParams.set('dormTag',tag.id);url.searchParams.set('dormScene',tag.scene);return url.href;}
 async function copyTagLink(id){const t=state.nfcTags.find(x=>x.id===id);if(!t)return;const url=tagLink(t);try{await navigator.clipboard.writeText(url);toast('NFC 场景链接已复制，可使用受信任的 NDEF 写入工具');}catch{window.prompt('复制这个 NFC 场景链接：',url);}}
@@ -1169,21 +1296,26 @@ function nfcRecentActivity(){const entries=state.events.filter(e=>/NFC|标签/.t
 function nfcPage(){
  const supported=readerSupport({NDEFReader:globalThis.NDEFReader,isSecureContext:globalThis.isSecureContext,protocol:location.protocol});
  const status={idle:'尚未扫描',starting:'正在申请权限',scanning:'等待标签',matched:'真实读取成功',stale:'旧绑定需重写',other:'非校序标签',error:'扫描失败',stopped:'已停止',writing:'正在写入',written:'写入成功'}[nfc.phase]||'未连接';
- return `${titleBlock('','NFC 标签','',badge(state.nfcTags.length+' 枚'))}
- 
- <section class="card v41-nfc-scan"><div class="v41-nfc-scan-head"><div><h2>读取 NFC 标签</h2><p class="small muted">手机浏览器前台授权后，将标签靠近手机背面。</p></div><span class="v44-nfc-live" data-scan-phase="${esc(nfc.phase)}">${badge(status,nfc.phase==='matched'||nfc.phase==='written'?'green':nfc.phase==='error'||nfc.phase==='stale'?'orange':'')}</span></div>
-  <div class="v41-nfc-scan-actions"><button type="button" class="primary v41-scan-button" data-action="nfc-start" ${supported.ok&&!nfc.controller&&!nfc.writeController?'':'disabled'}><svg class="dorm-ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#dicon-scan"></use></svg> 开始扫描</button><button class="secondary" type="button" data-action="nfc-stop" ${nfc.controller?'':'disabled'}>停止</button><button class="secondary" type="button" data-action="nfc-cancel-write" ${nfc.writeController?'':'disabled'}>取消写入</button></div>
-  <div class="v41-scan-feedback" role="status" aria-live="polite">${esc(nfc.message)}</div>
-  ${supported.ok?'':`<p class="small muted">当前环境：${esc(supported.reason)}</p>`}
- </section>
- ${nfcOverview()}
- <section class="card v41-nfc-list"><div class="card-header"><span class="card-title">我的标签</span><button class="primary" type="button" data-action="tag-add">＋ 新增标签</button></div>
- ${nfcFilterBar()}
- ${renderNfcTagList()}</section>
- <div class="v41-nfc-link"><span>场景设置和 NFC 标签分开管理</span><button type="button" class="action-link" data-page="scenes">查看场景 ›</button></div>
- <details class="v4-nfc-details"><summary>如何使用 NFC</summary><div class="v4-nfc-details-content"><div class="card nfc-guide"><div class="card-header"><span class="card-title">三步绑定 · 真实使用</span></div><div class="guide-steps"><div><b>01</b><strong>注册标签</strong><small>名称和位置只保存在网站本地</small></div><div><b>02</b><strong>选择场景并写入</strong><small>把校序链接写入可写 NDEF 标签</small></div><div><b>03</b><strong>手机触碰标签</strong><small>系统打开网页后切换网站场景</small></div></div>
- <div class="notice neutral">当前仅触发网站内部场景；不调用外部系统动作。网页和实体标签的链接不是身份凭据，请勿写入账号或密码。</div></div>
-</div></details><details class="v4-nfc-details"><summary>浏览器兼容性与权限</summary><div class="v4-nfc-details-content"><div class="card nfc-guide"><div class="card-header"><span class="card-title">NFC 使用环境自检</span></div><div class="nfc-checks">${nfcDiagnostics().map(check=>`<div class="config-row"><div><strong>${esc(check.title)}</strong><div class="detail">${esc(check.detail)}</div></div>${badge(check.value,check.ok?"green":"orange")}</div>`).join("")}</div><p class="tiny muted">浏览器自检不能代替实体标签的实机读写。兼容的手机仍需手动授权并触碰标签测试。</p></div></div></details><details class="v4-nfc-details"><summary>最近操作记录</summary><div class="v4-nfc-details-content">${nfcRecentActivity()}</div></details>` ;
+ return `${titleBlock('','NFC 标签','绑定、写入与实体标签读取验证',badge(state.nfcTags.length+' 枚'))}
+ <div class="xu-split-75">
+  <div class="xu-split-main">
+   <section class="card v41-nfc-scan"><div class="v41-nfc-scan-head"><div><h2>读取 NFC 标签</h2><p class="small muted">手机浏览器前台授权后，将标签靠近手机背面。</p></div><span class="v44-nfc-live" data-scan-phase="${esc(nfc.phase)}">${badge(status,nfc.phase==='matched'||nfc.phase==='written'?'green':nfc.phase==='error'||nfc.phase==='stale'?'orange':'')}</span></div>
+    <div class="v41-nfc-scan-actions"><button type="button" class="primary v41-scan-button" data-action="nfc-start" ${supported.ok&&!nfc.controller&&!nfc.writeController?'':'disabled'}><svg class="dorm-ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#dicon-scan"></use></svg> 开始扫描</button><button class="secondary" type="button" data-action="nfc-stop" ${nfc.controller?'':'disabled'}>停止</button><button class="secondary" type="button" data-action="nfc-cancel-write" ${nfc.writeController?'':'disabled'}>取消写入</button></div>
+    <div class="v41-scan-feedback" role="status" aria-live="polite">${esc(nfc.message)}</div>
+    ${supported.ok?'':`<p class="small muted" style="margin-top:8px">当前环境：${esc(supported.reason)}</p>`}
+   </section>
+   <section class="card v41-nfc-list"><div class="card-header"><span class="card-title">我的标签</span><button class="primary" type="button" data-action="tag-add">＋ 新增标签</button></div>
+   ${nfcFilterBar()}
+   ${renderNfcTagList()}</section>
+  </div>
+  <aside class="xu-split-side">
+   ${nfcOverview()}
+   <div class="v41-nfc-link" style="margin:0"><span>场景设置和 NFC 标签分开管理</span><button type="button" class="action-link" data-page="scenes">查看场景 ›</button></div>
+   <details class="v4-nfc-details" style="margin-top:0"><summary>如何使用 NFC</summary><div class="v4-nfc-details-content"><div class="guide-steps"><div><b>01</b><strong>注册标签</strong><small>名称和位置只保存在本地</small></div><div><b>02</b><strong>选择场景并写入</strong><small>把校序链接写入 NDEF 标签</small></div><div><b>03</b><strong>手机触碰标签</strong><small>打开网页后切换网站场景</small></div></div><div class="notice neutral">当前仅触发网站内部场景，请勿写入账号或密码。</div></div></details>
+   <details class="v4-nfc-details" style="margin-top:0"><summary>浏览器兼容性与权限</summary><div class="v4-nfc-details-content"><div class="nfc-checks">${nfcDiagnostics().map(check=>`<div class="config-row"><div><strong>${esc(check.title)}</strong><div class="detail">${esc(check.detail)}</div></div>${badge(check.value,check.ok?"green":"orange")}</div>`).join("")}</div></div></details>
+   <details class="v4-nfc-details" style="margin-top:0"><summary>最近操作记录</summary><div class="v4-nfc-details-content">${nfcRecentActivity()}</div></details>
+  </aside>
+ </div>`;
 }
 function tagDialog(id){const t=state.nfcTags.find(x=>x.id===id);openDialog(formFrame(t?'编辑标签':'添加 NFC 标签',`<input name="id" type="hidden" value="${esc(t?.id||'')}"><div class="form-field"><label for="tagName">标签名称</label><input id="tagName" name="name" maxlength="40" required placeholder="例如：书桌学习标签" value="${esc(t?.name||'')}"></div><div class="form-field"><label for="tagScene">绑定的网站场景</label><select id="tagScene" name="scene">${nfcSceneOptions(t?.scene)}</select></div><p class="small muted">注册只保存在当前浏览器。保存后先用「测试网页链接」检查跳转；这并不测试 NFC 硬件。修改绑定后需重新写入实体 NFC 标签。</p>`,'tag'));}
 function stopNfcScan({silent=false}={}){nfc.scanAttempt++;nfc.controller?.abort();nfc.controller=null;nfc.reader=null;nfc.phase='stopped';nfc.message='扫描已停止。';if(!silent&&page==='nfc')render();}
@@ -1303,6 +1435,20 @@ function applyTheme(){
  const root=document.documentElement;
  root.dataset.theme=theme;
  root.classList.toggle('theme-light',theme==='light');
+ const accent=['emerald','blue','violet','amber','graphite'].includes(state.settings.accent)?state.settings.accent:'emerald';
+ const material=state.settings.material==='glass'?'glass':'clean';
+ const density=state.settings.density==='compact'?'compact':'comfortable';
+ root.dataset.accent=accent;
+ root.dataset.material=material;
+ root.dataset.density=density;
+ const meta=document.querySelector('meta[name="theme-color"]');
+ if(meta)meta.setAttribute('content',theme==='dark'?'#0B1220':'#F5F7FA');
+ const themeSel=$('themeSelect');
+ if(themeSel&&themeSel.value!==theme)themeSel.value=theme;
+ for(const b of document.querySelectorAll('[data-appearance-theme]'))b.setAttribute('aria-pressed',String(b.dataset.appearanceTheme===theme));
+ for(const b of document.querySelectorAll('[data-appearance-accent]'))b.setAttribute('aria-pressed',String(b.dataset.appearanceAccent===accent));
+ for(const b of document.querySelectorAll('[data-appearance-material]'))b.setAttribute('aria-pressed',String(b.dataset.appearanceMaterial===material));
+ for(const b of document.querySelectorAll('[data-appearance-density]'))b.setAttribute('aria-pressed',String(b.dataset.appearanceDensity===density));
 }
 function render(){pruneLocalUndo();const previousApp=$('app');const focusedEl=document.activeElement;const focusAttrs=['data-task-source','data-audit-filter','data-action','data-home-day','data-timetable-mode','data-timetable-day','data-filter','data-academic-tab','data-notice-filter','data-life-tab','data-task-toggle','data-owner-duration-toggle','data-owner-duration-choice'];const renderFocus=previousApp.contains(focusedEl)?focusAttrs.map(attr=>[attr,focusedEl?.getAttribute(attr)]).find(([,value])=>value!==null):null;const searchId=focusedEl?.id;const restoreSearch=previousApp.contains(focusedEl)&&((page==='academic'&&searchId==='noticeSearch')||(page==='tasks'&&searchId==='taskSearch'));const taskFocusIndex=page==='tasks'&&focusedEl?.matches?.('.v4-task-list [data-task-toggle]')?Array.from(previousApp.querySelectorAll('.v4-task-list [data-task-toggle]')).indexOf(focusedEl):-1;const taskScroll=window.scrollY;const preserveTaskTools=previousApp.querySelector('.xu-task-tools')?.open===true;const preserveInboxOpen=previousApp.querySelector('.xu-inbox-details')?.open===true;const preserveHomeworkOpen=page==='tasks'&&previousApp.querySelector('.xu-work-details')?.open===true;const preserveLegacyOpen=page==='profile'&&Boolean(previousApp.querySelector('.x-v7-legacy-links')?.open);const preserveCourseId=page==='timetable'?previousApp.querySelector('.v42-row-more[open] [data-class-delete]')?.dataset.classDelete:null;const preserveAdvanced=page==='settings'?[...previousApp.querySelectorAll('.xu-advanced-tools')].map((el,i)=>el.open?i:-1).filter(i=>i>=0):[];const preserveSchoolManage=page==='settings'?[...previousApp.querySelectorAll('.xu-school-manage[open]')].map(el=>el.dataset.xuSchoolProvider).filter(Boolean):[];const preserveConnectionMore=page==='settings'&&previousApp.querySelector('.xu-connection-more')?.open===true;const preserveConnectionDiagnostic=page==='settings'&&previousApp.querySelector('.xu-connection-diagnostics')?.open===true;const preserveSchoolAuthOpen=page==='settings'?
  [...previousApp.querySelectorAll('.xu-school-manage')].flatMap(group=>{
@@ -1313,7 +1459,7 @@ function render(){pruneLocalUndo();const previousApp=$('app');const focusedEl=do
   .find(el=>el.dataset.xuSchoolProvider===item.provider);
  const panel=group?.querySelectorAll('details')[item.index];
  if(panel)panel.open=true;
-}updateWebNav();$('breadcrumb').textContent=nameMap[page];$('campusChip').textContent=CAMPUSES[state.settings.campus].name;const quick=$('quickAdd'),action=({dashboard:'add-task',tasks:'add-task',timetable:'add-class'})[page]||'quick-add';quick.dataset.action=action;quick.hidden=!['dashboard','tasks','timetable'].includes(page);quick.setAttribute('aria-label',({dashboard:'新增任务',tasks:'新增任务',timetable:'新增课程'})[page]||'新增项目');applyTheme();tick();if(page==='ticktick')queueMicrotask(()=>void XiaoxuTickTickBoard.refreshIfStale(0));if(noticeStatus==='idle'&&(page==='dashboard'||page==='academic'&&academicTab==='notices')){restorePublicNotices();queueMicrotask(()=>loadPublicNotices());}}
+}updateWebNav();$('breadcrumb').textContent=nameMap[page];const hSub=$('headerSub');if(hSub){const pNow=now(),subMap={dashboard:`${pNow.month}月${pNow.dateNumber}日 · ${WEEKDAYS[pNow.day]}`,timetable:'单日与整周课表',academic:'公开通知、考试与学业概览',campus:'华水官方服务目录',tasks:`待办 ${workspaceTasks('open').length} 项`,ticktick:'滴答只读镜像看板',reconcile:'多源任务状态核对','wechat-admin':'Windows 微信采集与同步',profile:'账户、外观与显示',settings:'校序云端与教务连接',scenes:'专注与快捷场景',nfc:'NFC 标签绑定与验证',life:'个人提醒与物品'};hSub.textContent=subMap[page]||'华水校园工作台';}$('campusChip').textContent=CAMPUSES[state.settings.campus].name;const quick=$('quickAdd'),action=({dashboard:'add-task',tasks:'add-task',timetable:'add-class'})[page]||'quick-add';quick.dataset.action=action;quick.hidden=!['dashboard','tasks','timetable'].includes(page);quick.setAttribute('aria-label',({dashboard:'新增任务',tasks:'新增任务',timetable:'新增课程'})[page]||'新增项目');applyTheme();tick();if(page==='ticktick')queueMicrotask(()=>void XiaoxuTickTickBoard.refreshIfStale(0));if(noticeStatus==='idle'&&(page==='dashboard'||page==='academic'&&academicTab==='notices')){restorePublicNotices();queueMicrotask(()=>loadPublicNotices());}}
 
 
  // After owner authentication, the connection-center page may read its status.
@@ -1368,6 +1514,7 @@ function updateWebNav(){
  }
 }
 function applyWebRoute(route){
+ const changed=page!==route.page||route.academicTab!==undefined&&academicTab!==route.academicTab;
  if(route.taskFilter!==null)taskFilter=route.taskFilter;
  if(route.academicTab)academicTab=route.academicTab;
  if(page==='nfc'&&route.page!=='nfc'){
@@ -1375,6 +1522,10 @@ function applyWebRoute(route){
   if(nfc.writeController)stopNfcWrite({silent:true});
  }
  page=route.page;
+ if(changed){
+  const host=$('app');
+  if(host){host.classList.remove('xu-route-enter');void host.offsetWidth;host.classList.add('xu-route-enter');}
+ }
 }
 function navigateWebRoute(route){
  applyWebRoute(route);
@@ -1455,8 +1606,8 @@ function taskDialog(id,cloudId=''){
   '<input id="taskDue" type="date" name="due" value="'+esc(item?.due||'')+'"></div></div>'));
  $('modalForm').dataset.form='task';$('taskTitle').focus();
 }
-function classDialog(id){const c=state.classes.find(x=>x.id===id);openDialog(formFrame(c?'编辑课程':'添加课程',`<input name="id" type="hidden" value="${esc(c?.id||'')}"><div class="form-field"><label for="classSubject">课程名称 *</label><input id="classSubject" name="subject" maxlength="80" placeholder="例如：高等数学" required value="${esc(c?.subject||'')}"></div><div class="grid-fields"><div class="form-field"><label>星期</label><select name="day">${[1,2,3,4,5,6,0].map(d=>`<option value="${d}" ${c?.day===d?'selected':''}>${WEEKDAYS[d]}</option>`).join('')}</select></div><div class="form-field"><label>教室</label><input name="location" maxlength="60" placeholder="如教学楼 A201" value="${esc(c?.location||'')}"></div></div><div class="grid-fields"><div class="form-field"><label>开始时间</label><input name="start" type="time" required value="${esc(c?.start||'08:00')}"></div><div class="form-field"><label>结束时间</label><input name="end" type="time" required value="${esc(c?.end||'09:40')}"></div></div>`));$('modalForm').dataset.form='class';$('classSubject').focus();}
-function balanceDialog(){openDialog(formFrame('手动记录宿舍电费',`<p class="small muted">这里只保存你主动输入的数值，不连接学校收费系统。</p><div class="form-field"><label>电费余额（人民币）</label><input name="balance" type="number" min="0" max="99999" step="0.01" required value="${state.electricity.balance??''}" placeholder="例如 35.50"></div>`));$('modalForm').dataset.form='balance';}
+function classDialog(id){const c=state.classes.find(x=>x.id===id);openDialog(formFrame(c?'编辑课程':'添加课程',`<input name="id" type="hidden" value="${esc(c?.id||'')}"><div class="form-field"><label for="classSubject">课程名称 *</label><input id="classSubject" name="subject" maxlength="80" placeholder="例如：高等数学" required value="${esc(c?.subject||'')}"></div><div class="grid-fields"><div class="form-field"><label for="classDay">星期</label><select id="classDay" name="day">${[1,2,3,4,5,6,0].map(d=>`<option value="${d}" ${c?.day===d?'selected':''}>${WEEKDAYS[d]}</option>`).join('')}</select></div><div class="form-field"><label for="classLocation">教室</label><input id="classLocation" name="location" maxlength="60" placeholder="如教学楼 A201" value="${esc(c?.location||'')}"></div></div><div class="grid-fields"><div class="form-field"><label for="classStart">开始时间</label><input id="classStart" name="start" type="time" required value="${esc(c?.start||'08:00')}"></div><div class="form-field"><label for="classEnd">结束时间</label><input id="classEnd" name="end" type="time" required value="${esc(c?.end||'09:40')}"></div></div>`));$('modalForm').dataset.form='class';$('classSubject').focus();}
+function balanceDialog(){openDialog(formFrame('手动记录宿舍电费',`<p class="small muted">这里只保存你主动输入的数值，不连接学校收费系统。</p><div class="form-field"><label for="balanceInput">电费余额（人民币）</label><input id="balanceInput" name="balance" type="number" min="0" max="99999" step="0.01" required value="${state.electricity.balance??''}" placeholder="例如 35.50"></div>`));$('modalForm').dataset.form='balance';}
 async function processForm(form){const d=new FormData(form);
  if(form.dataset.form==='encrypt-backup'){
    const password=String(d.get('password')||''),repeat=String(d.get('repeat')||'');
@@ -1671,12 +1822,12 @@ function clickAction(action){
   XiaoxuReminders.mark(key,value==='true').then(()=>{render();toast('云端已读状态已更新');}).catch(e=>toast(String(e.message)));return;
  }
  
- if(action==='theme-v8'){state.settings.theme=state.settings.theme==='light'?'dark':'light';persist();applyTheme();return;}if(action==='quick-add')quickAddDialog();else if(action.startsWith('quick-'))chooseQuickAdd(action.slice(6));else if(action==='global-search')openGlobalSearch();else if(action==='home-layout')homeLayoutDialog();else if(action==='home-layout-save')saveHomeLayout();else if(action==='home-layout-reset'){homeLayoutDraft=defaultHomeLayout();renderHomeLayoutDialog();}else if(action==='add-task')taskDialog();else if(action==='add-class')classDialog();else if(action==='balance')balanceDialog();else if(action==='close-modal'){homeLayoutDraft=null;$('editor').classList.remove('home-layout-dialog');$('editor').close();}else if(action==='refresh-notices')loadPublicNotices(true);else if(action==='notice-alert-toggle')toggleNoticeBrowserAlerts();else if(action==='notice-mark-all')markAllNoticesRead();else if(action==='refresh-weather')fetchWeather(true);else if(action==='export-encrypted')encryptedExportDialog();else if(action==='export'){download(`dorm-os-backup-${now().date}.json`,exportedBackup());toast('已下载备份文件');}else if(action==='import')$('importInput').click();else if(action==='eink-export'){download(`dorm-os-eink-${now().date}.json`,JSON.stringify(eInkPayload(state,weather),null,2));toast('已导出墨水屏数据快照（非实时接口）');}else if(action==='csv-template'){download('dorm-os-course-template.csv','day,subject,start,end,location\n1,示例课程,08:00,09:40,示例教室\n','text/csv');toast('已下载 CSV 模板，请替换示例内容');}else if(action==='csv-import')csvImport();else if(action==='import-task-batch'){$('taskImportInput').value='';$('taskImportInput').click();}else if(action==='export-deadlines')exportPersonalCalendarFile();else if(action==='export-task-audit')exportTaskAudit();else if(action==='ics-import')icsImport();else if(action==='add-campus-link')campusLinkDialog();else if(action==='clear-calendar'){if(state.calendarEvents.length&&confirm('确定删除当前浏览器中全部导入的日历课程？')){state.calendarEvents=[];log('清空导入的日历课程');persist();render();toast('已清空导入课程');}}else if(action==='reset'){if(confirm('确定删除本浏览器所有 DORM OS 课程、任务和设置吗？此操作不能撤销。')){state=structuredClone(DEFAULT_STATE);restoreTimerState();persist();weather=null;loadWeather();setPage('dashboard');toast('已清空本地数据');}}else if(action==='tag-add')tagDialog();else if(action==='scene-link-add')sceneLinkDialog();else if(action==='scene-copy')copyPersonalSceneLink();else if(action==='reminder-add')reminderDialog();else if(action==='item-add')itemDialog();else if(action==='pwa-install')installPwa();else if(action==='nfc-start')startNfcScan();else if(action==='nfc-stop')stopNfcScan();else if(action==='nfc-cancel-write')stopNfcWrite();else if(action==='timer-toggle'){timer.running?timerStop():timerStart();render();}else if(action==='timer-reset')timerReset();}
-document.addEventListener('click',e=>{const summary=e.target.closest('.v41-tag-more summary');if(summary){const details=summary.parentElement;expandedNfcTagMenu=details.open?'':details.dataset.tagMenu;}});
+ if(action==='theme-v8'){state.settings.theme=state.settings.theme==='light'?'dark':'light';persist();applyTheme();return;}if(action==='quick-add')quickAddDialog();else if(action.startsWith('quick-'))chooseQuickAdd(action.slice(6));else if(action==='global-search')openGlobalSearch();else if(action==='home-layout')homeLayoutDialog();else if(action==='home-layout-save')saveHomeLayout();else if(action==='home-layout-reset'){homeLayoutDraft=defaultHomeLayout();renderHomeLayoutDialog();}else if(action==='add-task')taskDialog();else if(action==='add-class')classDialog();else if(action==='balance')balanceDialog();else if(action==='close-modal'){homeLayoutDraft=null;$('editor').classList.remove('home-layout-dialog');$('editor').close();}else if(action==='refresh-notices')loadPublicNotices(true);else if(action==='notice-alert-toggle')toggleNoticeBrowserAlerts();else if(action==='notice-mark-all')markAllNoticesRead();else if(action==='refresh-weather')fetchWeather(true);else if(action==='export-encrypted')encryptedExportDialog();else if(action==='export'){download(`dorm-os-backup-${now().date}.json`,exportedBackup());toast('已下载备份文件');}else if(action==='import')$('importInput').click();else if(action==='eink-export'){download(`dorm-os-eink-${now().date}.json`,JSON.stringify(eInkPayload(state,weather),null,2));toast('已导出墨水屏数据快照（非实时接口）');}else if(action==='csv-template'){download('dorm-os-course-template.csv','day,subject,start,end,location\n1,示例课程,08:00,09:40,示例教室\n','text/csv');toast('已下载 CSV 模板，请替换示例内容');}else if(action==='csv-import')csvImport();else if(action==='import-task-batch'){$('taskImportInput').value='';$('taskImportInput').click();}else if(action==='export-deadlines')exportPersonalCalendarFile();else if(action==='export-task-audit')exportTaskAudit();else if(action==='ics-import')icsImport();else if(action==='add-campus-link')campusLinkDialog();else if(action==='clear-calendar'){if(state.calendarEvents.length&&confirm('确定删除当前浏览器中全部导入的日历课程？')){state.calendarEvents=[];log('清空导入的日历课程');persist();render();toast('已清空导入课程');}}else if(action==='reset'){if(confirm('确定删除本浏览器所有 DORM OS 课程、任务和设置吗？此操作不能撤销。')){state=structuredClone(DEFAULT_STATE);restoreTimerState();persist();weather=null;loadWeather();setPage('dashboard');toast('已清空本地数据');}}else if(action==='tag-add')tagDialog();else if(action==='scene-link-add')sceneLinkDialog();else if(action==='scene-copy')copyPersonalSceneLink();else if(action==='reminder-add')reminderDialog();else if(action==='item-add')itemDialog();else if(action==='pwa-install')installPwa();else if(action==='nfc-start')startNfcScan();else if(action==='nfc-stop')stopNfcScan();else if(action==='nfc-cancel-write')stopNfcWrite();else if(action==='timer-toggle'){timer.running?timerStop():timerStart();render();}else if(action==='timer-reset')timerReset();else if(action==='toggle-campus'){const keys=Object.keys(CAMPUSES);const nextKey=keys[(keys.indexOf(state.settings.campus)+1)%keys.length]||'jianghuai';state.settings.campus=nextKey;persist();weather=null;loadWeather();render();fetchWeather();toast('已切换至 '+CAMPUSES[nextKey].name);}}
+document.addEventListener('click',e=>{const camp=e.target.closest('[data-set-campus]');if(camp&&camp.dataset.setCampus in CAMPUSES){if(state.settings.campus!==camp.dataset.setCampus){state.settings.campus=camp.dataset.setCampus;persist();weather=null;loadWeather();render();fetchWeather();toast('已切换至 '+CAMPUSES[state.settings.campus].name);}return;}const ap=e.target.closest('[data-appearance-theme],[data-appearance-accent],[data-appearance-material],[data-appearance-density]');if(ap){if(ap.dataset.appearanceTheme)state.settings.theme=ap.dataset.appearanceTheme==='dark'?'dark':'light';else if(ap.dataset.appearanceAccent)state.settings.accent=ap.dataset.appearanceAccent;else if(ap.dataset.appearanceMaterial)state.settings.material=ap.dataset.appearanceMaterial;else if(ap.dataset.appearanceDensity)state.settings.density=ap.dataset.appearanceDensity;persist();applyTheme();return;}const summary=e.target.closest('.v41-tag-more summary');if(summary){const details=summary.parentElement;expandedNfcTagMenu=details.open?'':details.dataset.tagMenu;}});
 document.addEventListener('click',e=>{const target=e.target.closest('[data-action], [data-search-open], [data-search-edit], [data-home-widget-toggle], [data-home-widget-up], [data-home-widget-down], [data-nfc-filter], [data-timetable-mode], [data-timetable-week], [data-timetable-day], [data-home-day], [data-academic-tab], [data-notice-filter], [data-notice-read], [data-notice-open], [data-life-tab], [data-life-more], [data-page], [data-scene], [data-task-edit], [data-task-delete], [data-class-edit], [data-class-delete], [data-campus-link-delete], [data-filter], [data-tag-edit], [data-tag-delete], [data-tag-write], [data-tag-copy], [data-tag-test], [data-reminder-edit], [data-reminder-delete], [data-item-edit], [data-item-delete], [data-timer-duration], [data-scene-link-edit], [data-scene-link-delete]');if(!target)return;
   if(target.dataset.homeWidgetToggle){if(!homeLayoutDraft)return;const id=target.dataset.homeWidgetToggle,hidden=new Set(homeLayoutDraft.hidden);if(hidden.has(id))hidden.delete(id);else if(HOME_WIDGETS.filter(x=>!hidden.has(x.id)).length<=1){toast('至少保留一个首页模块');return;}else hidden.add(id);homeLayoutDraft.hidden=[...hidden];renderHomeLayoutDialog();}else if(target.dataset.homeWidgetUp||target.dataset.homeWidgetDown){if(!homeLayoutDraft)return;const id=target.dataset.homeWidgetUp||target.dataset.homeWidgetDown,index=homeLayoutDraft.order.indexOf(id),next=index+(target.dataset.homeWidgetUp?-1:1);if(index>=0&&next>=0&&next<homeLayoutDraft.order.length){[homeLayoutDraft.order[index],homeLayoutDraft.order[next]]=[homeLayoutDraft.order[next],homeLayoutDraft.order[index]];renderHomeLayoutDialog();}}else if(target.dataset.searchOpen){navigateSearchResult(target.dataset.searchOpen,target.dataset.searchId,false);}else if(target.dataset.searchEdit){navigateSearchResult(target.dataset.searchEdit,target.dataset.searchId,true);}else if(target.dataset.page){e.preventDefault();setPage(target.dataset.page);}else if(target.dataset.homeDay!==undefined){const offset=Number(target.dataset.homeDay);if(Number.isInteger(offset)&&offset>=0&&offset<=2){homeDayOffset=offset;render();}}else if(target.dataset.academicTab){selectAcademicTab(target.dataset.academicTab);}else if(target.dataset.noticeRead){markNoticeRead(target.dataset.noticeRead);}else if(target.dataset.noticeOpen){markNoticeRead(target.dataset.noticeOpen,true);}else if(target.dataset.noticeFilter){selectNoticeFilter(target.dataset.noticeFilter);}else if(target.dataset.nfcFilter){nfcTagFilter=target.dataset.nfcFilter;render();}else if(target.dataset.timetableMode){setTimetableMode(target.dataset.timetableMode);}else if(target.dataset.timetableWeek!==undefined){shiftTimetableWeek(Number(target.dataset.timetableWeek));}else if(target.dataset.timetableDay!==undefined){selectTimetableDay(Number(target.dataset.timetableDay));}else if(target.dataset.lifeTab){lifeTab=target.dataset.lifeTab==='items'?'items':'reminders';expandedLifeMenu='';render();}else if(target.dataset.lifeMore){expandedLifeMenu=expandedLifeMenu===target.dataset.lifeMore?'':target.dataset.lifeMore;render();}else if(target.dataset.action)clickAction(target.dataset.action);else if(target.dataset.filter){selectTaskFilter(target.dataset.filter);}else if(target.dataset.timerDuration){timerSetDuration(Number(target.dataset.timerDuration));}else if(target.dataset.scene){const onHome=page==='dashboard';activateScene(target.dataset.scene,'网页按钮');if(onHome)setPage('scenes');toast('网站场景已切换');}else if(target.dataset.sceneLinkEdit)sceneLinkDialog(target.dataset.sceneLinkEdit);else if(target.dataset.sceneLinkDelete){const item=state.sceneLinks.find(x=>x.id===target.dataset.sceneLinkDelete);if(item&&confirm('删除场景入口「'+item.name+'」？')){state.sceneLinks=state.sceneLinks.filter(x=>x.id!==item.id);log('删除场景入口：'+item.name);persist();render();}}else if(target.dataset.tagEdit)tagDialog(target.dataset.tagEdit);else if(target.dataset.tagWrite)writeNfcTag(target.dataset.tagWrite);else if(target.dataset.tagCopy)copyTagLink(target.dataset.tagCopy);else if(target.dataset.tagTest)testTagLink(target.dataset.tagTest);else if(target.dataset.tagDelete){const t=state.nfcTags.find(x=>x.id===target.dataset.tagDelete);if(t&&confirm(`删除标签配置「${t.name}」？此操作不会擦除实体标签。`)){state.nfcTags=state.nfcTags.filter(x=>x.id!==t.id);persist();render();}}else if(target.dataset.reminderEdit)reminderDialog(target.dataset.reminderEdit);else if(target.dataset.itemEdit)itemDialog(target.dataset.itemEdit);else if(target.dataset.reminderDelete){const r=state.reminders.find(x=>x.id===target.dataset.reminderDelete);if(r&&confirm(`删除提醒「${r.text}」？`)){state.reminders=state.reminders.filter(x=>x.id!==r.id);expandedLifeMenu='';log(`删除提醒：${r.text}`);persist();render();}}else if(target.dataset.itemDelete){const item=state.items.find(x=>x.id===target.dataset.itemDelete);if(item&&confirm(`删除物品「${item.name}」？`)){state.items=state.items.filter(x=>x.id!==item.id);expandedLifeMenu='';log(`删除物品：${item.name}`);persist();render();}}else if(target.dataset.taskEdit)taskDialog(target.dataset.taskEdit);else if(target.dataset.classEdit)classDialog(target.dataset.classEdit);else if(target.dataset.taskDelete){const t=state.tasks.find(x=>x.id===target.dataset.taskDelete);if(t&&confirm(`删除任务「${t.title}」？`)){state.tasks=state.tasks.filter(x=>x.id!==t.id);log(`删除任务：${t.title}`);persist();render();}}else if(target.dataset.campusLinkDelete){const link=state.campusLinks.find(x=>x.id===target.dataset.campusLinkDelete);if(link&&confirm(`删除校园服务「${link.name}」？`)){state.campusLinks=state.campusLinks.filter(x=>x.id!==link.id);persist();render();toast('服务入口已删除');}}else if(target.dataset.classDelete){const c=state.classes.find(x=>x.id===target.dataset.classDelete);if(c&&confirm(`删除课程「${c.subject}」？`)){state.classes=state.classes.filter(x=>x.id!==c.id);log(`删除课程：${c.subject}`);persist();render();}}});
 document.addEventListener('change',e=>{const el=e.target;if(el.matches('[data-task-source]')){selectTaskSource(el.value);}else if(el.matches('[data-audit-filter]')){updateAuditFilter(el);}else if(el.matches('[data-away-check]')){const key=el.dataset.awayCheck;if(!AWAY_ITEMS.some(x=>x.id===key))return;const today=now().date;const checked=new Set(awayChecksForDate(state.awayChecklist,today));if(el.checked)checked.add(key);else checked.delete(key);state.awayChecklist={date:today,checked:[...checked]};persist();render();}else if(el.matches('[data-reminder-toggle]')){const r=state.reminders.find(x=>x.id===el.dataset.reminderToggle);if(r){r.done=el.checked;persist();render();}}else if(el.matches('[data-task-toggle]')){setLocalTaskDone(el);}else if(el.id==='campusSelect'){state.settings.campus=el.value in CAMPUSES?el.value:'jianghuai';persist();weather=null;loadWeather();render();fetchWeather();}else if(el.id==='themeSelect'){state.settings.theme=el.value==='light'?'light':'dark';persist();applyTheme();}});
-document.addEventListener('submit',e=>{if(e.target.id==='modalForm'){e.preventDefault();processForm(e.target);}});
+document.addEventListener('submit',e=>{if(e.target.id==='modalForm'){e.preventDefault();processForm(e.target);}else if(e.target.matches('[data-quick-task-form]')){e.preventDefault();const inp=e.target.querySelector('input[name="title"]');const title=String(inp?.value||'').trim().slice(0,100);if(!title){inp?.focus();return;}state.tasks.unshift({id:newId('task'),title,category:'个人',due:'',done:false});log('快速添加任务：'+title);if(!persist()){state.tasks.shift();return;}if(inp)inp.value='';if(!patchTaskList())render();toast('已添加待办：'+title.slice(0,18));$('xuQuickTaskInput')?.focus({preventScroll:true});}});
 
 document.addEventListener('keydown', e=>{
  const tab=e.target.closest?.('[data-academic-tab]');
@@ -1717,6 +1868,10 @@ document.addEventListener('input',e=>{
  applyRail();
  toggle.addEventListener('click',()=>{slim=!slim;applyRail();try{localStorage.setItem('xiaoxu-slim-rail-v1',slim?'1':'0');}catch{}});
 })();
+$('editor').addEventListener('close',()=>{
+ $('editor').classList.remove('home-layout-dialog','form-editor','search-editor');
+ homeLayoutDraft=null;
+});
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openGlobalSearch();}});
 $('taskImportInput').addEventListener('change',async e=>{
  const file=e.target.files?.[0];if(!file)return;

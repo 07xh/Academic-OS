@@ -3,8 +3,7 @@ import { readFileSync } from 'node:fs';
 
 const read = path => readFileSync(new URL('../'+path, import.meta.url), 'utf8');
 const html = read('public/index.html');
-const web = read('public/xiaoxu-web-console.css');
-const workspace = read('public/xiaoxu-workspace.css');
+const design = read('public/xiaoxu-liquid-glass.css');
 
 const headerEnd = html.indexOf('</header>');
 const nav = html.indexOf('<nav class="main-nav x-v7-primary-nav"');
@@ -23,17 +22,17 @@ assert(positions.every((value,i) => i === 0 || value > positions[i-1]),
 assert.equal((navMarkup.match(/data-page=/g)||[]).length,5);
 assert(!navMarkup.includes('data-console-route='),'Secondary pages must not be primary navigation entries');
 assert(html.includes('id="xuDomainTabs"'),'Secondary navigation is available on every viewport');
-assert(!/\border\s*:\s*none\s*;\s*display\s*:\s*none\s*;/.test(web), 'Unexpected CSS');
-assert(/grid-template-columns\s*:\s*228px\s+minmax/.test(web), 'Prototype desktop grid sidebar missing');
+assert(!/\border\s*:\s*none\s*;\s*display\s*:\s*none\s*;/.test(design), 'Unexpected CSS');
+assert(/grid-template-columns\s*:\s*228px\s+minmax/.test(design), 'Prototype desktop grid sidebar missing');
 assert(html.includes('id="xuRailToggle"')&&html.includes('xiaoxu-slim-rail-v1'),'Desktop rail toggle and persisted state required');
-assert(/grid-template-columns\s*:\s*68px\s+minmax/.test(web),'Collapsed desktop rail missing');
+assert(/grid-template-columns\s*:\s*68px\s+minmax/.test(design),'Collapsed desktop rail missing');
 assert(!html.includes("owner==='academic'&&page==='academic'?[]"),'Academic navigation must remain unified');
-assert(web.includes('position:sticky')&&web.includes('position:fixed'),'Desktop sticky sidebar and mobile fixed pill are both required');
-assert(!/\border\s*:\s*0\s*;\s*order\s*:/.test(web) && !/\border\s*:\s*0\s*;\s*order\s*:/.test(workspace),
+assert(/position\s*:\s*sticky/.test(design) && /position\s*:\s*fixed/.test(design),'Desktop sticky sidebar and mobile fixed pill are both required');
+assert(!/\border\s*:\s*0\s*;\s*order\s*:/.test(design),
   'Visual reordering is no longer allowed');
-assert(!/\.x-v7-header\s+\.nav-link/.test(workspace), 'Navigation CSS must not require header ancestry');
-assert(workspace.includes('grid-template-columns:repeat(5,minmax(0,1fr))'),
+assert(!/\.x-v7-header\s+\.nav-link/.test(design), 'Navigation CSS must not require header ancestry');
+assert(/grid-template-columns\s*:\s*repeat\(5,\s*minmax\(0,\s*1fr\)\)/.test(design),
   'Five-item mobile navigation has regressed');
-assert(workspace.includes('env(safe-area-inset-bottom,0px)'),
+assert(/env\(safe-area-inset-bottom,\s*\d+px\)/.test(design),
   'Mobile floating navigation must respect safe area');
 console.log('Responsive navigation landmark, DOM order, real sidebar and mobile safe-area tests passed');
