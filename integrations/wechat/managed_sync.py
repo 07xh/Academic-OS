@@ -262,7 +262,15 @@ def run(config, secret, mode):
         for item in records:
             counts[item["chatKey"]] += 1
         if slot_key:
-            bridge.save_json(CONTROL, {**local, "slot": slot_key})
+            try:
+                bridge.save_json(CONTROL, {**local, "slot": slot_key})
+            except OSError as exc:
+                # TickTick and the durable message cursors are already committed.
+                # A scheduling hint failure must not suppress the final cloud receipt.
+                print(
+                    f"微信同步和游标保存已成功，但本地调度槽位保存失败：{type(exc).__name__}",
+                    file=sys.stderr,
+                )
         read_failed = any(str(note).startswith("群读取失败：") for note in notes)
         try:
             if read_failed:
