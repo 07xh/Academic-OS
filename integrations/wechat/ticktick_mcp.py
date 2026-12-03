@@ -264,7 +264,6 @@ def _ensure_target_columns(client, project_id):
 
 
 def _column_for_record(record):
-    action = record.get("action") if record.get("action") in ("create", "cancel", "reschedule", "correct") else "create"
     deadline = record.get("deadline")
     precision = deadline.get("precision") if isinstance(deadline, dict) else "unknown"
     kind = record.get("kind")
