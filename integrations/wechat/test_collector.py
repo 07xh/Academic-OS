@@ -855,5 +855,50 @@ class CollectorTests(TestCase):
 
 
 
+
+    def test_image_only_reference_reply_attaches_to_anchored_activity(self):
+        ts = 1796332800
+        chat = "2026110班"
+        sender = "袁钰洁"
+        rows = [
+            {
+                "shard": "db/Msg_activity", "localId": 10, "sentTs": ts - 60,
+                "kind": "text", "text": "AI赋能·智启未来线上公益课，请扫码报名参加活动",
+                "senderName": sender, "senderIdentity": sender,
+            },
+            {
+                "shard": "db/Msg_quote", "localId": 11, "sentTs": ts + 6 * 3600,
+                "kind": "text", "text": "该活动最少需要四天 请同学们抓紧时间完成",
+                "senderName": sender, "senderIdentity": sender,
+                "quotedText": "", "quotedSentTs": ts - 30,
+                "quotedSenderName": sender, "quotedType": 3,
+                "quotedTitle": "AI赋能·智启未来活动海报",
+            },
+        ]
+        records, _, _ = bridge.extract_groups(
+            {"chats": [chat]}, b"image-reference-followup-test",
+            {}, reader=lambda *_: rows, now_ts=ts + 7 * 3600,
+        )
+        self.assertEqual(len(records), 1)
+        self.assertIn("AI赋能", records[0]["taskSubject"])
+        self.assertIn("该活动最少需要四天", records[0]["sourceMessage"])
+        self.assertEqual(records[0]["kind"], "activity")
+
+    def test_unresolved_image_only_reference_does_not_create_standalone_task(self):
+        ts = 1796332800
+        row = {
+            "shard": "db/Msg_quote", "localId": 12, "sentTs": ts + 6 * 3600,
+            "kind": "text", "text": "该活动最少需要四天 请同学们抓紧时间完成",
+            "senderName": "袁钰洁", "senderIdentity": "袁钰洁",
+            "quotedText": "", "quotedSentTs": ts - 30,
+            "quotedSenderName": "袁钰洁", "quotedType": 3,
+            "quotedTitle": "活动海报",
+        }
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["2026110班"]}, b"image-reference-unresolved-test",
+            {}, reader=lambda *_: [row], now_ts=ts + 7 * 3600,
+        )
+        self.assertEqual(records, [])
+
 if __name__ == "__main__":
     main()
