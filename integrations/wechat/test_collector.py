@@ -870,7 +870,7 @@ class CollectorTests(TestCase):
                 "shard": "db/Msg_quote", "localId": 11, "sentTs": ts + 6 * 3600,
                 "kind": "text", "text": "该活动最少需要四天 请同学们抓紧时间完成",
                 "senderName": sender, "senderIdentity": sender,
-                "quotedText": "", "quotedSentTs": ts - 30,
+                "quotedText": "[图片]", "quotedSentTs": ts - 30,
                 "quotedSenderName": sender, "quotedType": 3,
                 "quotedTitle": "AI赋能·智启未来活动海报",
             },
