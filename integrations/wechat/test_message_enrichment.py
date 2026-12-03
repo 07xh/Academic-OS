@@ -43,6 +43,8 @@ class MessageEnrichmentTests(unittest.TestCase):
             "quotedText": "原定2026年12月7日前提交电气实验报告",
             "quotedSentTs": 1793764800,
             "quotedSenderName": "张老师",
+            "quotedType": 1,
+            "quotedTitle": "",
         })
 
     def test_file_sent_at_month_end_is_found_in_next_month_download_directory(self):
