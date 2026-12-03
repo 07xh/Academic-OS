@@ -568,6 +568,8 @@ def _normalise_reader_event(row) -> dict:
                 "quotedText": str(row.get("quotedText") or ""),
                 "quotedSentTs": row.get("quotedSentTs"),
                 "quotedSenderName": str(row.get("quotedSenderName") or ""),
+                "quotedType": row.get("quotedType"),
+                "quotedTitle": str(row.get("quotedTitle") or ""),
                 "displayText": str(row.get("displayText") or ""),
             }
         except (TypeError, ValueError) as exc:
@@ -579,7 +581,7 @@ def _normalise_reader_event(row) -> dict:
                 "shard": str(shard), "localId": int(local_id), "sentTs": int(sent_ts),
                 "kind": "text", "text": str(text or ""), "senderName": "",
                 "senderIdentity": "", "attachment": None, "linkCard": None,
-                "quotedText": "", "quotedSenderName": "", "displayText": "",
+                "quotedText": "", "quotedSenderName": "", "quotedType": None, "quotedTitle": "", "displayText": "",
             }
         except (TypeError, ValueError) as exc:
             raise BridgeError("微信读取器返回了无效消息记录") from exc
@@ -762,6 +764,21 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
         if quoted_text and _non_actionable_personal_message(reply, action):
             continue
         task = classify(reply, sent_ts, rules)
+        quoted_ts = event.get("quotedSentTs")
+        quoted_sender = str(event.get("quotedSenderName") or "").strip()
+        has_reference_anchor = (
+            type(quoted_ts) is int and 0 < quoted_ts <= int(sent_ts) and bool(quoted_sender)
+        )
+        # Image/file-only quote replies have no classifiable quoted text. Keep
+        # them as context and resolve them through the exact quoted timestamp
+        # and sender instead of misclassifying words like "活动" as a new task.
+        if has_reference_anchor and (
+            not quoted_text or event.get("quotedType") not in (None, 1)
+        ):
+            event["referenceOnlyFollowup"] = True
+            event["changeAction"] = ""
+            context_events.append(event)
+            continue
         if quoted_text:
             quoted_ts = event.get("quotedSentTs")
             has_anchor = type(quoted_ts) is int and 0 < quoted_ts <= sent_ts
@@ -855,9 +872,26 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
             })
 
     for event in context_events:
-        if not (FOLLOWUP_WORDS.search(event["text"]) or event.get("changeAction")):
-            continue
-        group = _nearest_candidate_group(groups, event, window_seconds)
+        if event.get("referenceOnlyFollowup"):
+            quoted_ts = event.get("quotedSentTs")
+            quoted_sender = str(event.get("quotedSenderName") or "").strip()
+            anchored = [
+                (min(abs(int(quoted_ts) - int(item["sentTs"])) for item in group["allEvents"]),
+                 int(group["firstTs"]), group)
+                for group in groups
+                if group["chatKey"] == event["chatKey"]
+                and any(
+                    str(item.get("senderName") or "").casefold() == quoted_sender.casefold()
+                    for item in group["allEvents"]
+                )
+                and min(abs(int(quoted_ts) - int(item["sentTs"])) for item in group["allEvents"])
+                    <= window_seconds
+            ]
+            group = min(anchored, key=lambda item: (item[0], item[1]))[2] if anchored else None
+        else:
+            if not (FOLLOWUP_WORDS.search(event["text"]) or event.get("changeAction")):
+                continue
+            group = _nearest_candidate_group(groups, event, window_seconds)
         if group is not None and all(
             item["messageKey"] != event["messageKey"] for item in group["allEvents"]
         ):
@@ -1090,6 +1124,8 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                                             "quotedText": quoted_text,
                                             "quotedSentTs": parsed.get("quotedSentTs"),
                                             "quotedSenderName": quoted_sender,
+                                            "quotedType": parsed.get("quotedType"),
+                                            "quotedTitle": redact_message(parsed.get("quotedTitle") or "", 180),
                                             "displayText": redact_message(
                                                 rendered or parsed.get("title") or "", 1600
                                             ),
