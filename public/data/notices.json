@@ -2,55 +2,48 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-12-04T08:57:05.870Z",
+  "lastSuccessAt": "2026-12-04T19:09:59.311Z",
   "sources": [
     {
       "id": "jwc",
       "name": "教务处通知",
-      "status": "error",
-      "lastSuccessAt": "2026-11-28T00:04:25.209Z",
+      "status": "ok",
+      "lastSuccessAt": "2026-12-04T19:09:59.311Z",
       "count": 8
     },
     {
       "id": "school",
       "name": "学校通知",
-      "status": "error",
-      "lastSuccessAt": "2026-11-29T10:29:52.661Z",
+      "status": "ok",
+      "lastSuccessAt": "2026-12-04T19:09:59.311Z",
       "count": 8
     },
     {
       "id": "student",
       "name": "学生工作处",
-      "status": "error",
-      "lastSuccessAt": "2026-11-29T10:29:52.661Z",
-      "count": 20
-    },
-    {
-      "id": "jwc-api",
-      "name": "教务处公开公告（代理兜底）",
       "status": "ok",
-      "lastSuccessAt": "2026-12-04T08:57:05.870Z",
-      "count": 28
+      "lastSuccessAt": "2026-12-04T19:09:59.311Z",
+      "count": 20
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-04T08:57:05.870Z",
+      "lastSuccessAt": "2026-12-04T19:09:59.311Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-04T08:57:05.870Z",
+      "lastSuccessAt": "2026-12-04T19:09:59.311Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-04T08:57:05.870Z",
+      "lastSuccessAt": "2026-12-04T19:09:59.311Z",
       "count": 10
     }
   ],
@@ -365,6 +358,42 @@
       "id": "ncwu-76a8707903eee552",
       "title": "关于2026年度河南省本科高校智慧课程申报工作的通知",
       "url": "https://www.ncwu.edu.cn/info/1063/23518.htm",
+      "date": null,
+      "sourceId": "jwc",
+      "sourceName": "教务处通知",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-a1af1a575f0d18b6",
+      "title": "关于开展2026-2027学年第一学期本科教学工作量核算工作的通知",
+      "url": "https://www.ncwu.edu.cn/info/1063/23521.htm",
+      "date": null,
+      "sourceId": "jwc",
+      "sourceName": "教务处通知",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-52e3181d8edc7931",
+      "title": "关于举办校级教师教学创新大赛选拔赛现场赛的通知",
+      "url": "https://www.ncwu.edu.cn/info/1063/23541.htm",
+      "date": null,
+      "sourceId": "jwc",
+      "sourceName": "教务处通知",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-4613c0348de6af4e",
+      "title": "关于开展一流本科专业建设项目期满评价工作的通知",
+      "url": "https://www.ncwu.edu.cn/info/1063/23549.htm",
+      "date": null,
+      "sourceId": "jwc",
+      "sourceName": "教务处通知",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-49ad84a91b3b6107",
+      "title": "关于开展2026年度教师教学竞赛奖励申报工作的通知",
+      "url": "https://www.ncwu.edu.cn/info/1063/23554.htm",
       "date": null,
       "sourceId": "jwc",
       "sourceName": "教务处通知",
@@ -893,6 +922,15 @@
       "category": "校园"
     },
     {
+      "id": "ncwu-a53df8d72e5b5dfa",
+      "title": "关于举办我校第四届大学生网络文化节和网络教育优秀作品推选展示活动的通知",
+      "url": "https://www.ncwu.edu.cn/info/1058/23586.htm",
+      "date": null,
+      "sourceId": "school",
+      "sourceName": "学校通知",
+      "category": "校园"
+    },
+    {
       "id": "ncwu-45b5cc6c87917457",
       "title": "关于我校值班工作安排的通知",
       "url": "https://www.ncwu.edu.cn/info/1061/23346.htm",
@@ -911,18 +949,18 @@
       "category": "校园"
     },
     {
-      "id": "ncwu-a1af1a575f0d18b6",
-      "title": "关于开展2026-2027学年第一学期本科教学工作量核算工作的通知",
-      "url": "https://www.ncwu.edu.cn/info/1063/23521.htm",
+      "id": "ncwu-d1e172269cc95a3f",
+      "title": "关于举办“知校爱校安全行”知识竞答暨健步走活动的通知",
+      "url": "https://www.ncwu.edu.cn/info/1062/23580.htm",
       "date": null,
       "sourceId": "school",
       "sourceName": "学校通知",
       "category": "校园"
     },
     {
-      "id": "ncwu-52e3181d8edc7931",
-      "title": "关于举办校级教师教学创新大赛选拔赛现场赛的通知",
-      "url": "https://www.ncwu.edu.cn/info/1063/23541.htm",
+      "id": "ncwu-3f55df97e9469864",
+      "title": "华北水利水电大学工会委员会关于做好2026年年终工作的通知",
+      "url": "https://www.ncwu.edu.cn/info/1062/23589.htm",
       "date": null,
       "sourceId": "school",
       "sourceName": "学校通知",
@@ -992,6 +1030,15 @@
       "category": "校园"
     },
     {
+      "id": "ncwu-dfabe8625e929c30",
+      "title": "关于报送2027年度教师岗位进修计划等事项的通知",
+      "url": "https://www.ncwu.edu.cn/info/1065/23588.htm",
+      "date": null,
+      "sourceId": "school",
+      "sourceName": "学校通知",
+      "category": "校园"
+    },
+    {
       "id": "ncwu-40f52be3a8533c68",
       "title": "关于做好2027年来华留学生招收专业确认工作的通知",
       "url": "https://www.ncwu.edu.cn/info/1084/23448.htm",
@@ -1013,6 +1060,15 @@
       "id": "ncwu-e2b832bb5d79f224",
       "title": "关于办理2027年度大学生属地城乡居民医疗保险的补充通知",
       "url": "https://www.ncwu.edu.cn/info/1087/23523.htm",
+      "date": null,
+      "sourceId": "school",
+      "sourceName": "学校通知",
+      "category": "校园"
+    },
+    {
+      "id": "ncwu-274c5e6ca363d9a7",
+      "title": "关于2026年年终财务决算工作的温馨提示",
+      "url": "https://www.ncwu.edu.cn/info/1088/23581.htm",
       "date": null,
       "sourceId": "school",
       "sourceName": "学校通知",
@@ -1067,6 +1123,24 @@
       "id": "ncwu-cdf5e78f406ebd06",
       "title": "关于报送法治工作负责人和联络员的通知",
       "url": "https://www.ncwu.edu.cn/info/1111/23308.htm",
+      "date": null,
+      "sourceId": "school",
+      "sourceName": "学校通知",
+      "category": "校园"
+    },
+    {
+      "id": "ncwu-4339bff7d1e9ac04",
+      "title": "关于组织参加2026年国家宪法日教育系统“宪法晨读”活动的通知",
+      "url": "https://www.ncwu.edu.cn/info/1111/23564.htm",
+      "date": null,
+      "sourceId": "school",
+      "sourceName": "学校通知",
+      "category": "校园"
+    },
+    {
+      "id": "ncwu-9c17457751b82d57",
+      "title": "关于征集乌拉尔联邦大学国际论坛参会意愿的通知",
+      "url": "https://www.ncwu.edu.cn/info/1114/23575.htm",
       "date": null,
       "sourceId": "school",
       "sourceName": "学校通知",
@@ -1310,6 +1384,15 @@
       "id": "ncwu-358e55c30c5c315a",
       "title": "关于开展2026年11月大学生思政主题教育活动的通知",
       "url": "https://www2.ncwu.edu.cn/xsc/info/1013/4158.htm",
+      "date": null,
+      "sourceId": "student",
+      "sourceName": "学生工作处",
+      "category": "学生事务"
+    },
+    {
+      "id": "ncwu-41f206bec463f9ee",
+      "title": "关于开展2027届毕业生学历证书电子注册图像采集工作的通知",
+      "url": "https://www2.ncwu.edu.cn/xsc/info/1013/4161.htm",
       "date": null,
       "sourceId": "student",
       "sourceName": "学生工作处",
