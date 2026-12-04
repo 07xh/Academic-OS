@@ -2,7 +2,7 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-12-03T12:40:02.218Z",
+  "lastSuccessAt": "2026-12-04T08:57:05.870Z",
   "sources": [
     {
       "id": "jwc",
@@ -29,28 +29,28 @@
       "id": "jwc-api",
       "name": "教务处公开公告（代理兜底）",
       "status": "ok",
-      "lastSuccessAt": "2026-12-03T12:40:02.218Z",
+      "lastSuccessAt": "2026-12-04T08:57:05.870Z",
       "count": 28
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-03T12:40:02.218Z",
+      "lastSuccessAt": "2026-12-04T08:57:05.870Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-03T12:40:02.218Z",
+      "lastSuccessAt": "2026-12-04T08:57:05.870Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-03T12:40:02.218Z",
+      "lastSuccessAt": "2026-12-04T08:57:05.870Z",
       "count": 10
     }
   ],
