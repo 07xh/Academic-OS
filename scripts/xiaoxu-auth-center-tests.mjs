@@ -4,6 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createAuthCenter, sendAuthOtpEmail } from "../lib/academic-auth-center.mjs";
 import { onRequest as authRoute } from "../functions/api/auth/[[path]].js";
 import { verifyAcademicAccess } from "../lib/academic-access.mjs";
+import { onRequestGet as readTickTickReadonly } from "../functions/api/v1/ticktick/readonly.js";
 
 const migration = readFileSync(
   new URL("../migrations/0022_academic_auth_center_better_auth.sql", import.meta.url),
@@ -263,6 +264,35 @@ try {
     ).get(user.id);
     assert.equal(projection?.id, user.id,
       "new Better Auth account must be projected to academic_users");
+
+    // Public registrations must not inherit the owner's single shared TickTick MCP token.
+    const ticktickDenied = await readTickTickReadonly({
+      request: new Request(origin + "/api/v1/ticktick/readonly", {
+        headers: { cookie }
+      }),
+      env: {
+        ...integrationEnv,
+        ACADEMIC_AUTH_MODE: "better_auth"
+      }
+    });
+    assert.equal(ticktickDenied.status, 403,
+      "a public Better Auth account must not read the global owner TickTick token");
+    assert.equal((await ticktickDenied.json()).error, "shared_resource_owner_only");
+
+    // An explicit server-side owner binding passes the owner gate; with no token
+    // configured, the downstream reader must stop before any network request.
+    const ticktickOwner = await readTickTickReadonly({
+      request: new Request(origin + "/api/v1/ticktick/readonly", {
+        headers: { cookie }
+      }),
+      env: {
+        ...integrationEnv,
+        ACADEMIC_AUTH_MODE: "better_auth",
+        ACADEMIC_SHARED_RESOURCE_OWNER_ID: user.id
+      }
+    });
+    assert.equal(ticktickOwner.status, 503);
+    assert.equal((await ticktickOwner.json()).error, "ticktick_not_configured");
 
     const authenticated = await verifyAcademicAccess(
       new Request(origin + "/api/v1/assignments", {
