@@ -9,7 +9,8 @@ import { onRequestGet as readAuthMe } from "../functions/api/v1/auth/me.js";
 import {
   classifyAuthCenterStagingCore,
   classifyAuthCenterStagingTables,
-  hasAuthCenterStagingColumns
+  hasAuthCenterStagingColumns,
+  findPagesPreviewBoundD1
 } from "../scripts/ensure-auth-center-staging.mjs";
 
 const migration = readFileSync(
@@ -58,6 +59,17 @@ const stagingAuth = [
   "auth_center_verification",
   "auth_center_rate_limit"
 ];
+const stagingProject = {
+  name: "dorm-os",
+  deployment_configs: {
+    production: { d1_databases: { ACADEMIC_DB: { id: "11111111-1111-4111-8111-111111111111" } } },
+    preview: { d1_databases: { ACADEMIC_DB: { id: "22222222-2222-4222-8222-222222222222" } } }
+  }
+};
+assert.equal(findPagesPreviewBoundD1(stagingProject), "22222222-2222-4222-8222-222222222222");
+assert.throws(() => findPagesPreviewBoundD1({
+  name: "dorm-os", deployment_configs: { preview: { d1_databases: {} } }
+}), /preview_d1_binding_missing/);
 assert.equal(classifyAuthCenterStagingCore([]), "empty");
 assert.equal(classifyAuthCenterStagingCore(["academic_users"]), "partial");
 assert.equal(classifyAuthCenterStagingCore(stagingCore), "ready");
