@@ -694,7 +694,7 @@ class CloudClient(context: Context) {
             if (r.code != 200) {
                 state = state.copy(authMessage = when (r.code) {
                     401 -> "邮箱或密码不正确"
-                    403 -> "请先验证邮箱，再登录校序"
+                    403 -> "无法登录。如果邮箱尚未验证，请查收验证邮件后重试"
                     429 -> "登录尝试过多，请稍后重试"
                     503 -> "云端登录服务暂不可用"
                     else -> "登录失败，HTTP " + r.code
