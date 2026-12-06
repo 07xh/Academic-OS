@@ -1,5 +1,6 @@
 // Manual, fail-closed staging-only schema preparation for Auth Center.
 // This script NEVER creates a D1 database, reads user rows, or touches production D1.
+import { appendFileSync } from "node:fs";
 import {
   api,
   findPagesBoundD1,
@@ -65,8 +66,7 @@ export function hasAuthCenterStagingColumns(tableName, columns) {
 function report(message) {
   console.log(message);
   if (process.env.GITHUB_STEP_SUMMARY) {
-    const fs = await import("node:fs");
-    fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, "- " + message + "\n");
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, "- " + message + "\n");
   }
 }
 
