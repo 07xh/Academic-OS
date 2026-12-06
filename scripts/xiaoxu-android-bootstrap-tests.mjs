@@ -198,13 +198,17 @@ assert.match(taskUpdateRoute, /export async function onRequestPost\(context\)/,
 assert.match(taskUpdateRoute, /Object\.keys\(body\)\.sort\(\)\.join\(','\)!=='localStatus,revision'/,
   '兼容 POST 严格限定个人状态与版本，不开放标题或官方字段修改');
 const panels = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/ui/CloudPanels.kt');
-assert.match(cloud, /https:\/\/dorm-os-dk9\.pages\.dev/);
 assert.match(cloud, /instanceFollowRedirects = false/);
 assert.match(cloud, /AndroidKeyStore/);
 assert.match(cloud, /AES\/GCM\/NoPadding/);
 const cloudAuthEnvironment = read('apps/xiaoxu-android/app/src/main/java/io/github/x07xh/xiaoxu/data/CloudAuthEnvironment.kt');
 assert.match(cloudAuthEnvironment, /__Secure-xiaoxu_auth_session/);
 assert.match(cloudAuthEnvironment, /__Host-xiaoxu_session/);
+assert.match(cloudAuthEnvironment, /https:\/\/dorm-os-dk9\.pages\.dev/);
+assert.match(cloudAuthEnvironment, /https:\/\/auth-staging\.dorm-os-dk9\.pages\.dev/);
+assert.match(appGradle, /buildConfigField 'boolean', 'AUTH_CENTER_STAGING', 'false'/);
+assert.match(appGradle, /debug \{[\s\S]*?if \(authStaging\) \{[\s\S]*?buildConfigField 'boolean', 'AUTH_CENTER_STAGING', 'true'/);
+assert.match(appGradle, /applicationIdSuffix '\.authstaging'/);
 assert.match(cloud, /BuildConfig\.AUTH_CENTER_STAGING/);
 assert.match(cloud, /\/api\/v1\/auth\/login/);
 assert.match(cloud, /\/api\/v1\/auth\/me/);
@@ -256,7 +260,8 @@ assert.match(main, /RealAcademicHome\(localTasks, client = cloud/);
 assert.match(main, /RealAcademicTaskHub\(localTasks, dao, cloud, openWebsite,/);
 assert.match(main, /openLocalSchool = openLocalSchool/);
 assert.match(workspace, /openLocalSchool\("chaoxing"\)/);
-assert.ok(main.includes('https://dorm-os-dk9.pages.dev/#settings'), 'school connector must deep-link into the existing connection center');
+assert.ok(main.includes('cloud.baseUrl + "/#settings"'), 'connection center must use the build-selected origin');
+assert.match(main, /if \(cloud\.emailAuthEnabled\) null else schoolAuthReturn\.begin/);
 assert.match(workspace, /fun combineWorkspaceTasks\(/);
 assert.match(workspace, /fun RealAcademicHome\(/);
 assert.doesNotMatch(workspace, /private fun (?:WorkspaceCard|Metric)\s*\(|private val WorkspaceBlue\b/,

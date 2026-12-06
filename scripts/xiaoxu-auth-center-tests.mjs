@@ -183,6 +183,12 @@ try {
   integrationSqlite.exec("CREATE TABLE academic_users (id TEXT PRIMARY KEY, created_at TEXT NOT NULL)");
   integrationSqlite.exec(migration);
   const d1 = new TestD1Database(integrationSqlite);
+  let projectionWrites = 0;
+  const originalPrepare = d1.prepare.bind(d1);
+  d1.prepare = sql => {
+    if (/^\s*INSERT OR IGNORE INTO academic_users/i.test(sql)) projectionWrites++;
+    return originalPrepare(sql);
+  };
   const origin = "https://dorm-os.example";
   const integrationEnv = {
     AUTH_CENTER_ENABLED: "true",
@@ -365,6 +371,7 @@ try {
     assert.equal(ticktickOwner.status, 503);
     assert.equal((await ticktickOwner.json()).error, "ticktick_not_configured");
 
+    const projectionWritesBefore = projectionWrites;
     const authenticated = await verifyAcademicAccess(
       new Request(origin + "/api/v1/assignments", {
         headers: { cookie: cookieA }
@@ -377,6 +384,15 @@ try {
     assert.equal(authenticated.ok, true,
       "private Academic OS APIs must resolve the user from the Better Auth session");
     assert.equal(authenticated.userId, user.id);
+    assert.equal(projectionWrites, projectionWritesBefore, "existing business user must not trigger a projection write");
+    // Simulate an interrupted projection, not a production migration.
+    integrationSqlite.prepare("DELETE FROM academic_users WHERE id=?").run(user.id);
+    const repaired = await verifyAcademicAccess(new Request(origin + "/api/v1/assignments", {
+      headers: { cookie: cookieA }
+    }), { ...integrationEnv, ACADEMIC_AUTH_MODE: "better_auth" });
+    assert.equal(repaired.ok, true);
+    assert.equal(repaired.userId, user.id);
+    assert.equal(projectionWrites, projectionWritesBefore + 1, "missing business user is repaired exactly once");
 
     const webSessionStatus = await readAuthMe({
       request: new Request(origin + "/api/v1/auth/me", {

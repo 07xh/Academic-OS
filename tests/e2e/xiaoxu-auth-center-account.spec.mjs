@@ -157,3 +157,24 @@ test('existing email session is displayed and sign-out clears the workspace hint
   await expect(page.locator('#accountForm')).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('xiaoxu_owner_login_seen'))).toBeNull();
 });
+
+
+test('verification resend uses the dedicated endpoint and handles rate limiting', async ({ page }) => {
+  let requests = 0;
+  await page.route('**/api/auth/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/send-verification-email')) {
+      requests++;
+      expect(route.request().postDataJSON().email).toBe('auth-center-e2e@example.test');
+      return route.fulfill({ status: requests === 1 ? 200 : 429, contentType: 'application/json', body: '{}' });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
+  });
+  await page.goto('/account/');
+  await page.locator('#email').fill('auth-center-e2e@example.test');
+  await page.locator('#resendVerification').click();
+  await expect(page.locator('#message')).toContainText('如果该邮箱需要验证');
+  await page.locator('#resendVerification').click();
+  await expect(page.locator('#message')).toContainText('请求过于频繁');
+  expect(requests).toBe(2);
+});

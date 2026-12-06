@@ -32,7 +32,7 @@
 账户唯一登录标识为邮箱；不提供邮箱验证码免密登录。
 
 1. 注册：客户端调用 `POST /api/auth/sign-up/email`，提交 `name`、`email`、`password`。密码长度为 12–128 个字符，使用 Better Auth 默认 Scrypt 哈希，不存储明文。
-2. 邮箱验证：注册后自动发送一次性验证链接；链接有效期 1 小时。邮箱未验证前不能建立登录 Session。验证邮件可以通过登录时再次触发发送。
+2. 邮箱验证：注册后自动发送一次性验证链接；链接有效期 1 小时。邮箱未验证前不能建立登录 Session。登录不再自动重发验证邮件；由 Web/Android 的「重发验证邮件」显式调用 `/api/auth/send-verification-email`，统一受独立限流约束。
 3. 登录：客户端调用 `POST /api/auth/sign-in/email`，提交邮箱和密码。只有邮箱已验证的账户才能获得 Session。
 4. 忘记密码：客户端调用 `POST /api/auth/request-password-reset`。不论邮箱是否存在，接口均返回相同的成功响应，避免账户枚举。真实账户会收到一次性重置链接。
 5. 重置密码：邮件链接先经过 Better Auth 的 `GET /api/auth/reset-password/:token`，再跳转到前端重置页；前端提交 `POST /api/auth/reset-password`，设置新密码。重置链接有效期 30 分钟，成功后撤销该用户的全部既有数据库 Session。
@@ -101,8 +101,15 @@
 - Rate limit 使用 D1 持久化存储，IP 来源仅信任 Cloudflare 设置的 `CF-Connecting-IP`。
 - 不启用跨域 Cookie，不关闭 CSRF/Origin 检查，不接受任意回调 URL。
 - TickTick 仍使用全局 `TICKTICK_MCP_TOKEN`。已在 Better Auth 模式下增加服务端所有者白名单：只有会话 userId 与 `ACADEMIC_SHARED_RESOURCE_OWNER_ID` 完全一致才可读取；未设置时全部拒绝。完成每用户独立授权前，不得向其他公开注册账户开放。
-- 已新增 Web 公共账户入口 `/account/`、密码重置页 `/reset-password/`，Android 云端连接面板已切换为邮箱/密码登录、注册与找回密码。旧 `/login/` owner-password 页面和 `/api/v1/auth/*` 后端继续保留，页面内增加了公共账户入口链接。
+- 已新增 Web 公共账户入口 `/account/`、密码重置页 `/reset-password/`，Android 仅显式认证测试构建启用邮箱/密码登录、注册与找回密码；默认 Debug 与 Release 保留原个人口令及旧会话。旧 `/login/` owner-password 页面和 `/api/v1/auth/*` 后端继续保留，页面内增加了公共账户入口链接。
 - 仍未实现设备管理 UI、旧 owner 账户自动绑定、生产邮件域名验证和生产迁移。
+
+## Android 环境隔离和 Owner 迁移门禁
+
+- 默认构建（包括 Release）仍使用生产站点、`/api/v1/auth/*`、旧 Cookie、原 Keystore alias 和原本地存储，避免更新安装后丢失会话。
+- 在 `apps/xiaoxu-android` 目录执行 `./gradlew :app:assembleDebug -PxiaoxuAuthStaging=true` 才生成独立认证测试 App。它使用 `.authstaging` applicationId、独立 deep-link host、固定 HTTPS `https://auth-staging.dorm-os-dk9.pages.dev`、Better Auth Cookie 和单独存储。此构建不走旧生产学校授权网页 handoff；生产 Release 不读取该开关。
+- 签名 Cookie 原样保存/发送（不解码、不丢弃点号或百分号），拒绝空白、分号、控制字符及超长值。HTTPS 的 Secure Cookie 保持开启；仅已经允许的 loopback HTTP 调试关闭 Secure。
+- 原 Owner 历史数据迁移尚未执行。后续设计优先让经双重身份验证的旧 Owner 与新 verified-email 用户建立服务端显式、一对一、不可由普通公开注册用户创建的业务身份映射；不要通过客户端 userId、邮箱相等、批量替换外键或自动认领 Owner。先清点所有用户归属表与密钥/会话绑定，确定唯一性、审计、事务/幂等与回滚策略，再用合成数据验收。正式绑定前生产数据不动，TickTick 共享凭据继续独立授权。
 
 ## 验收命令
 
