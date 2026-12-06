@@ -54,11 +54,27 @@
 1. 在 Cloudflare 中单独创建 D1，名称必须是 `dorm-os-auth-staging`，不要复用 Pages 生产 D1。
 2. 在 GitHub 配置变量 `AUTH_CENTER_STAGING_DATABASE_ID`，填入该 staging D1 UUID；为 `auth-center-staging` Environment 配置 Cloudflare API 凭据，并建议设置 Required reviewers。
 3. PR 审查期间，只有仓库所有者 `07xh` 添加 `auth-center-staging-approved` 标签才会触发 staging 工作流；也可在工作流进入默认分支后通过手动 dispatch 执行，并再次勾选确认。
-4. 工作流会核对 Cloudflare D1 UUID、精确数据库名称和 Pages 当前生产绑定，拒绝生产数据库。
+4. 工作流会核对 Cloudflare D1 UUID、精确数据库名称、Pages Production 的 `ACADEMIC_DB` 绑定，并要求 Pages Preview 的 `ACADEMIC_DB` UUID 与 staging D1 完全一致；拒绝生产数据库或 Preview 未绑定/绑定错误。
 5. 仅当 staging 数据库为空时执行 `0001_academic_core.sql`；仅当 Auth Center 表全部缺失时执行 `0022_academic_auth_center_better_auth.sql`。
 6. 遇到部分表或未知结构会停止并要求人工核对；完成后检查必需列、外键和 SQLite 完整性。
 
 该工作流只初始化 staging 数据库结构，不读取用户行、不导入生产数据、不修改 Pages 绑定、不部署网站，也不配置任何 Secret。
+
+## staging Preview 部署与真实邮件验收
+
+已增加手动工作流 `.github/workflows/deploy-auth-center-staging.yml`，只部署 Cloudflare Pages Preview 分支 `auth-staging`，绝不部署 `main`。它先运行 `npm run check` 和完整桌面/移动端 E2E，再执行上述 staging D1 身份/绑定/Schema 核验，最后运行只读线上 smoke。它不会自动创建账户或发送邮件。
+
+触发前必须完成以下配置：
+
+1. Cloudflare Pages 项目 `dorm-os` → Settings → Bindings → **Preview**：添加 D1 binding `ACADEMIC_DB`，指向 `dorm-os-auth-staging`。Production 的同名绑定保持原样。
+2. Cloudflare Pages → Settings → Variables and Secrets → **Preview**：设置 `AUTH_CENTER_ENABLED=true`、`ACADEMIC_AUTH_MODE=better_auth`、`BETTER_AUTH_URL`（必须与下方 staging URL 完全一致）、`BETTER_AUTH_SECRET`（至少 32 字符高熵值）、`RESEND_API_KEY`、`AUTH_EMAIL_FROM`（Resend 已验证域名的发件人）。如需额外来源，再设置 `BETTER_AUTH_TRUSTED_ORIGINS`。这些值只配置在 Preview，不改 Production。
+3. Preview 不配置 `ACADEMIC_SHARED_RESOURCE_OWNER_ID` 或生产 `TICKTICK_MCP_TOKEN`；staging 不接入共享 TickTick 凭据。
+4. GitHub → Settings → Environments → `auth-center-staging`：配置 `CLOUDFLARE_API_TOKEN`、`CLOUDFLARE_ACCOUNT_ID` 两个 Secrets；配置 `AUTH_CENTER_STAGING_DATABASE_ID`、`AUTH_CENTER_STAGING_URL` 两个 Variables，并启用 Required reviewers。URL 必须是 Cloudflare 为 `auth-staging` 分支提供的稳定 HTTPS Preview URL，例如 `https://auth-staging.dorm-os-dk9.pages.dev`；Cloudflare Pages 的 `BETTER_AUTH_URL` 必须逐字一致。
+5. 在 GitHub Actions 手动运行 **Deploy Auth Center isolated staging preview**，选择分支 `research/auth-center-yuvix-better-auth`，勾选明确授权。工作流在部署前验证 Preview 的 `ACADEMIC_DB` UUID 与 staging UUID 完全相同，部署后验证两个账户页面、Better Auth Session API、匿名访问边界及 `no-store` 响应。
+6. Smoke 通过后，在 staging URL 的 `/account/` 使用专用测试邮箱注册；检查真实收件箱并点击邮箱验证链接。再验证邮箱密码登录、退出、忘记密码邮件、重置链接、使用新密码登录。不要把密码、Resend API Key 或 Cloudflare Token 发到聊天或提交到仓库。
+7. 真实投递以测试邮箱实际收到验证邮件和重置邮件为准；Resend API 接受请求本身不等于邮件已进入收件箱。注册与重置均使用一次性测试邮箱/测试账户，不使用生产账户。
+
+线上 smoke 是只读的，不会创建用户或触发邮件。真实邮件测试需要你在 staging 页面主动注册并点击邮件链接；旧会话撤销和多用户隔离仍由独立 D1 集成测试覆盖。
 
 ## 必需的 Cloudflare 配置（仅 staging）
 
