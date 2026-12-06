@@ -108,8 +108,10 @@ function verifyIntegrity(dbName) {
 }
 
 export async function ensureAuthCenterStagingSchema() {
+  const sourceBranch = process.env.GITHUB_HEAD_REF ||
+    String(process.env.GITHUB_REF || "").replace(/^refs\\/heads\\//, "");
   if (process.env.GITHUB_REPOSITORY !== "07xh/Academic-OS" ||
-      process.env.GITHUB_REF !== "refs/heads/research/auth-center-yuvix-better-auth") {
+      sourceBranch !== "research/auth-center-yuvix-better-auth") {
     throw new Error("staging_workflow_branch_not_allowed");
   }
   const account = process.env.CLOUDFLARE_ACCOUNT_ID;
