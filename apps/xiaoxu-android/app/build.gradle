@@ -10,6 +10,10 @@ plugins {
 
 android {
     namespace 'io.github.x07xh.xiaoxu'
+    def authStaging = project.findProperty('xiaoxuAuthStaging')?.toString() == 'true'
+    if (authStaging && (project.hasProperty('xiaoxuRuntimeTest') || project.findProperty('xiaoxuIsolatedQa')?.toString() == 'true')) {
+        throw new GradleException('Auth staging must use its own isolated debug build')
+    }
     compileSdk 36
 
     defaultConfig {
@@ -17,6 +21,7 @@ android {
         applicationId 'io.github.x07xh.xiaoxu'
         minSdk 26
         targetSdk 35
+        buildConfigField 'boolean', 'AUTH_CENTER_STAGING', 'false'
         versionCode 37
         versionName '0.8.16'
         // Normal application identity remains unchanged. Only explicit QA builds
@@ -38,6 +43,7 @@ android {
     }
     buildFeatures {
         compose true
+        buildConfig true
     }
     // Offline runtime fixtures have independent storage and no INTERNET permission.
     if (project.hasProperty('xiaoxuRuntimeTest')) {
@@ -45,7 +51,13 @@ android {
     }
     buildTypes {
         debug {
-            if (project.hasProperty('xiaoxuRuntimeTest')) {
+            if (authStaging) {
+                buildConfigField 'boolean', 'AUTH_CENTER_STAGING', 'true'
+                applicationIdSuffix '.authstaging'
+                manifestPlaceholders.qaAppLabel = '校序 · 认证测试'
+                manifestPlaceholders.schoolAuthHost = 'school-auth-return-auth-staging'
+                resValue 'string', 'school_auth_return_host', 'school-auth-return-auth-staging'
+            } else if (project.hasProperty('xiaoxuRuntimeTest')) {
                 applicationIdSuffix '.secondclassruntime'
                 manifestPlaceholders.qaAppLabel = '校序 · 离线测试'
             } else if (project.findProperty('xiaoxuIsolatedQa')?.toString() == 'true') {

@@ -177,7 +177,7 @@ fun ConnectionsPanel(
             formError = authFormError,
             onEmailChange = { authEmail = it.take(254) },
             onPasswordChange = {
-                authPassword = it.take(128)
+                authPassword = it.take(if (client.emailAuthEnabled) 128 else 256)
                 authFormError = if (authMode == "signup" && authPasswordConfirm.isNotEmpty() &&
                     authPassword != authPasswordConfirm) "两次输入的密码不一致。" else null
             },
@@ -401,6 +401,25 @@ private fun CloudAuthorizationSection(
                     )
                 }
                 if (!state.authenticated) {
+                    if (!client.emailAuthEnabled) {
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = onPasswordChange,
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("校序个人口令（不是学校密码）") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            singleLine = true
+                        )
+                        PrimaryAction(
+                            label = if (state.signingIn) "正在连接" else "连接校序云端",
+                            enabled = password.isNotBlank() && !state.signingIn
+                        ) {
+                            val submitted = password
+                            onPasswordChange("")
+                            scope.launch { client.signIn(submitted) }
+                        }
+                    } else {
                     if (authMode == "signup") {
                         OutlinedTextField(
                             value = displayName,
@@ -508,6 +527,12 @@ private fun CloudAuthorizationSection(
                         Text("如果邮箱已注册，系统会发送一次性密码重置链接。",
                             style = MaterialTheme.typography.labelSmall,
                             color = XiaoxuPalette.Ink3)
+                    } else {
+                        TextButton(
+                            enabled = email.contains("@") && !state.signingIn,
+                            onClick = { scope.launch { client.resendVerificationEmail(email) } }
+                        ) { Text("重新发送验证邮件") }
+                    }
                     }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

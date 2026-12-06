@@ -218,7 +218,7 @@ class MainActivity : ComponentActivity() {
                     localCaptureReturn = lastLocalCapture,
                     onSchoolReturnConsumed = { returnedSchool = null },
                     startSchoolAuthorization = { provider ->
-                        val url = schoolAuthReturn.begin(provider, cloud.ownerSessionBinding())
+                        val url = if (cloud.emailAuthEnabled) null else schoolAuthReturn.begin(provider, cloud.ownerSessionBinding())
                         if (url != null) {
                             shouldRefreshAfterWebsite = true
                             try {
@@ -257,7 +257,7 @@ class MainActivity : ComponentActivity() {
                     // Fixed origin: never forward app credentials or a school session.
                     shouldRefreshAfterWebsite = true
                     startActivity(
-                        Intent(Intent.ACTION_VIEW, Uri.parse("https://dorm-os-dk9.pages.dev/#settings"))
+                        Intent(Intent.ACTION_VIEW, Uri.parse(cloud.baseUrl + "/#settings"))
                             .addCategory(Intent.CATEGORY_BROWSABLE)
                     )
                 }, openArticle = { url ->
