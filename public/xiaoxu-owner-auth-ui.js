@@ -187,17 +187,17 @@
       const label = entry.querySelector('[data-owner-auth-entry-title]');
       const sub = entry.querySelector('[data-owner-auth-entry-subtitle]');
       if (label) label.textContent = authenticated
-        ? (betterAuth ? '邮箱账户已连接' : '旧版云端已连接')
-        : (betterAuth ? '邮箱账户登录' : '旧版所有者会话');
+        ? (betterAuth ? '邮箱账户已连接' : '云端已连接')
+        : (betterAuth ? '邮箱账户登录' : '登录校序');
       if (sub) sub.textContent = authenticated
-        ? (betterAuth ? '管理邮箱账户与会话' : '查看或退出旧版会话')
-        : (betterAuth ? '邮箱密码登录、注册与找回' : '兼容旧版 owner-password 模式');
+        ? (betterAuth ? '管理邮箱账户与会话' : '查看或退出当前设备')
+        : (betterAuth ? '邮箱密码登录、注册与找回' : '管理个人云端登录');
     });
     if (form) form.hidden = authenticated || betterAuth;
     if (logout) logout.hidden = !authenticated;
     if (title) title.textContent = authenticated
-      ? (betterAuth ? '邮箱账户已登录' : '旧版已登录')
-      : betterAuth ? '邮箱账户' : dialog ? '旧版所有者登录' : '旧版登录';
+      ? (betterAuth ? '邮箱账户已登录' : '已登录')
+      : betterAuth ? '邮箱账户' : '登录校序';
     updateDurationUI();
   };
   async function verify({notify = false} = {}) {
@@ -364,7 +364,9 @@
   });
 
   if (dialog) {
-    void verify();
+    // Never probe private APIs for anonymous visitors; the local marker is
+    // only a hint and server-side session verification remains authoritative.
+    if (readHint()) void verify();
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && readHint()) void verify();
     });
