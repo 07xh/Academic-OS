@@ -63,4 +63,26 @@ if (!/no-store/i.test(authStatus.headers.get("cache-control") || "")) {
   throw new Error("private_auth_status_cache_policy_missing");
 }
 
-console.log("Auth Center staging smoke passed: HTTPS staging host, account pages, Better Auth endpoint, anonymous session boundary and private no-store response verified.");
+// A deliberately nonexistent reserved-domain account probes Origin/trusted-origin
+// handling without creating a user or sending an email.
+const originProbe = await fetch(new URL("/api/auth/sign-in/email", url.origin), {
+  method: "POST",
+  redirect: "manual",
+  cache: "no-store",
+  headers: {
+    origin: url.origin,
+    "sec-fetch-site": "same-origin",
+    "content-type": "application/json",
+    accept: "application/json"
+  },
+  body: JSON.stringify({
+    email: "auth-center-smoke@invalid.example",
+    password: "synthetic-only-never-used-for-an-account"
+  }),
+  signal: AbortSignal.timeout(20000)
+});
+if (originProbe.status !== 401) {
+  throw new Error("better_auth_origin_or_signin_probe_failed_" + originProbe.status);
+}
+
+console.log("Auth Center staging smoke passed: HTTPS staging host, account pages, Better Auth endpoint, anonymous session boundary, trusted same-origin request and private no-store response verified.");
