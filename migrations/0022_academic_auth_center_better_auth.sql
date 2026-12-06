@@ -1,4 +1,4 @@
--- M22: isolated Better Auth 1.7.29 schema for the passwordless Auth Center prototype.
+-- M22: isolated Better Auth 1.7.29 schema for the email/password Auth Center.
 -- Generated from Better Auth's native SQLite/D1 Kysely schema conventions.
 -- This migration is additive; it does not modify legacy owner auth or business tables.
 -- Do NOT apply to production until the prototype and data-compatibility gates pass.
