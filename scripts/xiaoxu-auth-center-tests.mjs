@@ -26,6 +26,9 @@ const accountPage = readFileSync(new URL("../public/account/index.html", import.
 const resetPage = readFileSync(new URL("../public/reset-password/index.html", import.meta.url), "utf8");
 const ownerAuthUi = readFileSync(new URL("../public/xiaoxu-owner-auth-ui.js", import.meta.url), "utf8");
 const authAccountE2e = readFileSync(new URL("../tests/e2e/xiaoxu-auth-center-account.spec.mjs", import.meta.url), "utf8");
+const stagingWorkflow = readFileSync(new URL("../.github/workflows/deploy-auth-center-staging.yml", import.meta.url), "utf8");
+const stagingSmoke = readFileSync(new URL("./auth-center-staging-smoke.mjs", import.meta.url), "utf8");
+const stagingSetup = readFileSync(new URL("./ensure-auth-center-staging.mjs", import.meta.url), "utf8");
 assert.match(accountPage, /post\("sign-up\/email"/);
 assert.match(accountPage, /post\("sign-in\/email"/);
 assert.match(accountPage, /post\("request-password-reset"/);
@@ -42,6 +45,22 @@ assert.match(ownerAuthUi, /betterAuth \? '邮箱账户登录' : '登录校序'/)
 assert.match(authAccountE2e, /email registration, password sign-in and workspace session handoff/);
 assert.match(authAccountE2e, /password reset removes the token from the URL/);
 assert.match(authAccountE2e, /existing email session is displayed and sign-out clears the workspace hint/);
+assert.match(stagingWorkflow, /workflow_dispatch:/);
+assert.match(stagingWorkflow, /github\.actor == '07xh'/);
+assert.match(stagingWorkflow, /refs\/heads\/research\/auth-center-yuvix-better-auth/);
+assert.match(stagingWorkflow, /environment: auth-center-staging/);
+assert.match(stagingWorkflow, /pages deploy public --project-name=dorm-os --branch=auth-staging/);
+assert.ok(stagingWorkflow.indexOf("node scripts/ensure-auth-center-staging.mjs") <
+  stagingWorkflow.indexOf("pages deploy public"),
+  "staging D1 identity and schema must be verified before preview deploy");
+assert.match(stagingWorkflow, /node scripts\/auth-center-staging-smoke.mjs/);
+assert.doesNotMatch(stagingWorkflow, /--branch=main|--production/,
+  "Auth Center staging workflow must never publish to production");
+assert.match(stagingSetup, /deployment_configs\?\.preview\?\.d1_databases\?\.ACADEMIC_DB\?\.id/);
+assert.match(stagingSetup, /staging_database_not_preview_binding/);
+assert.match(stagingSmoke, /refuse_non_staging_origin/);
+assert.match(stagingSmoke, /\/api\/auth\/get-session/);
+assert.match(stagingSmoke, /provider !== "better_auth"/);
 
 const stagingCore = [
   "academic_users",
