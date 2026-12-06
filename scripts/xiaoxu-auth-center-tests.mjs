@@ -20,6 +20,15 @@ assert.equal(packageJson.dependencies?.["better-auth"], "1.7.29",
   "Better Auth must be pinned to the reviewed stable version");
 assert.ok(packageJson.scripts?.check?.includes("xiaoxu-auth-center-tests.mjs"),
   "Auth Center tests must run in the main check suite");
+const accountPage = readFileSync(new URL("../public/account/index.html", import.meta.url), "utf8");
+const resetPage = readFileSync(new URL("../public/reset-password/index.html", import.meta.url), "utf8");
+assert.match(accountPage, /\/api\/auth\/sign-up\/email/);
+assert.match(accountPage, /\/api\/auth\/sign-in\/email/);
+assert.match(accountPage, /\/api\/auth\/request-password-reset/);
+assert.match(accountPage, /password\.length < 12/);
+assert.match(resetPage, /\/api\/auth\/reset-password/);
+assert.match(resetPage, /token,newPassword:password/);
+assert.match(resetPage, /旧设备会话已撤销/);
 
 const stagingCore = [
   "academic_users",
