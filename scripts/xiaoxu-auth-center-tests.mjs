@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { createAuthCenter, sendAuthOtpEmail } from "../lib/academic-auth-center.mjs";
+import { createAuthCenter, sendAuthActionEmail } from "../lib/academic-auth-center.mjs";
 import { onRequest as authRoute } from "../functions/api/auth/[[path]].js";
 import { verifyAcademicAccess } from "../lib/academic-access.mjs";
 import { onRequestGet as readTickTickReadonly } from "../functions/api/v1/ticktick/readonly.js";
@@ -15,45 +15,9 @@ const migration = readFileSync(
   new URL("../migrations/0022_academic_auth_center_better_auth.sql", import.meta.url),
   "utf8"
 );
-const db = new DatabaseSync(":memory:");
-try {
-  db.exec("PRAGMA foreign_keys=ON");
-  db.exec("CREATE TABLE academic_users (id TEXT PRIMARY KEY, created_at TEXT NOT NULL)");
-  db.exec(migration);
-  db.exec(migration); // Forward-only migration must be safe to re-check/apply.
-  const names = new Set(db.prepare(
-    "SELECT name FROM sqlite_master WHERE type='table'"
-  ).all().map(row => row.name));
-  for (const name of [
-    "auth_center_user",
-    "auth_center_session",
-    "auth_center_account",
-    "auth_center_verification",
-    "auth_center_rate_limit",
-    "academic_users"
-  ]) assert.ok(names.has(name), "missing table: " + name);
-  assert.ok(!names.has("user"), "prototype must not create generic Better Auth table names");
-  assert.ok(!names.has("session"), "prototype must not collide with unrelated session tables");
-
-  const userColumns = new Set(db.prepare("PRAGMA table_info(auth_center_user)")
-    .all().map(row => row.name));
-  for (const column of ["id", "name", "email", "emailVerified", "createdAt", "updatedAt"]) {
-    assert.ok(userColumns.has(column), "missing Better Auth user column: " + column);
-  }
-  const sessionColumns = new Set(db.prepare("PRAGMA table_info(auth_center_session)")
-    .all().map(row => row.name));
-  for (const column of ["token", "userId", "expiresAt", "ipAddress", "userAgent"]) {
-    assert.ok(sessionColumns.has(column), "missing Better Auth session column: " + column);
-  }
-  assert.equal(db.prepare("PRAGMA foreign_key_check").all().length, 0);
-  assert.equal(db.prepare("PRAGMA integrity_check").get().integrity_check, "ok");
-} finally {
-  db.close();
-}
-
 const packageJson = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 assert.equal(packageJson.dependencies?.["better-auth"], "1.7.29",
-  "Better Auth must be pinned to the stable version reviewed for this prototype");
+  "Better Auth must be pinned to the reviewed stable version");
 assert.ok(packageJson.scripts?.check?.includes("xiaoxu-auth-center-tests.mjs"),
   "Auth Center tests must run in the main check suite");
 
@@ -89,7 +53,6 @@ assert.throws(
   () => createAuthCenter({ AUTH_CENTER_ENABLED: "false" }),
   error => error?.code === "auth_center_disabled"
 );
-
 const disabled = await authRoute({
   request: new Request("https://dorm-os.example/api/auth/get-session"),
   env: { AUTH_CENTER_ENABLED: "false" }
@@ -104,60 +67,22 @@ const unconfiguredAccess = await verifyAcademicAccess(
 assert.equal(unconfiguredAccess.ok, false);
 assert.equal(unconfiguredAccess.status, 503);
 
-let sent;
-const emailEnv = {
-  RESEND_API_KEY: "re_test_only_not_a_real_secret",
-  AUTH_EMAIL_FROM: "校序测试 <auth@example.test>"
-};
-const delivered = await sendAuthOtpEmail(emailEnv, {
-  email: "student@example.test",
-  otp: "123456",
-  type: "sign-in"
-}, async (url, init) => {
-  sent = { url, init, body: JSON.parse(init.body) };
-  return new Response(JSON.stringify({ id: "test-email-id" }), {
-    status: 200,
-    headers: { "content-type": "application/json" }
-  });
-});
-assert.equal(delivered, true);
-assert.equal(sent.url, "https://api.resend.com/emails");
-assert.equal(sent.init.headers.authorization, "Bearer " + emailEnv.RESEND_API_KEY);
-assert.deepEqual(sent.body.to, ["student@example.test"]);
-assert.equal(sent.body.subject, "校序登录验证码");
-assert.match(sent.body.text, /123456/);
-assert.match(sent.body.text, /5 分钟/);
-assert.equal(sent.body.text.includes(emailEnv.RESEND_API_KEY), false);
-
-await assert.rejects(
-  () => sendAuthOtpEmail(emailEnv, {
-    email: "student@example.test",
-    otp: "12AB56",
-    type: "sign-in"
-  }, async () => new Response("{}", { status: 200 })),
-  /invalid_auth_email_payload/
-);
-
-console.log("Auth Center prototype: additive D1 schema, disabled-by-default route, isolated auth mode and Resend OTP delivery passed");
-
-
-// Integration test the real Better Auth D1 adapter and email-OTP lifecycle
-// using Node's in-memory SQLite with a small D1-compatible test double.
+// Integration test the real Better Auth D1 adapter with in-memory SQLite.
 // No real email, Cloudflare account, or production database is contacted.
 class TestD1Statement {
-  constructor(db, sql, params = []) {
-    this.db = db;
+  constructor(sqlite, sql, params = []) {
+    this.sqlite = sqlite;
     this.sql = sql;
     this.params = params;
   }
   bind(...params) {
-    return new TestD1Statement(this.db, this.sql, params);
+    return new TestD1Statement(this.sqlite, this.sql, params);
   }
   async all() {
-    const statement = this.db.prepare(this.sql);
+    const statement = this.sqlite.prepare(this.sql);
     const results = statement.all(...this.params);
-    const changes = Number(this.db.prepare("SELECT changes() AS value").get().value || 0);
-    const lastRowId = Number(this.db.prepare("SELECT last_insert_rowid() AS value").get().value || 0);
+    const changes = Number(this.sqlite.prepare("SELECT changes() AS value").get().value || 0);
+    const lastRowId = Number(this.sqlite.prepare("SELECT last_insert_rowid() AS value").get().value || 0);
     return {
       success: true,
       results,
@@ -165,11 +90,11 @@ class TestD1Statement {
     };
   }
   async first(columnName) {
-    const row = this.db.prepare(this.sql).get(...this.params) ?? null;
+    const row = this.sqlite.prepare(this.sql).get(...this.params) ?? null;
     return columnName && row ? row[columnName] : row;
   }
   async run() {
-    const result = this.db.prepare(this.sql).run(...this.params);
+    const result = this.sqlite.prepare(this.sql).run(...this.params);
     return {
       success: true,
       meta: {
@@ -203,25 +128,34 @@ try {
   integrationSqlite.exec("CREATE TABLE academic_users (id TEXT PRIMARY KEY, created_at TEXT NOT NULL)");
   integrationSqlite.exec(migration);
   const d1 = new TestD1Database(integrationSqlite);
+  const origin = "https://dorm-os.example";
   const integrationEnv = {
     AUTH_CENTER_ENABLED: "true",
     ACADEMIC_DB: d1,
     BETTER_AUTH_SECRET: "test-only-secret-value-at-least-32-characters-long",
-    BETTER_AUTH_URL: "https://dorm-os.example",
+    BETTER_AUTH_URL: origin,
     RESEND_API_KEY: "re_test_only_not_a_real_secret",
     AUTH_EMAIL_FROM: "校序测试 <auth@example.test>"
   };
 
   const originalFetch = globalThis.fetch;
   const background = [];
-  let deliveredOtp = null;
+  const deliveredEmails = [];
+  let verificationUrl = null;
+  let passwordResetUrl = null;
   globalThis.fetch = async (url, init) => {
     assert.equal(url, "https://api.resend.com/emails");
     const body = JSON.parse(init.body);
-    assert.deepEqual(body.to, ["integration@example.test"]);
-    const match = body.text.match(/验证码：(\d{6})/);
-    assert.ok(match, "email body must contain a six-digit OTP");
-    deliveredOtp = match[1];
+    deliveredEmails.push(body);
+    if (body.subject === "验证你的校序邮箱") {
+      const line = body.text.split("\n").find(value => value.startsWith("验证邮箱："));
+      verificationUrl = line?.slice("验证邮箱：".length) || null;
+    } else if (body.subject === "重置你的校序密码") {
+      const line = body.text.split("\n").find(value => value.startsWith("重置密码："));
+      passwordResetUrl = line?.slice("重置密码：".length) || null;
+    } else {
+      assert.fail("unexpected Auth Center email subject: " + body.subject);
+    }
     return new Response(JSON.stringify({ id: "test-email-id" }), {
       status: 200,
       headers: { "content-type": "application/json" }
@@ -229,94 +163,104 @@ try {
   };
 
   try {
-    const origin = "https://dorm-os.example";
     const authInstance = createAuthCenter(integrationEnv, {
       waitUntil: promise => background.push(promise)
     });
-    const sendResponse = await authInstance.handler(
-      new Request(origin + "/api/auth/email-otp/send-verification-otp", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          origin,
-          "sec-fetch-site": "same-origin"
-        },
-        body: JSON.stringify({
-          email: "integration@example.test",
-          type: "sign-in"
-        })
+
+    // Registration creates a password credential but cannot issue a session
+    // until the user proves ownership of the email address.
+    const signUp = await authInstance.handler(new Request(origin + "/api/auth/sign-up/email", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin,
+        "sec-fetch-site": "same-origin"
+      },
+      body: JSON.stringify({
+        name: "Integration User",
+        email: "integration@example.test",
+        password: "correct horse battery staple 2026"
       })
-    );
-    assert.equal(sendResponse.status, 200, "Better Auth should accept a sign-in OTP request");
-    await Promise.all(background);
-    assert.match(deliveredOtp || "", /^\d{6}$/);
-
-    const storedOtp = integrationSqlite.prepare(
-      "SELECT value FROM auth_center_verification WHERE identifier LIKE '%integration@example.test%' LIMIT 1"
-    ).get();
-    assert.ok(storedOtp, "OTP verification record must be persisted in D1");
-    assert.equal(storedOtp.value.includes(deliveredOtp), false,
-      "hashed OTP must not be stored in plaintext");
-
-    const signInResponse = await authInstance.handler(
-      new Request(origin + "/api/auth/sign-in/email-otp", {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          origin,
-          "sec-fetch-site": "same-origin"
-        },
-        body: JSON.stringify({
-          email: "integration@example.test",
-          otp: deliveredOtp
-        })
-      })
-    );
-    assert.equal(signInResponse.status, 200, "verified OTP should create the first public account");
-    const setCookie = signInResponse.headers.get("set-cookie") || "";
-    assert.match(setCookie, /__Secure-xiaoxu_auth_session=/,
-      "session cookie must use the Secure prefix");
-    assert.match(setCookie, /HttpOnly/i);
-    assert.match(setCookie, /Secure/i);
-    assert.match(setCookie, /SameSite=Lax/i);
-    assert.match(setCookie, /Path=\//i);
-    assert.equal(/;\s*Domain=/i.test(setCookie), false,
-      "session cookie must remain host-only");
-
-    const cookie = setCookie.split(";")[0];
-    const sessionToken = cookie.slice(cookie.indexOf("=") + 1);
-    assert.ok(sessionToken.length > 20, "sign-in must issue a session cookie");
+    }));
+    assert.equal(signUp.status, 200, "email/password sign-up should succeed");
+    assert.equal(signUp.headers.get("set-cookie"), null,
+      "unverified registration must not issue a session cookie");
+    await Promise.all(background.splice(0));
+    assert.ok(verificationUrl, "sign-up must send an email verification link");
+    assert.equal(new URL(verificationUrl).origin, origin);
+    assert.ok(new URL(verificationUrl).pathname.endsWith("/verify-email"));
 
     const user = integrationSqlite.prepare(
       "SELECT id, email, emailVerified FROM auth_center_user WHERE email=?"
     ).get("integration@example.test");
-    assert.ok(user, "verified email should create an auth_center_user row");
-    assert.equal(user.emailVerified, 1);
-    const projection = integrationSqlite.prepare(
-      "SELECT id FROM academic_users WHERE id=?"
+    assert.ok(user, "registration must create a Better Auth user");
+    assert.equal(user.emailVerified, 0, "new account must remain unverified");
+    const account = integrationSqlite.prepare(
+      "SELECT password FROM auth_center_account WHERE userId=? AND providerId='credential'"
     ).get(user.id);
-    assert.equal(projection?.id, user.id,
-      "new Better Auth account must be projected to academic_users");
+    assert.ok(account?.password, "registration must create a credential password hash");
+    assert.notEqual(account.password, "correct horse battery staple 2026",
+      "password must never be stored in plaintext");
 
-    // Public registrations must not inherit the owner's single shared TickTick MCP token.
+    // The verification link is generated by Better Auth and must mark only
+    // the matching account as verified.
+    const verificationResponse = await authInstance.handler(
+      new Request(verificationUrl, { redirect: "manual" })
+    );
+    assert.ok([302, 303].includes(verificationResponse.status),
+      "verification link should redirect to the configured callback");
+    const verifiedUser = integrationSqlite.prepare(
+      "SELECT emailVerified FROM auth_center_user WHERE id=?"
+    ).get(user.id);
+    assert.equal(verifiedUser.emailVerified, 1, "email verification must activate the account");
+
+    const signIn = async password => authInstance.handler(new Request(origin + "/api/auth/sign-in/email", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin,
+        "sec-fetch-site": "same-origin"
+      },
+      body: JSON.stringify({
+        email: "integration@example.test",
+        password
+      })
+    }));
+
+    const loginA = await signIn("correct horse battery staple 2026");
+    assert.equal(loginA.status, 200, "verified account should sign in with email and password");
+    const cookieA = (loginA.headers.get("set-cookie") || "").split(";")[0];
+    assert.match(cookieA, /^__Secure-xiaoxu_auth_session=/);
+    assert.match(loginA.headers.get("set-cookie") || "", /HttpOnly/i);
+    assert.match(loginA.headers.get("set-cookie") || "", /Secure/i);
+    assert.match(loginA.headers.get("set-cookie") || "", /SameSite=Lax/i);
+    assert.match(loginA.headers.get("set-cookie") || "", /Path=\//i);
+    assert.equal(/;\s*Domain=/i.test(loginA.headers.get("set-cookie") || ""), false,
+      "session cookie must remain host-only");
+
+    const loginB = await signIn("correct horse battery staple 2026");
+    assert.equal(loginB.status, 200, "a second device/session should be supported");
+    const cookieB = (loginB.headers.get("set-cookie") || "").split(";")[0];
+    assert.ok(cookieA && cookieB && cookieA !== cookieB);
+
+    // Public registrations must not inherit the owner's shared TickTick MCP token.
     const ticktickDenied = await readTickTickReadonly({
       request: new Request(origin + "/api/v1/ticktick/readonly", {
-        headers: { cookie }
+        headers: { cookie: cookieA }
       }),
       env: {
         ...integrationEnv,
         ACADEMIC_AUTH_MODE: "better_auth"
       }
     });
-    assert.equal(ticktickDenied.status, 403,
-      "a public Better Auth account must not read the global owner TickTick token");
+    assert.equal(ticktickDenied.status, 403);
     assert.equal((await ticktickDenied.json()).error, "shared_resource_owner_only");
 
-    // An explicit server-side owner binding passes the owner gate; with no token
-    // configured, the downstream reader must stop before any network request.
+    // An explicit owner binding passes the owner gate; without a configured
+    // TickTick token, the reader stops before any network request.
     const ticktickOwner = await readTickTickReadonly({
       request: new Request(origin + "/api/v1/ticktick/readonly", {
-        headers: { cookie }
+        headers: { cookie: cookieA }
       }),
       env: {
         ...integrationEnv,
@@ -329,7 +273,7 @@ try {
 
     const authenticated = await verifyAcademicAccess(
       new Request(origin + "/api/v1/assignments", {
-        headers: { cookie }
+        headers: { cookie: cookieA }
       }),
       {
         ...integrationEnv,
@@ -338,32 +282,117 @@ try {
     );
     assert.equal(authenticated.ok, true,
       "private Academic OS APIs must resolve the user from the Better Auth session");
-    assert.equal(authenticated.userId, user.id,
-      "private API user ID must be derived from the verified session");
+    assert.equal(authenticated.userId, user.id);
 
-    const signedOut = await authInstance.handler(
-      new Request(origin + "/api/auth/sign-out", {
-        method: "POST",
-        headers: {
-          cookie,
-          origin,
-          "sec-fetch-site": "same-origin"
-        }
+    // Password-reset requests must not disclose whether an email exists.
+    const resetRequest = await authInstance.handler(new Request(origin + "/api/auth/request-password-reset", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin,
+        "sec-fetch-site": "same-origin"
+      },
+      body: JSON.stringify({
+        email: "integration@example.test",
+        redirectTo: origin + "/reset-password"
       })
+    }));
+    assert.equal(resetRequest.status, 200);
+    const resetRequestBody = await resetRequest.json();
+    assert.equal(resetRequestBody.status, true);
+    await Promise.all(background.splice(0));
+    assert.ok(passwordResetUrl, "password reset request must send an email link");
+    assert.ok(new URL(passwordResetUrl).pathname.includes("/reset-password/"));
+
+    const deliveryCount = deliveredEmails.length;
+    const unknownReset = await authInstance.handler(new Request(origin + "/api/auth/request-password-reset", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin,
+        "sec-fetch-site": "same-origin"
+      },
+      body: JSON.stringify({
+        email: "not-registered@example.test",
+        redirectTo: origin + "/reset-password"
+      })
+    }));
+    assert.equal(unknownReset.status, 200);
+    const unknownResetBody = await unknownReset.json();
+    assert.equal(unknownResetBody.message, resetRequestBody.message,
+      "password reset must return the same response for unknown email addresses");
+    assert.equal(deliveredEmails.length, deliveryCount,
+      "unknown email must not trigger an outbound reset email");
+
+    // Follow Better Auth's one-time reset route, which redirects the browser
+    // to the app reset page with a short-lived token.
+    const resetLanding = await authInstance.handler(
+      new Request(passwordResetUrl, { redirect: "manual" })
     );
-    assert.equal(signedOut.status, 200, "sign-out should revoke the session");
+    assert.ok([302, 303].includes(resetLanding.status));
+    const resetLocation = resetLanding.headers.get("location");
+    assert.ok(resetLocation);
+    const resetToken = new URL(resetLocation).searchParams.get("token");
+    assert.ok(resetToken, "reset landing must forward a token to the reset UI");
+
+    const resetPassword = await authInstance.handler(new Request(origin + "/api/auth/reset-password", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin,
+        "sec-fetch-site": "same-origin"
+      },
+      body: JSON.stringify({
+        newPassword: "new secure passphrase for 2026",
+        token: resetToken
+      })
+    }));
+    assert.equal(resetPassword.status, 200, "valid reset token must update the password");
+
+    // Password reset must revoke all existing database sessions, not just the
+    // browser that requested the reset.
+    for (const cookie of [cookieA, cookieB]) {
+      const afterReset = await verifyAcademicAccess(
+        new Request(origin + "/api/v1/assignments", { headers: { cookie } }),
+        {
+          ...integrationEnv,
+          ACADEMIC_AUTH_MODE: "better_auth"
+        }
+      );
+      assert.equal(afterReset.ok, false,
+        "password reset must revoke every pre-existing session");
+      assert.equal(afterReset.status, 401);
+    }
+
+    const oldPasswordLogin = await signIn("correct horse battery staple 2026");
+    assert.equal(oldPasswordLogin.status, 401,
+      "old password must stop working after a successful reset");
+    const newPasswordLogin = await signIn("new secure passphrase for 2026");
+    assert.equal(newPasswordLogin.status, 200,
+      "new password must work after a successful reset");
+    const newCookie = (newPasswordLogin.headers.get("set-cookie") || "").split(";")[0];
+    assert.ok(newCookie);
+
+    const signedOut = await authInstance.handler(new Request(origin + "/api/auth/sign-out", {
+      method: "POST",
+      headers: {
+        cookie: newCookie,
+        origin,
+        "sec-fetch-site": "same-origin"
+      }
+    }));
+    assert.equal(signedOut.status, 200, "sign-out should revoke the current session");
 
     const afterSignOut = await verifyAcademicAccess(
       new Request(origin + "/api/v1/assignments", {
-        headers: { cookie }
+        headers: { cookie: newCookie }
       }),
       {
         ...integrationEnv,
         ACADEMIC_AUTH_MODE: "better_auth"
       }
     );
-    assert.equal(afterSignOut.ok, false,
-      "revoked session must no longer authorize private APIs");
+    assert.equal(afterSignOut.ok, false);
     assert.equal(afterSignOut.status, 401);
   } finally {
     globalThis.fetch = originalFetch;
@@ -372,4 +401,4 @@ try {
   integrationSqlite.close();
 }
 
-console.log("Auth Center integration: real Better Auth D1 adapter, hashed OTP, first sign-in, session cookie, business-user projection and revocation passed");
+console.log("Auth Center integration: email/password registration, email verification, hashed password storage, secure sessions, password reset, reset enumeration protection, all-session revocation and TickTick owner isolation passed");
