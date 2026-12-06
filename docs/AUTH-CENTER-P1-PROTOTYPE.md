@@ -46,8 +46,9 @@
 已增加手动工作流 `.github/workflows/auth-center-staging-d1.yml`，但不会自动运行，也不会创建数据库。
 
 1. 在 Cloudflare 中单独创建 D1，名称必须是 `dorm-os-auth-staging`，不要复用 Pages 生产 D1。
-2. 从分支 `research/auth-center-yuvix-better-auth` 手动运行 **Prepare Auth Center staging D1**，填写该数据库 UUID，并明确勾选确认。
-3. 工作流会核对 Cloudflare D1 UUID、精确数据库名称和 Pages 当前生产绑定，拒绝生产数据库。
+2. 在 GitHub 配置变量 `AUTH_CENTER_STAGING_DATABASE_ID`，填入该 staging D1 UUID；为 `auth-center-staging` Environment 配置 Cloudflare API 凭据，并建议设置 Required reviewers。
+3. PR 审查期间，只有仓库所有者 `07xh` 添加 `auth-center-staging-approved` 标签才会触发 staging 工作流；也可在工作流进入默认分支后通过手动 dispatch 执行，并再次勾选确认。
+4. 工作流会核对 Cloudflare D1 UUID、精确数据库名称和 Pages 当前生产绑定，拒绝生产数据库。
 4. 仅当 staging 数据库为空时执行 `0001_academic_core.sql`；仅当 Auth Center 表全部缺失时执行 `0022_academic_auth_center_better_auth.sql`。
 5. 遇到部分表或未知结构会停止并要求人工核对；完成后检查必需列、外键和 SQLite 完整性。
 
