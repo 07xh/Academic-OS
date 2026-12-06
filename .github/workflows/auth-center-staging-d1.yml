@@ -1,6 +1,9 @@
-name: Prepare Auth Center staging D1 (manual only)
+name: Prepare Auth Center staging D1 (explicit approval only)
 
 on:
+  pull_request:
+    types: [labeled]
+    branches: [main]
   workflow_dispatch:
     inputs:
       staging_database_id:
@@ -22,9 +25,20 @@ concurrency:
 
 jobs:
   prepare:
-    if: ${{ github.repository == '07xh/Academic-OS' && github.ref == 'refs/heads/research/auth-center-yuvix-better-auth' && inputs.approve_staging_schema }}
+    if: >-
+      ${{ github.repository == '07xh/Academic-OS' &&
+          github.actor == '07xh' &&
+          (
+            (github.event_name == 'pull_request' &&
+             github.event.pull_request.head.repo.full_name == github.repository &&
+             github.event.label.name == 'auth-center-staging-approved') ||
+            (github.event_name == 'workflow_dispatch' &&
+             github.ref == 'refs/heads/research/auth-center-yuvix-better-auth' &&
+             inputs.approve_staging_schema)
+          ) }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    environment: auth-center-staging
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,5 +50,5 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          AUTH_CENTER_STAGING_DATABASE_ID: ${{ inputs.staging_database_id }}
+          AUTH_CENTER_STAGING_DATABASE_ID: ${{ github.event_name == 'pull_request' && vars.AUTH_CENTER_STAGING_DATABASE_ID || inputs.staging_database_id }}
         run: node scripts/ensure-auth-center-staging.mjs
