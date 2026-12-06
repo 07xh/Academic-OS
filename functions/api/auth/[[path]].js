@@ -1,7 +1,7 @@
 import {
   AuthCenterConfigurationError,
   createAuthCenter
-} from "../../../../lib/academic-auth-center.mjs";
+} from "../../../lib/academic-auth-center.mjs";
 
 const json = (body, status = 503) => new Response(JSON.stringify(body), {
   status,
