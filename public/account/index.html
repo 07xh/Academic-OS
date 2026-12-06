@@ -61,6 +61,11 @@ footer a{color:var(--xu-muted);text-decoration:none}
     <button class="link" id="toSignup" type="button">创建账户</button>
     <button class="link" id="toForgot" type="button">忘记密码？</button>
   </div>
+  <section id="signedIn" hidden>
+    <p class="sub">当前已登录校序账户</p>
+    <p id="signedInEmail" aria-live="polite"></p>
+    <button class="primary" id="signOut" type="button">退出当前账户</button>
+  </section>
   <div id="message" role="status" aria-live="polite"></div>
   <footer><a href="/">返回校序首页</a> · 邮箱是唯一登录标识</footer>
 </main>
@@ -69,6 +74,7 @@ footer a{color:var(--xu-muted);text-decoration:none}
   const $ = id => document.getElementById(id);
   const form = $("accountForm");
   const message = $("message");
+  const signedIn = $("signedIn");
   let mode = "signin";
   const setMessage = (text,state="") => {
     message.textContent = text;
@@ -125,6 +131,41 @@ footer a{color:var(--xu-muted);text-decoration:none}
   }
   $("toSignup").addEventListener("click", () => setMode("signup"));
   $("toForgot").addEventListener("click", () => setMode("forgot"));
+  $("signOut").addEventListener("click", async () => {
+    const button = $("signOut");
+    button.disabled = true;
+    try {
+      const response = await fetch("/api/auth/sign-out", {
+        method:"POST",credentials:"same-origin",cache:"no-store",
+        headers:{"content-type":"application/json","accept":"application/json"},
+        body:"{}"
+      });
+      if (!response.ok) throw new Error("退出失败，请稍后重试。");
+      signedIn.hidden = true;
+      form.hidden = false;
+      $("links").hidden = false;
+      setMessage("已退出当前账户。","ok");
+    } catch (error) {
+      setMessage(error?.message || "退出失败，请稍后重试。","error");
+    } finally {
+      button.disabled = false;
+    }
+  });
+  async function showCurrentSession() {
+    try {
+      const response = await fetch("/api/auth/get-session", {
+        method:"GET",credentials:"same-origin",cache:"no-store",
+        headers:{"accept":"application/json"}
+      });
+      if (!response.ok) return;
+      const payload = await response.json();
+      if (!payload?.user?.id || !payload?.session?.id) return;
+      $("signedInEmail").textContent = payload.user.email || "已登录账户";
+      form.hidden = true;
+      $("links").hidden = true;
+      signedIn.hidden = false;
+    } catch { /* Login and registration remain available when session check is offline. */ }
+  }
   form.addEventListener("submit", async event => {
     event.preventDefault();
     const email = $("email").value.trim().toLowerCase();
@@ -175,6 +216,7 @@ footer a{color:var(--xu-muted);text-decoration:none}
   setMode("signin");
   if (params.get("verified") === "1") setMessage("邮箱验证成功，现在可以使用邮箱和密码登录。","ok");
   if (params.get("reset") === "success") setMessage("密码已重置，请使用新密码登录。","ok");
+  void showCurrentSession();
 })();
 </script>
 </body>
