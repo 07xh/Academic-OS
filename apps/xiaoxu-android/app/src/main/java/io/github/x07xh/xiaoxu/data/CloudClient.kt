@@ -24,8 +24,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private const val BASE = "https://dorm-os-dk9.pages.dev"
-private const val COOKIE_NAME = "__Host-xiaoxu_session"
-private const val KEY_ALIAS = "xiaoxu_owner_cookie_aes_v1"
+private const val COOKIE_NAME = "__Secure-xiaoxu_auth_session"
+private const val SESSION_TTL_SECONDS = 7L * 24L * 60L * 60L
+private const val KEY_ALIAS = "xiaoxu_auth_center_cookie_aes_v1"
 
 /** AI output is an unsaved suggestion, never an official assignment or completion. */
 data class TaskBreakdownAiSuggestion(
@@ -108,7 +109,7 @@ data class CloudUiState(
 
 /** Keystore-encrypted token for the existing owner login, never a school credential. */
 private class SessionStore(context: Context) {
-    private val prefs = context.applicationContext.getSharedPreferences("xiaoxu_owner_v1", Context.MODE_PRIVATE)
+    private val prefs = context.applicationContext.getSharedPreferences("xiaoxu_auth_center_v1", Context.MODE_PRIVATE)
     private fun key(): SecretKey {
         val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (store.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
@@ -121,7 +122,7 @@ private class SessionStore(context: Context) {
         }.generateKey()
     }
     fun save(token: String, expiresAt: String) {
-        require(Regex("^[A-Za-z0-9_-]{43}$").matches(token))
+        require(Regex("^[A-Za-z0-9_-]{20,256}$").matches(token))
         val end = Instant.parse(expiresAt).toEpochMilli()
         require(end > System.currentTimeMillis())
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -142,7 +143,7 @@ private class SessionStore(context: Context) {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
             String(cipher.doFinal(data), Charsets.UTF_8)
-                .takeIf { Regex("^[A-Za-z0-9_-]{43}$").matches(it) }
+                .takeIf { Regex("^[A-Za-z0-9_-]{20,256}$").matches(it) }
         } catch (_: Exception) {
             clear()
             null
@@ -218,7 +219,13 @@ class CloudClient(context: Context) {
             val sessionCookie = conn.headerFields.entries
                 .firstOrNull { it.key?.equals("Set-Cookie", ignoreCase = true) == true }
                 ?.value?.firstOrNull { it.startsWith(COOKIE_NAME + "=") }
-            HttpResult(code, JSONObject(String(bytes, Charsets.UTF_8)), sessionCookie)
+            val responseText = String(bytes, Charsets.UTF_8).trim()
+            val responseJson = if (responseText.isBlank() || responseText == "null") {
+                JSONObject()
+            } else {
+                JSONObject(responseText)
+            }
+            HttpResult(code, responseJson, sessionCookie)
         } finally { conn.disconnect() }
     }
 
@@ -317,18 +324,20 @@ class CloudClient(context: Context) {
         }
         try {
             val auth = withContext(Dispatchers.IO) {
-                request("/api/v1/auth/me", authenticated = true)
+                request("/api/auth/get-session", authenticated = true)
             }
             if (epoch != sessionEpoch || snapshotRead != privateSnapshotReadId) return
-            if (auth.code == 401) {
+            val sessionPayload = auth.json.optJSONObject("session")
+            val userPayload = auth.json.optJSONObject("user")
+            if (auth.code == 401 || (auth.code == 200 && userPayload == null)) {
                 sessionEpoch++
-                session.clear()
-                state = clearAccountSnapshots().copy(authenticated = false, authMessage = "会话过期，请重新连接",
+                withContext(Dispatchers.IO) { session.clear() }
+                state = clearAccountSnapshots().copy(authenticated = false, authMessage = "会话过期，请重新登录",
                     tasks = emptyList(), platforms = emptyList(),
                     secondClass = null, secondClassError = null, secondClassBusy = false)
                 return
             }
-            if (auth.code != 200 || !auth.json.optBoolean("authenticated")) {
+            if (auth.code != 200 || userPayload == null) {
                 // An explicit authorization denial must not leave private snapshots
                 // visible under a falsely disconnected account.
                 sessionEpoch++
@@ -340,7 +349,14 @@ class CloudClient(context: Context) {
                 )
                 return
             }
-            state = state.copy(ownerId = auth.json.optString("ownerId").takeIf { it.isNotBlank() })
+            val refreshedExpiry = sessionPayload?.optString("expiresAt")
+                ?.takeIf { it.isNotBlank() }
+            if (refreshedExpiry != null) {
+                withContext(Dispatchers.IO) {
+                    session.load()?.let { session.save(it, refreshedExpiry) }
+                }
+            }
+            state = state.copy(ownerId = userPayload.optString("id").takeIf { it.isNotBlank() })
         } catch (_: Exception) {
             if (epoch == sessionEpoch && snapshotRead == privateSnapshotReadId)
                 state = state.copy(privateError = "网络或登录服务异常，无法验证云端会话")
@@ -627,29 +643,69 @@ class CloudClient(context: Context) {
         schoolSyncBusyProvider = null, schoolSyncResultProvider = null, schoolSyncMessage = null
     )
 
-    suspend fun signIn(passphrase: String): Boolean {
-        if (passphrase.isBlank() || state.signingIn) return false
+    suspend fun signUp(name: String, email: String, password: String): Boolean {
+        val normalizedEmail = email.trim().lowercase()
+        if (state.signingIn || name.isBlank() || normalizedEmail.isBlank() ||
+            password.length !in 12..128) {
+            state = state.copy(authMessage = "请填写姓名、有效邮箱，并设置至少 12 位密码")
+            return false
+        }
         state = state.copy(signingIn = true)
         return try {
             val r = withContext(Dispatchers.IO) {
-                request("/api/v1/auth/login", "POST",
-                    JSONObject().put("passphrase", passphrase).put("durationDays", 7))
+                request("/api/auth/sign-up/email", "POST",
+                    JSONObject()
+                        .put("name", name.trim().take(80))
+                        .put("email", normalizedEmail)
+                        .put("password", password)
+                        .put("callbackURL", BASE + "/account/?verified=1"))
             }
-            if (r.code != 200 || !r.json.optBoolean("authenticated")) {
+            if (r.code != 200) {
                 state = state.copy(authMessage = when (r.code) {
-                    401 -> "校序口令不正确"
-                    429 -> "尝试次数过多，请稍后重试"
-                    503 -> "云端登录服务不可用"
+                    400, 422 -> "注册信息无效，请检查邮箱和密码"
+                    429 -> "注册请求过于频繁，请稍后重试"
+                    503 -> "注册服务暂不可用"
+                    else -> "注册失败，HTTP " + r.code
+                })
+                false
+            } else {
+                state = state.copy(authMessage =
+                    "注册请求已提交。如果邮箱可用，请查收验证邮件；验证完成后再登录。")
+                true
+            }
+        } catch (_: Exception) {
+            state = state.copy(authMessage = "注册服务暂不可用，请检查网络后重试")
+            false
+        } finally { state = state.copy(signingIn = false) }
+    }
+
+    suspend fun signIn(email: String, password: String): Boolean {
+        val normalizedEmail = email.trim().lowercase()
+        if (normalizedEmail.isBlank() || password.isBlank() || state.signingIn) return false
+        state = state.copy(signingIn = true)
+        return try {
+            val r = withContext(Dispatchers.IO) {
+                request("/api/auth/sign-in/email", "POST",
+                    JSONObject()
+                        .put("email", normalizedEmail)
+                        .put("password", password)
+                        .put("callbackURL", BASE + "/account/?verified=1"))
+            }
+            if (r.code != 200) {
+                state = state.copy(authMessage = when (r.code) {
+                    401 -> "邮箱或密码不正确"
+                    403 -> "请先验证邮箱，再登录校序"
+                    429 -> "登录尝试过多，请稍后重试"
+                    503 -> "云端登录服务暂不可用"
                     else -> "登录失败，HTTP " + r.code
                 })
                 false
             } else {
-                val token = Regex("^" + COOKIE_NAME + "=([A-Za-z0-9_-]{43})(?:;|$)")
+                val token = Regex("^" + COOKIE_NAME + "=([A-Za-z0-9_-]{20,256})(?:;|$)")
                     .find(r.cookie ?: "")?.groupValues?.get(1)
                     ?: throw IllegalStateException("missing_cookie")
-                withContext(Dispatchers.IO) {
-                    session.save(token, r.json.getString("expiresAt"))
-                }
+                val expiry = java.time.Instant.now().plusSeconds(SESSION_TTL_SECONDS).toString()
+                withContext(Dispatchers.IO) { session.save(token, expiry) }
                 sessionEpoch++
                 state = clearAccountSnapshots().copy(
                     authenticated = true, authMessage = "校序云端连接成功",
@@ -660,6 +716,38 @@ class CloudClient(context: Context) {
             }
         } catch (_: Exception) {
             state = state.copy(authMessage = "连接失败，请检查网络、登录配置或登录响应")
+            false
+        } finally { state = state.copy(signingIn = false) }
+    }
+
+    suspend fun requestPasswordReset(email: String): Boolean {
+        val normalizedEmail = email.trim().lowercase()
+        if (normalizedEmail.isBlank() || state.signingIn) {
+            state = state.copy(authMessage = "请先填写注册邮箱")
+            return false
+        }
+        state = state.copy(signingIn = true)
+        return try {
+            val r = withContext(Dispatchers.IO) {
+                request("/api/auth/request-password-reset", "POST",
+                    JSONObject()
+                        .put("email", normalizedEmail)
+                        .put("redirectTo", BASE + "/reset-password/"))
+            }
+            if (r.code == 200) {
+                state = state.copy(authMessage =
+                    "如果该邮箱已注册，校序会发送密码重置链接。请检查收件箱。")
+                true
+            } else {
+                state = state.copy(authMessage = when (r.code) {
+                    429 -> "请求过于频繁，请稍后重试"
+                    503 -> "密码找回服务暂不可用"
+                    else -> "暂时无法发送重置邮件，HTTP " + r.code
+                })
+                false
+            }
+        } catch (_: Exception) {
+            state = state.copy(authMessage = "密码找回服务暂不可用，请稍后重试")
             false
         } finally { state = state.copy(signingIn = false) }
     }
@@ -738,7 +826,7 @@ class CloudClient(context: Context) {
         state = clearAccountSnapshots()
         try {
             withContext(Dispatchers.IO) {
-                request("/api/v1/auth/logout", "POST", JSONObject(), authenticated = true)
+                request("/api/auth/sign-out", "POST", JSONObject(), authenticated = true)
             }
         } catch (_: Exception) { /* Always clear local token even if offline. */ }
         session.clear()
