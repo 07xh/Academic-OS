@@ -49,6 +49,7 @@
 |---|---|
 | `AUTH_CENTER_ENABLED` | 只有值为 `true` 才启用 Auth Center |
 | `ACADEMIC_AUTH_MODE` | 仅在完成隔离验收后设置为 `better_auth` |
+| `ACADEMIC_SHARED_RESOURCE_OWNER_ID` | Better Auth 模式下唯一允许读取现有全局 TickTick MCP Token 的用户 ID；未设置时所有新账户均被拒绝 |
 | `ACADEMIC_DB` | 现有 D1 binding |
 | `BETTER_AUTH_SECRET` | 至少 32 字符的高熵 Secret |
 | `BETTER_AUTH_URL` | staging 的规范 HTTPS origin |
@@ -64,7 +65,7 @@
 - D1 中 OTP 使用 hashed storage；Better Auth 默认 session 表存储 session token 字段。它与旧 owner 会话仅保存 Token Hash 的方式不同。**这正是为什么当前只做独立原型，不切生产**；下一步需要评估 Better Auth session token 的数据库暴露风险、轮换与撤销行为。
 - Rate limit 使用 D1 持久化存储，IP 来源仅信任 Cloudflare 设置的 `CF-Connecting-IP`。
 - 不启用跨域 Cookie，不关闭 CSRF/Origin 检查，不接受任意回调 URL。
-- TickTick 仍使用全局 `TICKTICK_MCP_TOKEN`，公开注册后不能开放给所有用户；在每用户独立授权完成前，业务端必须限制原所有者。
+- TickTick 仍使用全局 `TICKTICK_MCP_TOKEN`。已在 Better Auth 模式下增加服务端所有者白名单：只有会话 userId 与 `ACADEMIC_SHARED_RESOURCE_OWNER_ID` 完全一致才可读取；未设置时全部拒绝。完成每用户独立授权前，不得向其他公开注册账户开放。
 - 目前未实现 Android 登录界面、设备管理 UI、账户绑定、生产邮件域名验证和生产迁移。
 
 ## 验收命令
