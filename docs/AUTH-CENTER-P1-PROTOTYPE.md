@@ -21,18 +21,18 @@
 | `migrations/0022_academic_auth_center_better_auth.sql` | 独立的 auth_center_* 表 |
 | `scripts/xiaoxu-auth-center-tests.mjs` | SQLite 迁移、邮件 Provider、默认关闭和隔离模式测试 |
 
-## 账户行为（遵循已确认的 email 登录方式）
+## 账户行为（已确认：邮箱 + 密码）
 
-本原型采用**无密码邮箱验证码登录**：
+账户唯一登录标识为邮箱；不提供邮箱验证码免密登录。
 
-1. 客户端请求 `POST /api/auth/email-otp/send-verification-otp`，body 为 `{ "email": "...", "type": "sign-in" }`。
-2. Better Auth 生成 6 位验证码，5 分钟过期，最多 5 次验证尝试。
-3. OTP 以哈希形式存储；每个 OTP 发送端点每分钟最多 3 次。
-4. 客户端请求 `POST /api/auth/sign-in/email-otp`，body 为 `{ "email": "...", "otp": "..." }`。
-5. 第一次成功验证会自动创建公开账户；已存在账户则建立新会话。邮箱由 OTP 持有证明。
-6. 当前邮箱丢失后的账户恢复，依赖邮箱服务商的邮箱账户恢复，再通过同一 OTP 登录流程恢复校序会话。本原型不引入无意义的密码重置流程。
+1. 注册：客户端调用 `POST /api/auth/sign-up/email`，提交 `name`、`email`、`password`。密码长度为 12–128 个字符，使用 Better Auth 默认 Scrypt 哈希，不存储明文。
+2. 邮箱验证：注册后自动发送一次性验证链接；链接有效期 1 小时。邮箱未验证前不能建立登录 Session。验证邮件可以通过登录时再次触发发送。
+3. 登录：客户端调用 `POST /api/auth/sign-in/email`，提交邮箱和密码。只有邮箱已验证的账户才能获得 Session。
+4. 忘记密码：客户端调用 `POST /api/auth/request-password-reset`。不论邮箱是否存在，接口均返回相同的成功响应，避免账户枚举。真实账户会收到一次性重置链接。
+5. 重置密码：邮件链接先经过 Better Auth 的 `GET /api/auth/reset-password/:token`，再跳转到前端重置页；前端提交 `POST /api/auth/reset-password`，设置新密码。重置链接有效期 30 分钟，成功后撤销该用户的全部既有数据库 Session。
+6. 退出登录：`POST /api/auth/sign-out` 撤销当前 Session。私有业务 API 每次都从 D1 验证 Session，不使用 Cookie Cache。
 
-其他常用端点由 Better Auth 提供：`GET /api/auth/get-session`、`POST /api/auth/sign-out`。API 细节以 Better Auth 1.7.29 官方 Email OTP 文档为准。
+敏感端点均启用 D1 持久化限流：注册、登录、邮箱验证、重置邮件和重置提交分别设置更严格的路径级规则。密码不要求不必要的字符组合规则，建议用户使用唯一的长密码。
 
 ## D1 数据映射
 
