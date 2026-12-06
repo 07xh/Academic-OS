@@ -49,8 +49,8 @@
 2. 在 GitHub 配置变量 `AUTH_CENTER_STAGING_DATABASE_ID`，填入该 staging D1 UUID；为 `auth-center-staging` Environment 配置 Cloudflare API 凭据，并建议设置 Required reviewers。
 3. PR 审查期间，只有仓库所有者 `07xh` 添加 `auth-center-staging-approved` 标签才会触发 staging 工作流；也可在工作流进入默认分支后通过手动 dispatch 执行，并再次勾选确认。
 4. 工作流会核对 Cloudflare D1 UUID、精确数据库名称和 Pages 当前生产绑定，拒绝生产数据库。
-4. 仅当 staging 数据库为空时执行 `0001_academic_core.sql`；仅当 Auth Center 表全部缺失时执行 `0022_academic_auth_center_better_auth.sql`。
-5. 遇到部分表或未知结构会停止并要求人工核对；完成后检查必需列、外键和 SQLite 完整性。
+5. 仅当 staging 数据库为空时执行 `0001_academic_core.sql`；仅当 Auth Center 表全部缺失时执行 `0022_academic_auth_center_better_auth.sql`。
+6. 遇到部分表或未知结构会停止并要求人工核对；完成后检查必需列、外键和 SQLite 完整性。
 
 该工作流只初始化 staging 数据库结构，不读取用户行、不导入生产数据、不修改 Pages 绑定、不部署网站，也不配置任何 Secret。
 
@@ -74,12 +74,12 @@
 
 ## 安全与兼容限制
 
-- Better Auth 使用 Secure、HttpOnly、SameSite=Lax 的 `__Host-xiaoxu_auth_session` Cookie。
+- Better Auth 使用 Secure、HttpOnly、SameSite=Lax 的 `__Secure-xiaoxu_auth_session` Cookie。
 - D1 中 OTP 使用 hashed storage；Better Auth 默认 session 表存储 session token 字段。它与旧 owner 会话仅保存 Token Hash 的方式不同。**这正是为什么当前只做独立原型，不切生产**；下一步需要评估 Better Auth session token 的数据库暴露风险、轮换与撤销行为。
 - Rate limit 使用 D1 持久化存储，IP 来源仅信任 Cloudflare 设置的 `CF-Connecting-IP`。
 - 不启用跨域 Cookie，不关闭 CSRF/Origin 检查，不接受任意回调 URL。
 - TickTick 仍使用全局 `TICKTICK_MCP_TOKEN`。已在 Better Auth 模式下增加服务端所有者白名单：只有会话 userId 与 `ACADEMIC_SHARED_RESOURCE_OWNER_ID` 完全一致才可读取；未设置时全部拒绝。完成每用户独立授权前，不得向其他公开注册账户开放。
-- 目前未实现 Android 登录界面、设备管理 UI、账户绑定、生产邮件域名验证和生产迁移。
+- 目前未实现 Web/Android 登录界面、设备管理 UI、账户绑定、生产邮件域名验证和生产迁移。
 
 ## 验收命令
 
