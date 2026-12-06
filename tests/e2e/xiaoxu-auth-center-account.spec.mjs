@@ -67,13 +67,13 @@ test('email registration, password sign-in and workspace session handoff', async
   await page.locator('#email').fill(EMAIL);
   await page.locator('#password').fill(PASSWORD);
   await page.locator('#accountForm button[type=submit]').click();
-  await expect(page).toHaveURL(/127\\.0\\.0\\.1:4173\\/$/);
+  await expect(page).toHaveURL(url => new URL(url).pathname === '/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('xiaoxu_owner_login_seen'))).toBe('1');
   await page.evaluate(() => window.setPage('profile'));
   await expect(page.locator('[data-owner-auth-entry-title]')).toHaveText('邮箱账户已连接');
 
   await page.locator('[data-owner-auth-open]').click();
-  await expect(page).toHaveURL(/\\/account\\/$/);
+  await expect(page).toHaveURL(url => new URL(url).pathname === '/account/');
   await expect(page.locator('#signedIn')).toBeVisible();
   await expect(page.locator('#signedInEmail')).toHaveText(EMAIL);
   expect(calls.map(call => call.path)).toContain('/api/auth/sign-in/email');
@@ -116,7 +116,7 @@ test('password reset removes the token from the URL and submits only the new pas
     return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
   });
   await page.goto('/reset-password/?token=synthetic-one-time-token');
-  await expect(page).toHaveURL(/\\/reset-password\\/$/);
+  await expect(page).toHaveURL(url => new URL(url).pathname === '/reset-password/');
   await expect.poll(() => page.evaluate(() => location.search)).toBe('');
   await page.locator('#password').fill('synthetic-new-password-2026');
   await page.locator('#confirmPassword').fill('synthetic-new-password-2026');
@@ -126,7 +126,7 @@ test('password reset removes the token from the URL and submits only the new pas
     token: 'synthetic-one-time-token',
     newPassword: 'synthetic-new-password-2026'
   }]);
-  await expect(page).toHaveURL(/\\/account\\/\\?reset=success$/);
+  await expect(page).toHaveURL(url => new URL(url).pathname === '/account/' && new URL(url).searchParams.get('reset') === 'success');
 });
 
 test('existing email session is displayed and sign-out clears the workspace hint', async ({ page }) => {
