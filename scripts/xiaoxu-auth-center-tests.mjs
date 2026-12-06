@@ -195,8 +195,11 @@ try {
 
   try {
     const origin = "https://dorm-os.example";
-    const sendResponse = await authRoute({
-      request: new Request(origin + "/api/auth/email-otp/send-verification-otp", {
+    const authInstance = createAuthCenter(integrationEnv, {
+      waitUntil: promise => background.push(promise)
+    });
+    const sendResponse = await authInstance.handler(
+      new Request(origin + "/api/auth/email-otp/send-verification-otp", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -207,10 +210,8 @@ try {
           email: "integration@example.test",
           type: "sign-in"
         })
-      }),
-      env: integrationEnv,
-      waitUntil: promise => background.push(promise)
-    });
+      })
+    );
     assert.equal(sendResponse.status, 200, "Better Auth should accept a sign-in OTP request");
     await Promise.all(background);
     assert.match(deliveredOtp || "", /^\d{6}$/);
@@ -222,8 +223,8 @@ try {
     assert.equal(storedOtp.value.includes(deliveredOtp), false,
       "hashed OTP must not be stored in plaintext");
 
-    const signInResponse = await authRoute({
-      request: new Request(origin + "/api/auth/sign-in/email-otp", {
+    const signInResponse = await authInstance.handler(
+      new Request(origin + "/api/auth/sign-in/email-otp", {
         method: "POST",
         headers: {
           "content-type": "application/json",
@@ -234,9 +235,8 @@ try {
           email: "integration@example.test",
           otp: deliveredOtp
         })
-      }),
-      env: integrationEnv
-    });
+      })
+    );
     assert.equal(signInResponse.status, 200, "verified OTP should create the first public account");
     const setCookie = signInResponse.headers.get("set-cookie") || "";
     assert.match(setCookie, /__Secure-xiaoxu_auth_session=/,
@@ -277,17 +277,16 @@ try {
     assert.equal(authenticated.userId, user.id,
       "private API user ID must be derived from the verified session");
 
-    const signedOut = await authRoute({
-      request: new Request(origin + "/api/auth/sign-out", {
+    const signedOut = await authInstance.handler(
+      new Request(origin + "/api/auth/sign-out", {
         method: "POST",
         headers: {
           cookie,
           origin,
           "sec-fetch-site": "same-origin"
         }
-      }),
-      env: integrationEnv
-    });
+      })
+    );
     assert.equal(signedOut.status, 200, "sign-out should revoke the session");
 
     const afterSignOut = await verifyAcademicAccess(
