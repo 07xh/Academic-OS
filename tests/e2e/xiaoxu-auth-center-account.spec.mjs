@@ -70,7 +70,7 @@ test('email registration, password sign-in and workspace session handoff', async
   await expect(page).toHaveURL(url => new URL(url).pathname === '/');
   await expect.poll(() => page.evaluate(() => localStorage.getItem('xiaoxu_owner_login_seen'))).toBe('1');
   await page.evaluate(() => window.setPage('profile'));
-  await expect(page.locator('[data-owner-auth-entry-title]')).toHaveText('邮箱账户已连接');
+  await expect(page.locator('[data-owner-auth-entry-title]')).toHaveText('云端已连接');
 
   await page.locator('[data-owner-auth-open]').click();
   await expect(page).toHaveURL(url => new URL(url).pathname === '/account/');
