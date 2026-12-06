@@ -172,12 +172,6 @@
   };
   const render = authenticated => {
     connected = authenticated === true;
-    document.querySelectorAll('[data-owner-auth-open]').forEach(entry => {
-      const label = entry.querySelector('[data-owner-auth-entry-title]');
-      const sub = entry.querySelector('[data-owner-auth-entry-subtitle]');
-      if (label) label.textContent = connected ? '旧版云端已连接' : '旧版所有者会话';
-      if (sub) sub.textContent = connected ? '查看或退出旧版会话' : '兼容旧版 owner-password 模式';
-    });
     const betterAuth = authProvider === 'better_auth';
     if (link) {
       link.textContent = authenticated
