@@ -345,7 +345,8 @@
       const response = await fetch(
         authProvider === 'better_auth' ? '/api/auth/sign-out' : '/api/v1/auth/logout', {
           method:'POST', credentials:'same-origin', cache:'no-store',
-          headers:authProvider === 'better_auth' ? {'content-type':'application/json'} : {}
+          headers:authProvider === 'better_auth' ? {'content-type':'application/json'} : {},
+          body:authProvider === 'better_auth' ? '{}' : undefined
         }
       );
       if (!response.ok) throw Error('logout_failed');
