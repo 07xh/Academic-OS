@@ -78,7 +78,11 @@ footer a{color:var(--xu-muted);text-decoration:none}
       });
       let data = {};
       try { data = await response.json(); } catch {}
-      if (!response.ok) throw new Error("重置链接无效或已过期，请重新申请。");
+      if (!response.ok) throw new Error(response.status === 429
+        ? "提交过于频繁，请稍后重试。"
+        : response.status === 503
+          ? "密码重置服务暂不可用，请稍后重试。"
+          : "重置链接无效或已过期，请重新申请。");
       form.hidden = true;
       setMessage("密码已重置。所有旧设备会话已撤销，请使用新密码登录。","ok");
       setTimeout(() => location.assign("/account/?reset=success"), 1200);
