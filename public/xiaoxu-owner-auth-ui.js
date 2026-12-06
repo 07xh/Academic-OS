@@ -173,6 +173,9 @@
   const render = authenticated => {
     connected = authenticated === true;
     const betterAuth = authProvider === 'better_auth';
+    document.querySelectorAll('.xu-owner-duration-pref, [data-owner-duration-fields]').forEach(node => {
+      node.hidden = betterAuth;
+    });
     if (link) {
       link.textContent = authenticated
         ? (betterAuth ? '邮箱账户已连接' : '旧版云端已连接')
