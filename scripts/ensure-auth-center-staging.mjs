@@ -37,6 +37,17 @@ const REQUIRED_COLUMNS = Object.freeze({
   auth_center_rate_limit: ["id", "key", "count", "lastRequest"]
 });
 
+export function findPagesPreviewBoundD1(project) {
+  if (!project || project.name !== PROJECT) {
+    throw new Error("unexpected_pages_project");
+  }
+  const id = project.deployment_configs?.preview?.d1_databases?.ACADEMIC_DB?.id;
+  if (typeof id !== "string" || !UUID.test(id)) {
+    throw new Error("preview_d1_binding_missing");
+  }
+  return id;
+}
+
 export function classifyAuthCenterStagingCore(tableNames) {
   if (!Array.isArray(tableNames) || tableNames.some(name => typeof name !== "string")) {
     throw new Error("invalid_core_table_list");
@@ -126,6 +137,10 @@ export async function ensureAuthCenterStagingSchema() {
   const productionId = findPagesBoundD1(project);
   if (productionId === databaseId) {
     throw new Error("refuse_production_database");
+  }
+  const previewId = findPagesPreviewBoundD1(project);
+  if (previewId !== databaseId) {
+    throw new Error("staging_database_not_preview_binding");
   }
 
   const listing = await api("accounts/" + account + "/d1/database", token);
