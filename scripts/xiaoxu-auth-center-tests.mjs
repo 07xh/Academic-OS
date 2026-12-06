@@ -147,17 +147,18 @@ class TestD1Statement {
 }
 
 class TestD1Database {
-  constructor(db) {
-    this.db = db;
+  constructor(sqlite) {
+    // Avoid a "db" property: Better Auth also accepts a { db, type } Kysely config.
+    this.sqlite = sqlite;
   }
   prepare(sql) {
-    return new TestD1Statement(this.db, sql);
+    return new TestD1Statement(this.sqlite, sql);
   }
   async batch(statements) {
     return Promise.all(statements.map(statement => statement.all()));
   }
   exec(sql) {
-    this.db.exec(sql);
+    this.sqlite.exec(sql);
     return { count: 0, duration: 0 };
   }
 }
