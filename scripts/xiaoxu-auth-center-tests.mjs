@@ -105,3 +105,208 @@ await assert.rejects(
 );
 
 console.log("Auth Center prototype: additive D1 schema, disabled-by-default route, isolated auth mode and Resend OTP delivery passed");
+
+
+// Integration test the real Better Auth D1 adapter and email-OTP lifecycle
+// using Node's in-memory SQLite with a small D1-compatible test double.
+// No real email, Cloudflare account, or production database is contacted.
+class TestD1Statement {
+  constructor(db, sql, params = []) {
+    this.db = db;
+    this.sql = sql;
+    this.params = params;
+  }
+  bind(...params) {
+    return new TestD1Statement(this.db, this.sql, params);
+  }
+  async all() {
+    const statement = this.db.prepare(this.sql);
+    const results = statement.all(...this.params);
+    const changes = Number(this.db.prepare("SELECT changes() AS value").get().value || 0);
+    const lastRowId = Number(this.db.prepare("SELECT last_insert_rowid() AS value").get().value || 0);
+    return {
+      success: true,
+      results,
+      meta: { changes, last_row_id: lastRowId }
+    };
+  }
+  async first(columnName) {
+    const row = this.db.prepare(this.sql).get(...this.params) ?? null;
+    return columnName && row ? row[columnName] : row;
+  }
+  async run() {
+    const result = this.db.prepare(this.sql).run(...this.params);
+    return {
+      success: true,
+      meta: {
+        changes: Number(result.changes),
+        last_row_id: Number(result.lastInsertRowid || 0)
+      }
+    };
+  }
+}
+
+class TestD1Database {
+  constructor(db) {
+    this.db = db;
+  }
+  prepare(sql) {
+    return new TestD1Statement(this.db, sql);
+  }
+  async batch(statements) {
+    return Promise.all(statements.map(statement => statement.all()));
+  }
+  exec(sql) {
+    this.db.exec(sql);
+    return { count: 0, duration: 0 };
+  }
+}
+
+const integrationSqlite = new DatabaseSync(":memory:");
+try {
+  integrationSqlite.exec("PRAGMA foreign_keys=ON");
+  integrationSqlite.exec("CREATE TABLE academic_users (id TEXT PRIMARY KEY, created_at TEXT NOT NULL)");
+  integrationSqlite.exec(migration);
+  const d1 = new TestD1Database(integrationSqlite);
+  const integrationEnv = {
+    AUTH_CENTER_ENABLED: "true",
+    ACADEMIC_DB: d1,
+    BETTER_AUTH_SECRET: "test-only-secret-value-at-least-32-characters-long",
+    BETTER_AUTH_URL: "https://dorm-os.example",
+    RESEND_API_KEY: "re_test_only_not_a_real_secret",
+    AUTH_EMAIL_FROM: "校序测试 <auth@example.test>"
+  };
+
+  const originalFetch = globalThis.fetch;
+  const background = [];
+  let deliveredOtp = null;
+  globalThis.fetch = async (url, init) => {
+    assert.equal(url, "https://api.resend.com/emails");
+    const body = JSON.parse(init.body);
+    assert.deepEqual(body.to, ["integration@example.test"]);
+    const match = body.text.match(/验证码：(\d{6})/);
+    assert.ok(match, "email body must contain a six-digit OTP");
+    deliveredOtp = match[1];
+    return new Response(JSON.stringify({ id: "test-email-id" }), {
+      status: 200,
+      headers: { "content-type": "application/json" }
+    });
+  };
+
+  try {
+    const origin = "https://dorm-os.example";
+    const sendResponse = await authRoute({
+      request: new Request(origin + "/api/auth/email-otp/send-verification-otp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin,
+          "sec-fetch-site": "same-origin"
+        },
+        body: JSON.stringify({
+          email: "integration@example.test",
+          type: "sign-in"
+        })
+      }),
+      env: integrationEnv,
+      waitUntil: promise => background.push(promise)
+    });
+    assert.equal(sendResponse.status, 200, "Better Auth should accept a sign-in OTP request");
+    await Promise.all(background);
+    assert.match(deliveredOtp || "", /^\d{6}$/);
+
+    const storedOtp = integrationSqlite.prepare(
+      "SELECT value FROM auth_center_verification WHERE identifier LIKE '%integration@example.test%' LIMIT 1"
+    ).get();
+    assert.ok(storedOtp, "OTP verification record must be persisted in D1");
+    assert.equal(storedOtp.value.includes(deliveredOtp), false,
+      "hashed OTP must not be stored in plaintext");
+
+    const signInResponse = await authRoute({
+      request: new Request(origin + "/api/auth/sign-in/email-otp", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin,
+          "sec-fetch-site": "same-origin"
+        },
+        body: JSON.stringify({
+          email: "integration@example.test",
+          otp: deliveredOtp
+        })
+      }),
+      env: integrationEnv
+    });
+    assert.equal(signInResponse.status, 200, "verified OTP should create the first public account");
+    const setCookie = signInResponse.headers.get("set-cookie") || "";
+    assert.match(setCookie, /__Secure-xiaoxu_auth_session=/,
+      "session cookie must use the Secure prefix");
+    assert.match(setCookie, /HttpOnly/i);
+    assert.match(setCookie, /Secure/i);
+    assert.match(setCookie, /SameSite=Lax/i);
+    assert.match(setCookie, /Path=\//i);
+    assert.equal(/;\s*Domain=/i.test(setCookie), false,
+      "session cookie must remain host-only");
+
+    const cookie = setCookie.split(";")[0];
+    const sessionToken = cookie.slice(cookie.indexOf("=") + 1);
+    assert.ok(sessionToken.length > 20, "sign-in must issue a session cookie");
+
+    const user = integrationSqlite.prepare(
+      "SELECT id, email, emailVerified FROM auth_center_user WHERE email=?"
+    ).get("integration@example.test");
+    assert.ok(user, "verified email should create an auth_center_user row");
+    assert.equal(user.emailVerified, 1);
+    const projection = integrationSqlite.prepare(
+      "SELECT id FROM academic_users WHERE id=?"
+    ).get(user.id);
+    assert.equal(projection?.id, user.id,
+      "new Better Auth account must be projected to academic_users");
+
+    const authenticated = await verifyAcademicAccess(
+      new Request(origin + "/api/v1/assignments", {
+        headers: { cookie }
+      }),
+      {
+        ...integrationEnv,
+        ACADEMIC_AUTH_MODE: "better_auth"
+      }
+    );
+    assert.equal(authenticated.ok, true,
+      "private Academic OS APIs must resolve the user from the Better Auth session");
+    assert.equal(authenticated.userId, user.id,
+      "private API user ID must be derived from the verified session");
+
+    const signedOut = await authRoute({
+      request: new Request(origin + "/api/auth/sign-out", {
+        method: "POST",
+        headers: {
+          cookie,
+          origin,
+          "sec-fetch-site": "same-origin"
+        }
+      }),
+      env: integrationEnv
+    });
+    assert.equal(signedOut.status, 200, "sign-out should revoke the session");
+
+    const afterSignOut = await verifyAcademicAccess(
+      new Request(origin + "/api/v1/assignments", {
+        headers: { cookie }
+      }),
+      {
+        ...integrationEnv,
+        ACADEMIC_AUTH_MODE: "better_auth"
+      }
+    );
+    assert.equal(afterSignOut.ok, false,
+      "revoked session must no longer authorize private APIs");
+    assert.equal(afterSignOut.status, 401);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+} finally {
+  integrationSqlite.close();
+}
+
+console.log("Auth Center integration: real Better Auth D1 adapter, hashed OTP, first sign-in, session cookie, business-user projection and revocation passed");
