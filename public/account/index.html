@@ -193,7 +193,8 @@ footer a{color:var(--xu-muted);text-decoration:none}
           email,
           redirectTo:location.origin + "/reset-password/"
         });
-        if (!response.ok) throw new Error(response.status === 429 ? "请求过于频繁，请稍后重试。" : "暂时无法发送重置邮件。");
+        if (!response.ok) throw new Error(response.status === 429 ? "请求过于频繁，请稍后重试。" :
+          response.status === 503 ? "密码找回服务暂不可用。" : "暂时无法发送重置邮件。");
         setMessage("如果该邮箱已注册，密码重置链接将发送到邮箱。","ok");
       } else {
         const {response} = await post("sign-in/email",{
@@ -201,7 +202,8 @@ footer a{color:var(--xu-muted);text-decoration:none}
           callbackURL:location.origin + "/account/?verified=1"
         });
         if (response.status === 403) throw new Error("邮箱尚未验证。请查收验证邮件；如果没有收到，可再次尝试登录以重新发送。");
-        if (!response.ok) throw new Error(response.status === 429 ? "登录尝试过多，请稍后重试。" : "邮箱或密码不正确。");
+        if (!response.ok) throw new Error(response.status === 429 ? "登录尝试过多，请稍后重试。" :
+          response.status === 503 ? "登录服务暂不可用，请稍后重试。" : "邮箱或密码不正确。");
         location.assign("/");
       }
     } catch (error) {
