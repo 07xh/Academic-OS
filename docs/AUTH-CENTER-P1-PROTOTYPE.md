@@ -19,7 +19,11 @@
 | `lib/academic-better-auth-access.mjs` | 通过 Better Auth Session 解析业务 userId |
 | `lib/academic-access.mjs` | 新增显式 `better_auth` 模式，保留旧模式 |
 | `migrations/0022_academic_auth_center_better_auth.sql` | 独立的 auth_center_* 表 |
-| `scripts/xiaoxu-auth-center-tests.mjs` | SQLite 迁移、邮件 Provider、默认关闭和隔离模式测试 |
+| `scripts/xiaoxu-auth-center-tests.mjs` | SQLite 迁移、真实 Better Auth 注册/验证/登录/重置集成测试 |
+| `public/account/index.html` | Web 邮箱登录、注册与找回密码入口 |
+| `public/reset-password/index.html` | Web 邮件链接密码重置表单 |
+| `apps/xiaoxu-android/.../CloudClient.kt` | Android 端邮箱密码认证、加密 Session 持久化与服务端校验 |
+| `apps/xiaoxu-android/.../CloudPanels.kt` | Android 登录、注册、忘记密码交互 |
 
 ## 账户行为（已确认：邮箱 + 密码）
 
