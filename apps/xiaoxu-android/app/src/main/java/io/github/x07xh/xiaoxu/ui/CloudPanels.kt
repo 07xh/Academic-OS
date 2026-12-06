@@ -176,10 +176,23 @@ fun ConnectionsPanel(
             authMode = authMode,
             formError = authFormError,
             onEmailChange = { authEmail = it.take(254) },
-            onPasswordChange = { authPassword = it.take(128) },
-            onPasswordConfirmChange = { authPasswordConfirm = it.take(128) },
+            onPasswordChange = {
+                authPassword = it.take(128)
+                authFormError = if (authMode == "signup" && authPasswordConfirm.isNotEmpty() &&
+                    authPassword != authPasswordConfirm) "两次输入的密码不一致。" else null
+            },
+            onPasswordConfirmChange = {
+                authPasswordConfirm = it.take(128)
+                authFormError = if (authPasswordConfirm.isNotEmpty() &&
+                    authPassword != authPasswordConfirm) "两次输入的密码不一致。" else null
+            },
             onDisplayNameChange = { authDisplayName = it.take(80) },
-            onAuthModeChange = { authMode = it; authFormError = null },
+            onAuthModeChange = {
+                authMode = it
+                authPassword = ""
+                authPasswordConfirm = ""
+                authFormError = null
+            },
             onFormErrorChange = { authFormError = it },
             openLocalSchool = openLocalSchool,
             startSchoolAuthorization = startSchoolAuthorization,
