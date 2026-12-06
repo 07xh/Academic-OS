@@ -5,6 +5,11 @@ import { createAuthCenter, sendAuthOtpEmail } from "../lib/academic-auth-center.
 import { onRequest as authRoute } from "../functions/api/auth/[[path]].js";
 import { verifyAcademicAccess } from "../lib/academic-access.mjs";
 import { onRequestGet as readTickTickReadonly } from "../functions/api/v1/ticktick/readonly.js";
+import {
+  classifyAuthCenterStagingCore,
+  classifyAuthCenterStagingTables,
+  hasAuthCenterStagingColumns
+} from "../scripts/ensure-auth-center-staging.mjs";
 
 const migration = readFileSync(
   new URL("../migrations/0022_academic_auth_center_better_auth.sql", import.meta.url),
@@ -51,6 +56,34 @@ assert.equal(packageJson.dependencies?.["better-auth"], "1.7.29",
   "Better Auth must be pinned to the stable version reviewed for this prototype");
 assert.ok(packageJson.scripts?.check?.includes("xiaoxu-auth-center-tests.mjs"),
   "Auth Center tests must run in the main check suite");
+
+const stagingCore = [
+  "academic_users",
+  "academic_connections",
+  "academic_courses",
+  "academic_assignments",
+  "academic_assignment_sources",
+  "academic_sync_runs",
+  "academic_assignment_events"
+];
+const stagingAuth = [
+  "auth_center_user",
+  "auth_center_session",
+  "auth_center_account",
+  "auth_center_verification",
+  "auth_center_rate_limit"
+];
+assert.equal(classifyAuthCenterStagingCore([]), "empty");
+assert.equal(classifyAuthCenterStagingCore(["academic_users"]), "partial");
+assert.equal(classifyAuthCenterStagingCore(stagingCore), "ready");
+assert.equal(classifyAuthCenterStagingTables([]), "missing");
+assert.equal(classifyAuthCenterStagingTables(stagingAuth.slice(0, 2)), "partial");
+assert.equal(classifyAuthCenterStagingTables(stagingAuth), "ready");
+assert.equal(hasAuthCenterStagingColumns("academic_users", ["id", "created_at"]), true);
+assert.equal(hasAuthCenterStagingColumns("auth_center_user", [
+  "id", "name", "email", "emailVerified", "createdAt", "updatedAt"
+]), true);
+assert.equal(hasAuthCenterStagingColumns("auth_center_user", ["id", "email"]), false);
 
 assert.throws(
   () => createAuthCenter({ AUTH_CENTER_ENABLED: "false" }),
