@@ -61,6 +61,9 @@ assert.match(stagingSetup, /staging_database_not_preview_binding/);
 assert.match(stagingSmoke, /refuse_non_staging_origin/);
 assert.match(stagingSmoke, /\/api\/auth\/get-session/);
 assert.match(stagingSmoke, /provider !== "better_auth"/);
+assert.match(stagingSmoke, /auth-center-smoke@invalid[.]example/);
+assert.match(stagingSmoke, /origin: url[.]origin/);
+assert.match(stagingSmoke, /originProbe[.]status !== 401/);
 
 const stagingCore = [
   "academic_users",
