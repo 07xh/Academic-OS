@@ -108,8 +108,9 @@ function verifyIntegrity(dbName) {
 }
 
 export async function ensureAuthCenterStagingSchema() {
+  const currentRef = String(process.env.GITHUB_REF || "");
   const sourceBranch = process.env.GITHUB_HEAD_REF ||
-    String(process.env.GITHUB_REF || "").replace(/^refs\\/heads\\//, "");
+    (currentRef.startsWith("refs/heads/") ? currentRef.slice("refs/heads/".length) : currentRef);
   if (process.env.GITHUB_REPOSITORY !== "07xh/Academic-OS" ||
       !["research/auth-center-yuvix-better-auth", "main"].includes(sourceBranch)) {
     throw new Error("staging_workflow_branch_not_allowed");
