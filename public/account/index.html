@@ -76,6 +76,8 @@ footer a{color:var(--xu-muted);text-decoration:none}
   };
   const setMode = next => {
     mode = next;
+    $("password").value = "";
+    $("confirmPassword").value = "";
     const signup = mode === "signup";
     const forgot = mode === "forgot";
     $("title").textContent = signup ? "创建账户" : forgot ? "找回密码" : "登录校序";
