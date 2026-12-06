@@ -22,9 +22,9 @@ assert.ok(packageJson.scripts?.check?.includes("xiaoxu-auth-center-tests.mjs"),
   "Auth Center tests must run in the main check suite");
 const accountPage = readFileSync(new URL("../public/account/index.html", import.meta.url), "utf8");
 const resetPage = readFileSync(new URL("../public/reset-password/index.html", import.meta.url), "utf8");
-assert.match(accountPage, /\/api\/auth\/sign-up\/email/);
-assert.match(accountPage, /\/api\/auth\/sign-in\/email/);
-assert.match(accountPage, /\/api\/auth\/request-password-reset/);
+assert.match(accountPage, /post\("sign-up\/email"/);
+assert.match(accountPage, /post\("sign-in\/email"/);
+assert.match(accountPage, /post\("request-password-reset"/);
 assert.match(accountPage, /password\.length < 12/);
 assert.match(resetPage, /\/api\/auth\/reset-password/);
 assert.match(resetPage, /token,newPassword:password/);
