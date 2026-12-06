@@ -70,16 +70,17 @@
 | `RESEND_API_KEY` | Resend API Secret |
 | `AUTH_EMAIL_FROM` | 已验证发信域名的发件人 |
 
-缺少数据库、Secret、URL 或邮件配置时端点 fail closed，返回服务不可用，不会假装验证码已发送。
+缺少数据库、Secret、URL 或邮件配置时端点 fail closed，返回服务不可用，不会假装验证邮件或密码重置邮件已发送。
 
 ## 安全与兼容限制
 
 - Better Auth 使用 Secure、HttpOnly、SameSite=Lax 的 `__Secure-xiaoxu_auth_session` Cookie。
-- D1 中 OTP 使用 hashed storage；Better Auth 默认 session 表存储 session token 字段。它与旧 owner 会话仅保存 Token Hash 的方式不同。**这正是为什么当前只做独立原型，不切生产**；下一步需要评估 Better Auth session token 的数据库暴露风险、轮换与撤销行为。
+- 不再使用 Email OTP。Better Auth 负责密码 Scrypt 哈希、邮箱验证链接与密码重置令牌；默认 session 表存储 session token 字段。它与旧 owner 会话仅保存 Token Hash 的方式不同。**这正是为什么当前只做独立原型，不切生产**；上线前必须评估 Better Auth session token 的数据库暴露风险、轮换与撤销行为。
 - Rate limit 使用 D1 持久化存储，IP 来源仅信任 Cloudflare 设置的 `CF-Connecting-IP`。
 - 不启用跨域 Cookie，不关闭 CSRF/Origin 检查，不接受任意回调 URL。
 - TickTick 仍使用全局 `TICKTICK_MCP_TOKEN`。已在 Better Auth 模式下增加服务端所有者白名单：只有会话 userId 与 `ACADEMIC_SHARED_RESOURCE_OWNER_ID` 完全一致才可读取；未设置时全部拒绝。完成每用户独立授权前，不得向其他公开注册账户开放。
-- 目前未实现 Web/Android 登录界面、设备管理 UI、账户绑定、生产邮件域名验证和生产迁移。
+- 已新增 Web 公共账户入口 `/account/`、密码重置页 `/reset-password/`，Android 云端连接面板已切换为邮箱/密码登录、注册与找回密码。旧 `/login/` owner-password 页面和 `/api/v1/auth/*` 后端继续保留，页面内增加了公共账户入口链接。
+- 仍未实现设备管理 UI、旧 owner 账户自动绑定、生产邮件域名验证和生产迁移。
 
 ## 验收命令
 
