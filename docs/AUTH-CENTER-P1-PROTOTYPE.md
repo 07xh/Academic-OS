@@ -41,6 +41,18 @@
 - 旧 `local-owner-v1` 不会自动绑定到新邮箱身份；旧账户绑定必须在后续阶段通过旧身份已认证的显式流程完成。
 - 所有私有 API 继续只从服务端会话推导 userId，不接受 body、query 或 header 中的 userId。
 
+## staging D1 准备流程
+
+已增加手动工作流 `.github/workflows/auth-center-staging-d1.yml`，但不会自动运行，也不会创建数据库。
+
+1. 在 Cloudflare 中单独创建 D1，名称必须是 `dorm-os-auth-staging`，不要复用 Pages 生产 D1。
+2. 从分支 `research/auth-center-yuvix-better-auth` 手动运行 **Prepare Auth Center staging D1**，填写该数据库 UUID，并明确勾选确认。
+3. 工作流会核对 Cloudflare D1 UUID、精确数据库名称和 Pages 当前生产绑定，拒绝生产数据库。
+4. 仅当 staging 数据库为空时执行 `0001_academic_core.sql`；仅当 Auth Center 表全部缺失时执行 `0022_academic_auth_center_better_auth.sql`。
+5. 遇到部分表或未知结构会停止并要求人工核对；完成后检查必需列、外键和 SQLite 完整性。
+
+该工作流只初始化 staging 数据库结构，不读取用户行、不导入生产数据、不修改 Pages 绑定、不部署网站，也不配置任何 Secret。
+
 ## 必需的 Cloudflare 配置（仅 staging）
 
 以下变量需要在 staging Pages 环境配置；本次没有创建、读取或修改任何 Secrets：
