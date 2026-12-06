@@ -17,6 +17,7 @@
   let chosenDays = initialDays;
   let customMode = !presets.has(initialDays);
   let currentExpiry = null;
+  let authProvider = 'local_owner';
   const link = document.querySelector('[data-owner-session-link]');
   const surface = document.querySelector('[data-owner-auth-surface]');
   const dialog = surface?.tagName === 'DIALOG' ? surface : null;
@@ -177,14 +178,29 @@
       if (label) label.textContent = connected ? '旧版云端已连接' : '旧版所有者会话';
       if (sub) sub.textContent = connected ? '查看或退出旧版会话' : '兼容旧版 owner-password 模式';
     });
+    const betterAuth = authProvider === 'better_auth';
     if (link) {
-      link.textContent = authenticated ? '云端已连接' : '云端登录';
+      link.textContent = authenticated
+        ? (betterAuth ? '邮箱账户已连接' : '旧版云端已连接')
+        : (betterAuth ? '邮箱账户登录' : '旧版所有者会话');
       link.setAttribute('aria-label', authenticated ? '管理本人校序登录' : '登录校序');
       link.dataset.ownerSession = authenticated ? 'connected' : 'disconnected';
     }
-    if (form) form.hidden = authenticated;
+    document.querySelectorAll('[data-owner-auth-open]').forEach(entry => {
+      const label = entry.querySelector('[data-owner-auth-entry-title]');
+      const sub = entry.querySelector('[data-owner-auth-entry-subtitle]');
+      if (label) label.textContent = authenticated
+        ? (betterAuth ? '邮箱账户已连接' : '旧版云端已连接')
+        : (betterAuth ? '邮箱账户登录' : '旧版所有者会话');
+      if (sub) sub.textContent = authenticated
+        ? (betterAuth ? '管理邮箱账户与会话' : '查看或退出旧版会话')
+        : (betterAuth ? '邮箱密码登录、注册与找回' : '兼容旧版 owner-password 模式');
+    });
+    if (form) form.hidden = authenticated || betterAuth;
     if (logout) logout.hidden = !authenticated;
-    if (title) title.textContent = authenticated ? '已登录' : dialog ? '登录校序' : '登录';
+    if (title) title.textContent = authenticated
+      ? (betterAuth ? '邮箱账户已登录' : '旧版已登录')
+      : betterAuth ? '邮箱账户' : dialog ? '旧版所有者登录' : '旧版登录';
     updateDurationUI();
   };
   async function verify({notify = false} = {}) {
@@ -193,6 +209,8 @@
         method:'GET', credentials:'same-origin', cache:'no-store',
         headers:{accept:'application/json'}
       });
+      const payload = await response.json().catch(() => ({}));
+      authProvider = payload?.provider === 'better_auth' ? 'better_auth' : 'local_owner';
       if (!response.ok) {
         currentExpiry = null;
         render(false);
@@ -203,7 +221,6 @@
         if (notify && response.status === 503) report('登录服务尚未启用。');
         return false;
       }
-      const payload = await response.json();
       const verified = payload?.authenticated === true;
       currentExpiry = verified && typeof payload.expiresAt === 'string' ? payload.expiresAt : null;
       render(verified);
@@ -212,7 +229,7 @@
       if (notify && verified) {
         const date = currentExpiry && Number.isFinite(Date.parse(currentExpiry))
           ? new Date(currentExpiry).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'}) : '';
-        report(date ? '当前会话有效至 ' + date + '。修改登录时间将在下次登录时生效。' : '当前设备已登录。');
+        report(date ? '当前会话有效至 ' + date + '。' : '当前设备已登录。');
       }
       return verified;
     } catch {
@@ -228,6 +245,10 @@
     isCustomDuration: () => customMode
   });
   const openDialog = () => {
+    if (authProvider === 'better_auth') {
+      location.assign('/account/');
+      return;
+    }
     if (!dialog || typeof dialog.showModal !== 'function') {
       location.assign('/login/');
       return;
@@ -296,6 +317,7 @@
       if (response.ok) {
         const payload = await response.json().catch(() => ({}));
         currentExpiry = typeof payload.expiresAt === 'string' ? payload.expiresAt : null;
+        authProvider = 'local_owner';
         writeHint(true);
         render(true);
         publishAuthState(true);
@@ -323,9 +345,12 @@
     logout.disabled = true;
     report('正在退出…');
     try {
-      const response = await fetch('/api/v1/auth/logout', {
-        method:'POST', credentials:'same-origin', cache:'no-store'
-      });
+      const response = await fetch(
+        authProvider === 'better_auth' ? '/api/auth/sign-out' : '/api/v1/auth/logout', {
+          method:'POST', credentials:'same-origin', cache:'no-store',
+          headers:authProvider === 'better_auth' ? {'content-type':'application/json'} : {}
+        }
+      );
       if (!response.ok) throw Error('logout_failed');
       writeHint(false);
       currentExpiry = null;
@@ -341,7 +366,7 @@
   });
 
   if (dialog) {
-    if (readHint()) void verify();
+    void verify();
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && readHint()) void verify();
     });
