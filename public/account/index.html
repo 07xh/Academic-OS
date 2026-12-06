@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F5F7FA">
+<title>账户登录 · 校序</title>
+<script src="/xiaoxu-theme-bootstrap.js"></script>
+<link rel="stylesheet" href="/xiaoxu-tokens.css">
+<style>
+*{box-sizing:border-box}
+:root{font-family:Inter,-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Microsoft YaHei",sans-serif;color:var(--xu-ink);background:var(--xu-bg)}
+body{min-height:100dvh;margin:0;padding:clamp(28px,9vh,84px) 18px 28px;display:flex;justify-content:center;align-items:flex-start;background:radial-gradient(ellipse 72% 45% at 18% 0%,color-mix(in srgb,var(--xu-brand) 14%,transparent),transparent 62%),var(--xu-bg)}
+main{width:min(100%,420px);padding:24px;background:var(--xu-glass-strong,var(--xu-surface));backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border:1px solid var(--xu-hairline,var(--xu-line));border-radius:22px;box-shadow:var(--xu-shadow-sheet,var(--xu-shadow))}
+.brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:750}
+.logo{width:34px;height:34px;display:grid;place-items:center;border:2px solid var(--xu-brand);border-radius:10px;color:var(--xu-brand);background:var(--xu-soft);font-weight:800}
+h1{font-size:24px;letter-spacing:-.035em;margin:22px 0 6px}
+.sub{margin:0 0 20px;color:var(--xu-muted);font-size:13px;line-height:1.6}
+label{display:block;margin:13px 0 6px;font-size:13px;font-weight:650;color:var(--xu-muted)}
+input{width:100%;height:46px;padding:0 13px;border:1px solid var(--xu-line);border-radius:11px;background:var(--xu-surface);color:var(--xu-ink);font:inherit;font-size:15px}
+input:focus{outline:none;border-color:var(--xu-brand);box-shadow:0 0 0 3px color-mix(in srgb,var(--xu-brand) 18%,transparent)}
+button{font:inherit;cursor:pointer}
+.primary{width:100%;height:46px;margin-top:18px;border:0;border-radius:11px;background:var(--xu-brand);color:white;font-weight:700}
+.primary:disabled{opacity:.55;cursor:wait}
+.links{display:flex;justify-content:space-between;gap:8px;margin-top:12px}
+.link{border:0;background:none;padding:8px 2px;color:var(--xu-brand);font-size:13px;font-weight:650}
+#message{margin-top:14px;padding:11px 12px;border-radius:10px;background:var(--xu-soft);color:var(--xu-ink);font-size:13px;line-height:1.55;overflow-wrap:anywhere}
+#message:empty{display:none}
+#message[data-state=error]{background:var(--xu-danger-soft);color:var(--xu-danger)}
+#message[data-state=ok]{background:var(--xu-success-soft);color:var(--xu-success)}
+footer{margin-top:18px;text-align:center;color:var(--xu-muted);font-size:12px}
+footer a{color:var(--xu-muted);text-decoration:none}
+[hidden]{display:none!important}
+@media(max-width:420px){main{padding:20px 18px;border-radius:18px}}
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><span class="logo" aria-hidden="true">序</span><span>校序 Academic OS</span></div>
+  <h1 id="title">登录校序</h1>
+  <p class="sub" id="subtitle">使用邮箱和密码登录你的校序账户。</p>
+  <form id="accountForm" novalidate>
+    <div id="nameField" hidden>
+      <label for="name">显示名称</label>
+      <input id="name" name="name" autocomplete="name" maxlength="80" placeholder="怎么称呼你">
+    </div>
+    <label for="email">邮箱</label>
+    <input id="email" name="email" type="email" autocomplete="email" maxlength="254" required placeholder="name@example.com">
+    <div id="passwordField">
+      <label for="password">密码</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" placeholder="至少 12 位" required>
+    </div>
+    <div id="confirmField" hidden>
+      <label for="confirmPassword">确认密码</label>
+      <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" minlength="12" maxlength="128" placeholder="再次输入密码">
+    </div>
+    <button class="primary" id="submit" type="submit">登录</button>
+  </form>
+  <div class="links" id="links">
+    <button class="link" id="toSignup" type="button">创建账户</button>
+    <button class="link" id="toForgot" type="button">忘记密码？</button>
+  </div>
+  <div id="message" role="status" aria-live="polite"></div>
+  <footer><a href="/">返回校序首页</a> · 邮箱是唯一登录标识</footer>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const form = $("accountForm");
+  const message = $("message");
+  let mode = "signin";
+  const setMessage = (text,state="") => {
+    message.textContent = text;
+    message.dataset.state = state;
+  };
+  const setMode = next => {
+    mode = next;
+    const signup = mode === "signup";
+    const forgot = mode === "forgot";
+    $("title").textContent = signup ? "创建账户" : forgot ? "找回密码" : "登录校序";
+    $("subtitle").textContent = signup
+      ? "注册后需要验证邮箱，验证完成即可登录。"
+      : forgot ? "输入注册邮箱，我们会发送一次性密码重置链接。"
+      : "使用邮箱和密码登录你的校序账户。";
+    $("nameField").hidden = !signup;
+    $("passwordField").hidden = forgot;
+    $("confirmField").hidden = !signup;
+    $("password").required = !forgot;
+    $("confirmPassword").required = signup;
+    $("password").autocomplete = signup ? "new-password" : "current-password";
+    $("submit").textContent = signup ? "创建账户" : forgot ? "发送重置邮件" : "登录";
+    $("toSignup").hidden = signup || forgot;
+    $("toForgot").hidden = signup || forgot;
+    $("links").querySelectorAll(".link").forEach(node => {
+      if (signup || forgot) node.hidden = true;
+    });
+    if (signup || forgot) {
+      if (!$("backToLogin")) {
+        const back = document.createElement("button");
+        back.id = "backToLogin";
+        back.className = "link";
+        back.type = "button";
+        back.textContent = "返回登录";
+        back.addEventListener("click", () => setMode("signin"));
+        $("links").append(back);
+      }
+      $("backToLogin").hidden = false;
+    } else if ($("backToLogin")) $("backToLogin").hidden = true;
+    setMessage("");
+  };
+  async function post(path,body) {
+    const response = await fetch("/api/auth/" + path, {
+      method:"POST",
+      credentials:"same-origin",
+      cache:"no-store",
+      headers:{"content-type":"application/json","accept":"application/json"},
+      body:JSON.stringify(body)
+    });
+    let data = {};
+    try { data = await response.json(); } catch {}
+    return {response,data};
+  }
+  $("toSignup").addEventListener("click", () => setMode("signup"));
+  $("toForgot").addEventListener("click", () => setMode("forgot"));
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    const email = $("email").value.trim().toLowerCase();
+    const password = $("password").value;
+    const button = $("submit");
+    if (!email || !email.includes("@")) return setMessage("请输入有效邮箱。","error");
+    button.disabled = true;
+    try {
+      if (mode === "signup") {
+        if (!$("name").value.trim()) return setMessage("请填写显示名称。","error");
+        if (password.length < 12 || password.length > 128)
+          return setMessage("密码长度必须为 12–128 位。","error");
+        if (password !== $("confirmPassword").value)
+          return setMessage("两次输入的密码不一致。","error");
+        const {response} = await post("sign-up/email",{
+          name:$("name").value.trim(),
+          email,password,
+          callbackURL:location.origin + "/account/?verified=1"
+        });
+        if (!response.ok) throw new Error(response.status === 429 ? "注册请求过于频繁，请稍后重试。" : "暂时无法创建账户，请检查信息后重试。");
+        setMode("signin");
+        setMessage("如果该邮箱可用，验证邮件已发送。请先完成邮箱验证，再使用密码登录。","ok");
+      } else if (mode === "forgot") {
+        const {response} = await post("request-password-reset",{
+          email,
+          redirectTo:location.origin + "/reset-password/"
+        });
+        if (!response.ok) throw new Error(response.status === 429 ? "请求过于频繁，请稍后重试。" : "暂时无法发送重置邮件。");
+        setMessage("如果该邮箱已注册，密码重置链接将发送到邮箱。","ok");
+      } else {
+        const {response} = await post("sign-in/email",{
+          email,password,
+          callbackURL:location.origin + "/account/?verified=1"
+        });
+        if (response.status === 403) throw new Error("邮箱尚未验证。请查收验证邮件；如果没有收到，可再次尝试登录以重新发送。");
+        if (!response.ok) throw new Error(response.status === 429 ? "登录尝试过多，请稍后重试。" : "邮箱或密码不正确。");
+        location.assign("/");
+      }
+    } catch (error) {
+      setMessage(error?.message || "请求失败，请稍后重试。","error");
+    } finally {
+      button.disabled = false;
+    }
+  });
+  const params = new URLSearchParams(location.search);
+  if (params.get("verified") === "1") setMessage("邮箱验证成功，现在可以使用邮箱和密码登录。","ok");
+  if (params.get("reset") === "success") setMessage("密码已重置，请使用新密码登录。","ok");
+  setMode("signin");
+  if (params.get("verified") === "1") setMessage("邮箱验证成功，现在可以使用邮箱和密码登录。","ok");
+  if (params.get("reset") === "success") setMessage("密码已重置，请使用新密码登录。","ok");
+})();
+</script>
+</body>
+</html>
