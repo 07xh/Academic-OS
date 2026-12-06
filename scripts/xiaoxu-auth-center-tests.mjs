@@ -5,6 +5,7 @@ import { createAuthCenter, sendAuthActionEmail } from "../lib/academic-auth-cent
 import { onRequest as authRoute } from "../functions/api/auth/[[path]].js";
 import { verifyAcademicAccess } from "../lib/academic-access.mjs";
 import { onRequestGet as readTickTickReadonly } from "../functions/api/v1/ticktick/readonly.js";
+import { onRequestGet as readAuthMe } from "../functions/api/v1/auth/me.js";
 import {
   classifyAuthCenterStagingCore,
   classifyAuthCenterStagingTables,
@@ -310,6 +311,22 @@ try {
     assert.equal(authenticated.ok, true,
       "private Academic OS APIs must resolve the user from the Better Auth session");
     assert.equal(authenticated.userId, user.id);
+
+    const webSessionStatus = await readAuthMe({
+      request: new Request(origin + "/api/v1/auth/me", {
+        headers: { cookie: cookieA }
+      }),
+      env: {
+        ...integrationEnv,
+        ACADEMIC_AUTH_MODE: "better_auth"
+      }
+    });
+    assert.equal(webSessionStatus.status, 200,
+      "the existing workspace session status route must recognize Better Auth sessions");
+    const webSessionBody = await webSessionStatus.json();
+    assert.equal(webSessionBody.authenticated, true);
+    assert.equal(webSessionBody.provider, "better_auth");
+    assert.equal(webSessionBody.ownerId, user.id);
 
     // Password-reset requests must not disclose whether an email exists.
     const resetRequest = await authInstance.handler(new Request(origin + "/api/auth/request-password-reset", {
