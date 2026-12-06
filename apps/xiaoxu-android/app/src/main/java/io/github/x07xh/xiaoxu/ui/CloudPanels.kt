@@ -45,6 +45,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -60,6 +61,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.github.x07xh.xiaoxu.data.CloudClient
 import io.github.x07xh.xiaoxu.data.CloudUiState
@@ -143,8 +146,13 @@ fun ConnectionsPanel(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    // Never save the passphrase across configuration changes.
-    var passphrase by remember { mutableStateOf("") }
+    // Account credentials stay transient and are never persisted in Compose state storage.
+    var authEmail by remember { mutableStateOf("") }
+    var authPassword by remember { mutableStateOf("") }
+    var authPasswordConfirm by remember { mutableStateOf("") }
+    var authDisplayName by remember { mutableStateOf("") }
+    var authMode by rememberSaveable { mutableStateOf("signin") }
+    var authFormError by remember { mutableStateOf<String?>(null) }
     var cloudAdvanced by rememberSaveable { mutableStateOf(false) }
 
     // Native and cloud content each have one implementation; only layout adapts.
@@ -161,8 +169,18 @@ fun ConnectionsPanel(
             state = state,
             scope = scope,
             foreground = foreground,
-            passphrase = passphrase,
-            onPassphraseChange = { passphrase = it.take(256) },
+            email = authEmail,
+            password = authPassword,
+            passwordConfirm = authPasswordConfirm,
+            displayName = authDisplayName,
+            authMode = authMode,
+            formError = authFormError,
+            onEmailChange = { authEmail = it.take(254) },
+            onPasswordChange = { authPassword = it.take(128) },
+            onPasswordConfirmChange = { authPasswordConfirm = it.take(128) },
+            onDisplayNameChange = { authDisplayName = it.take(80) },
+            onAuthModeChange = { authMode = it; authFormError = null },
+            onFormErrorChange = { authFormError = it },
             openLocalSchool = openLocalSchool,
             startSchoolAuthorization = startSchoolAuthorization,
             openWebsite = openWebsite,
@@ -288,8 +306,18 @@ private fun CloudAuthorizationSection(
     state: CloudUiState,
     scope: kotlinx.coroutines.CoroutineScope,
     foreground: Boolean,
-    passphrase: String,
-    onPassphraseChange: (String) -> Unit,
+    email: String,
+    password: String,
+    passwordConfirm: String,
+    displayName: String,
+    authMode: String,
+    formError: String?,
+    onEmailChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onPasswordConfirmChange: (String) -> Unit,
+    onDisplayNameChange: (String) -> Unit,
+    onAuthModeChange: (String) -> Unit,
+    onFormErrorChange: (String?) -> Unit,
     openLocalSchool: (String) -> Unit,
     startSchoolAuthorization: (String) -> Unit,
     openWebsite: () -> Unit,
@@ -360,21 +388,113 @@ private fun CloudAuthorizationSection(
                     )
                 }
                 if (!state.authenticated) {
+                    if (authMode == "signup") {
+                        OutlinedTextField(
+                            value = displayName,
+                            onValueChange = onDisplayNameChange,
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("显示名称") },
+                            singleLine = true
+                        )
+                    }
                     OutlinedTextField(
-                        value = passphrase,
-                        onValueChange = onPassphraseChange,
+                        value = email,
+                        onValueChange = onEmailChange,
                         modifier = Modifier.fillMaxWidth(),
-                        label = { Text("校序个人口令（不是学校密码）") },
-                        visualTransformation = PasswordVisualTransformation(),
+                        label = { Text("邮箱") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         singleLine = true
                     )
-                    PrimaryAction(
-                        label = if (state.signingIn) "正在连接" else "连接校序云端",
-                        enabled = passphrase.isNotBlank() && !state.signingIn
+                    if (authMode != "forgot") {
+                        OutlinedTextField(
+                            value = password,
+                            onValueChange = onPasswordChange,
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text(if (authMode == "signup") "设置密码（至少 12 位）" else "密码") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            singleLine = true
+                        )
+                    }
+                    if (authMode == "signup") {
+                        OutlinedTextField(
+                            value = passwordConfirm,
+                            onValueChange = onPasswordConfirmChange,
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("确认密码") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            singleLine = true
+                        )
+                    }
+                    if (formError != null) {
+                        Text(formError, color = XiaoxuPalette.Danger,
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    when (authMode) {
+                        "signup" -> PrimaryAction(
+                            label = if (state.signingIn) "正在创建账户" else "创建账户",
+                            enabled = email.contains("@") && displayName.isNotBlank() &&
+                                password.length >= 12 && password == passwordConfirm && !state.signingIn
+                        ) {
+                            val nameValue = displayName
+                            val emailValue = email
+                            val passwordValue = password
+                            onPasswordChange("")
+                            onPasswordConfirmChange("")
+                            onFormErrorChange(null)
+                            scope.launch {
+                                if (client.signUp(nameValue, emailValue, passwordValue)) {
+                                    onAuthModeChange("signin")
+                                }
+                            }
+                        }
+                        "forgot" -> PrimaryAction(
+                            label = if (state.signingIn) "正在发送" else "发送密码重置邮件",
+                            enabled = email.contains("@") && !state.signingIn
+                        ) {
+                            scope.launch { client.requestPasswordReset(email) }
+                        }
+                        else -> PrimaryAction(
+                            label = if (state.signingIn) "正在登录" else "登录校序云端",
+                            enabled = email.contains("@") && password.isNotBlank() && !state.signingIn
+                        ) {
+                            val emailValue = email
+                            val passwordValue = password
+                            onPasswordChange("")
+                            scope.launch { client.signIn(emailValue, passwordValue) }
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val submitted = passphrase
-                        onPassphraseChange("")
-                        scope.launch { client.signIn(submitted) }
+                        when (authMode) {
+                            "signup" -> TextButton(onClick = { onAuthModeChange("signin") }) {
+                                Text("已有账户？返回登录")
+                            }
+                            "forgot" -> TextButton(onClick = { onAuthModeChange("signin") }) {
+                                Text("返回登录")
+                            }
+                            else -> {
+                                TextButton(onClick = { onAuthModeChange("signup") }) {
+                                    Text("注册账户")
+                                }
+                                TextButton(onClick = { onAuthModeChange("forgot") }) {
+                                    Text("忘记密码")
+                                }
+                            }
+                        }
+                    }
+                    if (authMode == "signup") {
+                        Text("注册后需要验证邮箱才能登录。密码长度为 12–128 位。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = XiaoxuPalette.Ink3)
+                    } else if (authMode == "forgot") {
+                        Text("如果邮箱已注册，系统会发送一次性密码重置链接。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = XiaoxuPalette.Ink3)
                     }
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
