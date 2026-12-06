@@ -197,6 +197,24 @@ try {
     await Promise.all(background.splice(0));
     assert.ok(verificationUrl, "sign-up must send an email verification link");
     assert.equal(new URL(verificationUrl).origin, origin);
+    const initialDeliveryCount = deliveredEmails.length;
+    const duplicateSignUp = await authInstance.handler(new Request(origin + "/api/auth/sign-up/email", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        origin,
+        "sec-fetch-site": "same-origin"
+      },
+      body: JSON.stringify({
+        name: "Another User",
+        email: "integration@example.test",
+        password: "a different passphrase for 2026"
+      })
+    }));
+    assert.equal(duplicateSignUp.status, 200,
+      "duplicate registration must not reveal that an email is already registered");
+    assert.equal(deliveredEmails.length, initialDeliveryCount,
+      "duplicate registration must not send another verification email");
     assert.ok(new URL(verificationUrl).pathname.endsWith("/verify-email"));
 
     const user = integrationSqlite.prepare(
