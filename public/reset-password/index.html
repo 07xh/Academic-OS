@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
 <title>重置密码 · 校序</title>
 <script src="/xiaoxu-theme-bootstrap.js"></script>
 <link rel="stylesheet" href="/xiaoxu-tokens.css">
@@ -49,6 +50,8 @@ footer a{color:var(--xu-muted);text-decoration:none}
 <script>
 (() => {
   const token = new URLSearchParams(location.search).get("token");
+  // Keep the one-time token in memory only, not in browser history/referrers.
+  if (token) history.replaceState(null, "", location.pathname);
   const form = document.getElementById("resetForm");
   const button = document.getElementById("submit");
   const message = document.getElementById("message");
