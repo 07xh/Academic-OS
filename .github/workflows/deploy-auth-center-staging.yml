@@ -1,0 +1,74 @@
+name: Deploy Auth Center isolated staging preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      approve_staging_deploy:
+        description: "I confirm this deploys only the auth-staging Pages preview with the isolated dorm-os-auth-staging D1"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: auth-center-staging-preview
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      ${{ github.repository == '07xh/Academic-OS' &&
+          github.actor == '07xh' &&
+          github.ref == 'refs/heads/research/auth-center-yuvix-better-auth' &&
+          inputs.approve_staging_deploy }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: auth-center-staging
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      AUTH_CENTER_STAGING_DATABASE_ID: ${{ vars.AUTH_CENTER_STAGING_DATABASE_ID }}
+      AUTH_CENTER_STAGING_URL: ${{ vars.AUTH_CENTER_STAGING_URL }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: research/auth-center-yuvix-better-auth
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install pinned project dependencies
+        run: npm install --no-audit --no-fund --ignore-scripts
+      - name: Run complete source, security and integration checks
+        run: npm run check
+      - name: Run full desktop and mobile E2E suite
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+      - name: Require isolated staging configuration
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "Cloudflare staging deployment credentials are missing"; exit 1
+          fi
+          if [ -z "$AUTH_CENTER_STAGING_DATABASE_ID" ] || [ -z "$AUTH_CENTER_STAGING_URL" ]; then
+            echo "Staging D1 ID or preview URL is missing from the auth-center-staging environment"; exit 1
+          fi
+      - name: Verify staging D1 identity, preview binding and additive schema
+        run: node scripts/ensure-auth-center-staging.mjs
+      - name: Deploy only the auth-staging Pages preview branch
+        run: |
+          npx --yes wrangler@4 pages deploy public --project-name=dorm-os --branch=auth-staging 2>&1 | tee "$RUNNER_TEMP/auth-center-staging-deploy.log"
+      - name: Verify the live preview and anonymous auth boundary
+        run: node scripts/auth-center-staging-smoke.mjs
+      - name: Publish sanitized staging summary
+        if: always()
+        run: |
+          {
+            echo "## Auth Center staging preview"
+            echo "- Target: isolated Cloudflare Pages preview branch `auth-staging`"
+            echo "- Production branch: unchanged"
+            echo "- D1: verified by exact UUID and preview binding; no production rows read"
+            echo "- Live smoke: see preceding step outcome"
+          } >> "$GITHUB_STEP_SUMMARY"
