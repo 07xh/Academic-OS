@@ -23,6 +23,8 @@ assert.ok(packageJson.scripts?.check?.includes("xiaoxu-auth-center-tests.mjs"),
   "Auth Center tests must run in the main check suite");
 const accountPage = readFileSync(new URL("../public/account/index.html", import.meta.url), "utf8");
 const resetPage = readFileSync(new URL("../public/reset-password/index.html", import.meta.url), "utf8");
+const ownerAuthUi = readFileSync(new URL("../public/xiaoxu-owner-auth-ui.js", import.meta.url), "utf8");
+const authAccountE2e = readFileSync(new URL("../tests/e2e/xiaoxu-auth-center-account.spec.mjs", import.meta.url), "utf8");
 assert.match(accountPage, /post\("sign-up\/email"/);
 assert.match(accountPage, /post\("sign-in\/email"/);
 assert.match(accountPage, /post\("request-password-reset"/);
@@ -30,6 +32,15 @@ assert.match(accountPage, /password\.length < 12/);
 assert.match(resetPage, /\/api\/auth\/reset-password/);
 assert.match(resetPage, /token,newPassword:password/);
 assert.match(resetPage, /旧设备会话已撤销/);
+assert.match(accountPage, /localStorage\.setItem\("xiaoxu_owner_login_seen", "1"\)/);
+assert.match(accountPage, /localStorage\.removeItem\("xiaoxu_owner_login_seen"\)/);
+assert.match(ownerAuthUi, /if \(readHint\(\)\) void verify\(\);/,
+  "anonymous visitors must not trigger private session probes");
+assert.match(ownerAuthUi, /betterAuth \? '邮箱账户已连接' : '云端已连接'/);
+assert.match(ownerAuthUi, /betterAuth \? '邮箱账户登录' : '登录校序'/);
+assert.match(authAccountE2e, /email registration, password sign-in and workspace session handoff/);
+assert.match(authAccountE2e, /password reset removes the token from the URL/);
+assert.match(authAccountE2e, /existing email session is displayed and sign-out clears the workspace hint/);
 
 const stagingCore = [
   "academic_users",
