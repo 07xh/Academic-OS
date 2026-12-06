@@ -163,7 +163,7 @@ export async function ensureAuthCenterStagingSchema() {
   verifyColumns(dbName);
   verifyIntegrity(dbName);
 
-  await report("Auth Center staging D1 schema is ready; only empty schema was initialized, no user rows were read or changed.");
+  report("Auth Center staging D1 schema is ready; only empty schema was initialized, no user rows were read or changed.");
   return { ready: true };
 }
 
