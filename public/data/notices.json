@@ -2,48 +2,55 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-12-06T22:48:08.020Z",
+  "lastSuccessAt": "2026-12-07T11:39:09.318Z",
   "sources": [
     {
       "id": "jwc",
       "name": "教务处通知",
-      "status": "ok",
+      "status": "error",
       "lastSuccessAt": "2026-12-06T22:48:08.020Z",
       "count": 8
     },
     {
       "id": "school",
       "name": "学校通知",
-      "status": "ok",
+      "status": "error",
       "lastSuccessAt": "2026-12-06T22:48:08.020Z",
       "count": 8
     },
     {
       "id": "student",
       "name": "学生工作处",
-      "status": "ok",
+      "status": "error",
       "lastSuccessAt": "2026-12-06T22:48:08.020Z",
       "count": 20
+    },
+    {
+      "id": "jwc-api",
+      "name": "教务处公开公告（代理兜底）",
+      "status": "ok",
+      "lastSuccessAt": "2026-12-07T11:39:09.318Z",
+      "count": 28
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-06T22:48:08.020Z",
+      "lastSuccessAt": "2026-12-07T11:39:09.318Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-06T22:48:08.020Z",
+      "lastSuccessAt": "2026-12-07T11:39:09.318Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-06T22:48:08.020Z",
+      "lastSuccessAt": "2026-12-07T11:39:09.318Z",
       "count": 10
     }
   ],
@@ -661,6 +668,24 @@
       "category": "教学"
     },
     {
+      "id": "ncwu-e5a7bae5697fdcb2",
+      "title": "关于2026年12月全国大学英语四六级考试注意事项的通知 12-07",
+      "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3036.htm",
+      "date": null,
+      "sourceId": "jwc-api",
+      "sourceName": "教务处公开公告（校序官方网页代理）",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-d9238c30358566b1",
+      "title": "关于开展河南省卓越农林人才教育基地建设项目、研究性教学系列项目结项工作的通知 12-07",
+      "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3038.htm",
+      "date": null,
+      "sourceId": "jwc-api",
+      "sourceName": "教务处公开公告（校序官方网页代理）",
+      "category": "教学"
+    },
+    {
       "id": "ncwu-f0350827581cfc16",
       "title": "2025-2026学年第一学期期初补考 08-25",
       "url": "https://www2.ncwu.edu.cn/jiaowu/info/1034/2633.htm",
@@ -799,6 +824,15 @@
       "id": "ncwu-1259f440f5c4bebd",
       "title": "2026-2027学年第一学期13-15周考试安排表 11-17",
       "url": "https://www2.ncwu.edu.cn/jiaowu/info/1034/3018.htm",
+      "date": null,
+      "sourceId": "jwc-api",
+      "sourceName": "教务处公开公告（校序官方网页代理）",
+      "category": "考试"
+    },
+    {
+      "id": "ncwu-d850411fb3b67c6b",
+      "title": "2026-2027学年第一学期16-18周考试安排表 12-07",
+      "url": "https://www2.ncwu.edu.cn/jiaowu/info/1034/3037.htm",
       "date": null,
       "sourceId": "jwc-api",
       "sourceName": "教务处公开公告（校序官方网页代理）",
