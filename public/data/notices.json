@@ -2,7 +2,7 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-12-08T21:57:41.554Z",
+  "lastSuccessAt": "2026-12-09T14:57:19.445Z",
   "sources": [
     {
       "id": "jwc",
@@ -29,28 +29,28 @@
       "id": "jwc-api",
       "name": "教务处公开公告（代理兜底）",
       "status": "ok",
-      "lastSuccessAt": "2026-12-08T21:57:41.554Z",
+      "lastSuccessAt": "2026-12-09T14:57:19.445Z",
       "count": 28
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-08T21:57:41.554Z",
+      "lastSuccessAt": "2026-12-09T14:57:19.445Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-08T21:57:41.554Z",
+      "lastSuccessAt": "2026-12-09T14:57:19.445Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-08T21:57:41.554Z",
+      "lastSuccessAt": "2026-12-09T14:57:19.445Z",
       "count": 10
     }
   ],
@@ -266,6 +266,15 @@
       "id": "ncwu-cd5f665057874012",
       "title": "关于举办第十三届全国大学生能源经济学术创意大赛河南赛区区域赛和校级赛的通知",
       "url": "https://www2.ncwu.edu.cn/gcxlzx/info/1027/2213.htm",
+      "date": null,
+      "sourceId": "gcxlzx",
+      "sourceName": "工程实践与创新中心通知",
+      "category": "校园"
+    },
+    {
+      "id": "ncwu-aa47ebe4f480753e",
+      "title": "关于开展2027年度校级大学生创新训练计划项目立项和2026年度项目结项验收工作的通知",
+      "url": "https://www2.ncwu.edu.cn/gcxlzx/info/1027/2218.htm",
       "date": null,
       "sourceId": "gcxlzx",
       "sourceName": "工程实践与创新中心通知",
