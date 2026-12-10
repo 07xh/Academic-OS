@@ -1285,7 +1285,9 @@ def cloud_setup() -> None:
         "hmacDpapi": sealed(secrets.token_bytes(32)),
         "ticktickTokenDpapi": sealed(ticktick_token.encode("utf-8")),
     })
-    print(f"WeChat Cloud 设备配对完成：已选择 {len(chats)} 个群。设备凭据和滴答令牌均由 Windows DPAPI 保护；尚未读取或同步消息。")
+    import managed_sync
+    save_json(managed_sync.CONTROL, {"active": False})
+    print(f"WeChat Cloud 设备配对完成：已选择 {len(chats)} 个群。云端管理默认暂停；设备凭据和滴答令牌均由 Windows DPAPI 保护，尚未读取或同步消息。")
 
 
 def migrate_cloud() -> None:
@@ -1301,7 +1303,10 @@ def migrate_cloud() -> None:
         "deviceId": device_id,
         "tokenDpapi": sealed(token.encode("utf-8")),
     })
+    import managed_sync
+    save_json(managed_sync.CONTROL, {"active": False})
     print("本机控制通道已切换到独立 WeChat Cloud；群白名单、HMAC 密钥、滴答令牌和读取游标均保留。")
+    print("云端管理已默认暂停；检查策略后运行 manage-enable 才会恢复远程管理。")
     print("原校序云端设备不会自动撤销；确认新云端正常后，可在原管理端单独撤销旧设备。")
 
 
