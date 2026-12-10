@@ -10,7 +10,10 @@ from unittest.mock import patch
 
 from cache_safety import (
     CacheBusyError,
+    CacheCleanupError,
     cache_directory,
+    cleanup_decrypted_cache,
+    ephemeral_cache_lock,
     exclusive_cache_lock,
     install_upstream_cache,
 )
@@ -74,30 +77,57 @@ class CacheSafetyTests(unittest.TestCase):
         with exclusive_cache_lock(directory):
             pass
 
-    def test_cache_hit_survives_new_context_and_metadata_is_atomic(self):
-        self.install()
+    def test_cache_hit_is_reused_within_run_then_plaintext_is_removed(self):
+        directory = self.install()
         self.assertEqual(db_cache.DBCache.CACHE_DIR, self.original_cache_dir)
         self.assertEqual(db_cache.DBCache.MTIME_FILE, self.original_mtime_file)
         calls = []
+
         def decrypt(source, destination, key):
             calls.append(source)
             self.fake_decrypt(source, destination, key)
 
-        with patch.object(db_cache, "get_key_info", return_value={"enc_key": "00" * 32}), \
-             patch.object(db_cache, "full_decrypt", side_effect=decrypt), \
-             patch.object(db_cache, "decrypt_wal", return_value=0):
-            first = context_module.DBCache([], str(self.db_dir))
-            path = first.get("message/message_1.db")
-            self.assertEqual(first.get("message/message_1.db"), path)
-            second = context_module.DBCache([], str(self.db_dir))
-            self.assertEqual(second.get("message/message_1.db"), path)
+        with ephemeral_cache_lock(directory):
+            with patch.object(db_cache, "get_key_info", return_value={"enc_key": "00" * 32}), \\
+                 patch.object(db_cache, "full_decrypt", side_effect=decrypt), \\
+                 patch.object(db_cache, "decrypt_wal", return_value=0):
+                first = context_module.DBCache([], str(self.db_dir))
+                path = first.get("message/message_1.db")
+                self.assertEqual(first.get("message/message_1.db"), path)
+                second = context_module.DBCache([], str(self.db_dir))
+                self.assertEqual(second.get("message/message_1.db"), path)
 
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(Path(path).read_bytes(), b"decrypted:encrypted-db-v1")
-        metadata = Path(context_module.DBCache.MTIME_FILE)
-        self.assertEqual(json.loads(metadata.read_text(encoding="utf-8"))["message/message_1.db"]["db_sig"][2],
-                         len(b"encrypted-db-v1"))
-        self.assertFalse(metadata.with_name(metadata.name + ".tmp").exists())
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(Path(path).read_bytes(), b"decrypted:encrypted-db-v1")
+            metadata = Path(context_module.DBCache.MTIME_FILE)
+            self.assertEqual(json.loads(metadata.read_text(encoding="utf-8"))["message/message_1.db"]["db_sig"][2],
+                             len(b"encrypted-db-v1"))
+            self.assertFalse(metadata.with_name(metadata.name + ".tmp").exists())
+
+        self.assertFalse(Path(path).exists())
+        self.assertFalse(metadata.exists())
+        self.assertTrue((directory / ".collector.lock").exists())
+
+    def test_ephemeral_cache_lock_purges_files_after_exception(self):
+        directory = self.root / "cache" / "xiaoxu" / "test"
+        with self.assertRaisesRegex(RuntimeError, "synthetic collector failure"):
+            with ephemeral_cache_lock(directory):
+                (directory / "message.db").write_bytes(b"plaintext database")
+                (directory / "_mtimes.json").write_text("{}", encoding="utf-8")
+                (directory / "message.db.building").write_bytes(b"partial plaintext")
+                raise RuntimeError("synthetic collector failure")
+
+        self.assertEqual(
+            [entry.name for entry in directory.iterdir()],
+            [".collector.lock"],
+        )
+
+    def test_cleanup_refuses_unexpected_subdirectories(self):
+        directory = self.root / "cache" / "xiaoxu" / "test"
+        with exclusive_cache_lock(directory):
+            (directory / "unexpected").mkdir()
+            with self.assertRaises(CacheCleanupError):
+                cleanup_decrypted_cache(directory)
 
     def test_db_change_during_decrypt_retries_before_publishing_cache(self):
         self.install()
