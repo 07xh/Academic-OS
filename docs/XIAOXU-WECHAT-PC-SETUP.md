@@ -9,6 +9,48 @@
 - 滴答清单是唯一任务库。校序网站不再接收微信消息正文、不再保存候选任务副本。
 - ChatGPT 独立读取已连接的滴答清单，按单独配置的定时任务审核；电脑不需要安装 GPT、AI Agent 或 Skills。
 
+## WeChat Cloud 独立控制服务
+
+Windows 本地读取器可以继续复用本机微信读取、规则筛选和 TickTick MCP 同步链路；设备配对、采集策略轮询和运行状态回报可切换到独立的 WeChat Cloud，不再依赖校序网站在线。
+
+- API：`https://wechat-cloud-dev.3267597860.workers.dev`
+- 本地读取、解密、HMAC 群标识生成和 TickTick 任务内容仍留在电脑。
+- WeChat Cloud 只保存设备信息、用户选择的群显示标签/不可逆 HMAC 群标识、采集策略和运行状态。
+- 当前云端不接收微信消息正文、联系人、消息 ID、附件、原始数据库或 TickTick 任务内容。
+
+### 新电脑首次绑定
+
+管理员需要先在 WeChat Cloud 管理端签发一个 10 分钟有效的一次性配对码，然后在 Windows 项目目录执行：
+
+```powershell
+& .\\integrations\\wechat\\run.ps1 cloud-setup
+```
+
+程序会先让用户选择本机允许读取的群并验证 TickTick MCP PAT，再提示输入一次性配对码。配对码输入不回显；服务端只保存其 SHA-256 摘要。配对成功后，设备令牌通过 Windows DPAPI 加密保存在本机配置中。
+
+### 已有校序设备迁移
+
+如果电脑已经有 `xiaoxu-bridge.json`，使用：
+
+```powershell
+& .\\integrations\\wechat\\run.ps1 migrate-cloud
+```
+
+迁移会保留原有群白名单、HMAC 密钥、TickTick PAT 和本机读取游标，只替换云端地址、设备 ID 与设备令牌。旧校序云端设备不会自动撤销；确认新控制通道验收通过后，再到原管理端单独撤销旧设备。
+
+迁移后，`managed_sync.py` 会自动将控制轮询和状态回报发送到 `/v1/devices/me/control`。原校序站点配置仍可继续使用旧 `/api/v1/wechat/control` 路径，保持向后兼容。
+
+### 迁移后验收
+
+```powershell
+& .\\integrations\\wechat\\run.ps1 status
+& .\\integrations\\wechat\\run.ps1 verify
+& .\\integrations\\wechat\\run.ps1 preview
+& .\\integrations\\wechat\\run.ps1 audit
+```
+
+确认群范围、规则和 TickTick 结果后，再手动执行 `sync`。首次迁移只验证设备控制和状态回报，不会把历史聊天记录上传到云端。
+
 ## 电脑准备
 
 用户已安装 PC 微信、wechat-cli-plus（由 syskuku/wechat-todo 安装器铺设到 `%USERPROFILE%\\.wechat-cli\\tool`）和 Python 3.12。运行桥接程序时沿用这份上游源码，不安装第二套微信读取工具。
@@ -31,8 +73,8 @@ $python = Join-Path $cliHome "py312-venv\Scripts\python.exe"
 
 | 命令 | 用途 |
 |---|---|
-| `setup` | 首次绑定校序设备、选择授权群并录入滴答 MCP PAT |
-| `ticktick-token` | 为已有设备配置/更新滴答 MCP PAT，不重新绑定 |
+| `setup` | 旧版校序设备绑定；新设备请使用 `cloud-setup` |
+| `cloud-setup` / `migrate-cloud` | 新建 WeChat Cloud 设备或迁移已有设备；`ticktick-token` 仍可单独更新滴答 PAT |
 | `verify` | 只检查滴答 MCP 连接和工具列表，不读取微信、不写任务 |
 | `status` | 显示已选群、游标数量和滴答配置状态 |
 | `preview` | 本机读取和规则预览；`待远端查重` 仅表示候选动作，不代表远端没有同一任务 |
