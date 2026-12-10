@@ -1014,6 +1014,10 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
         try:
             with ephemeral_cache_lock(cache_dir):
                 app = AppContext()
+                # Ignore the upstream legacy plaintext contact DB directory.
+                # Contacts are resolved from the encrypted source through SafeDBCache.
+                # This collector must not consume a persistent plaintext DB from a prior run.
+                app.decrypted_dir = os.fspath(cache_dir / "_disabled_legacy_plaintext")
                 names = get_contact_names(app.cache, app.decrypted_dir)
 
                 def reader(chat, cutoff):
