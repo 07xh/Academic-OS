@@ -88,9 +88,11 @@ class CacheSafetyTests(unittest.TestCase):
             self.fake_decrypt(source, destination, key)
 
         with ephemeral_cache_lock(directory):
-            with patch.object(db_cache, "get_key_info", return_value={"enc_key": "00" * 32}), \\
-                 patch.object(db_cache, "full_decrypt", side_effect=decrypt), \\
-                 patch.object(db_cache, "decrypt_wal", return_value=0):
+            with (
+                patch.object(db_cache, "get_key_info", return_value={"enc_key": "00" * 32}),
+                patch.object(db_cache, "full_decrypt", side_effect=decrypt),
+                patch.object(db_cache, "decrypt_wal", return_value=0),
+            ):
                 first = context_module.DBCache([], str(self.db_dir))
                 path = first.get("message/message_1.db")
                 self.assertEqual(first.get("message/message_1.db"), path)
