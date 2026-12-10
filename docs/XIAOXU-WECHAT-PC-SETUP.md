@@ -26,7 +26,7 @@ Windows 本地读取器可以继续复用本机微信读取、规则筛选和 Ti
 & .\\integrations\\wechat\\run.ps1 cloud-setup
 ```
 
-程序会先让用户选择本机允许读取的群并验证 TickTick MCP PAT，再提示输入一次性配对码。配对码输入不回显；服务端只保存其 SHA-256 摘要。配对成功后，设备令牌通过 Windows DPAPI 加密保存在本机配置中。
+程序会先让用户选择本机允许读取的群并验证 TickTick MCP PAT，再提示输入一次性配对码。配对码输入不回显；服务端只保存其 SHA-256 摘要。配对成功后，设备令牌通过 Windows DPAPI 加密保存在本机配置中；远程管理默认暂停，不会自动开始读取或同步。检查本机群范围和云端策略后，显式运行 `manage-enable` 才启用。
 
 ### 已有校序设备迁移
 
@@ -36,7 +36,7 @@ Windows 本地读取器可以继续复用本机微信读取、规则筛选和 Ti
 & .\\integrations\\wechat\\run.ps1 migrate-cloud
 ```
 
-迁移会保留原有群白名单、HMAC 密钥、TickTick PAT 和本机读取游标，只替换云端地址、设备 ID 与设备令牌。旧校序云端设备不会自动撤销；确认新控制通道验收通过后，再到原管理端单独撤销旧设备。
+迁移会保留原有群白名单、HMAC 密钥、TickTick PAT 和本机读取游标，只替换云端地址、设备 ID 与设备令牌。迁移后远程管理默认暂停；检查新策略后显式运行 `manage-enable` 才恢复。旧校序云端设备不会自动撤销；确认新控制通道验收通过后，再到原管理端单独撤销旧设备。
 
 迁移后，`managed_sync.py` 会自动将控制轮询和状态回报发送到 `/v1/devices/me/control`。原校序站点配置仍可继续使用旧 `/api/v1/wechat/control` 路径，保持向后兼容。
 
