@@ -1,5 +1,6 @@
 from contextlib import nullcontext
 from datetime import datetime, timezone
+import json
 import ssl
 import urllib.error
 import unittest
@@ -36,6 +37,60 @@ class ManagedSyncTests(unittest.TestCase):
         self.assertIsNone(handler.redirect_request(
             request, None, 302, "Found", {}, "https://attacker.invalid/collect"
         ))
+
+    def test_wechat_cloud_uses_standalone_control_endpoint(self):
+        config = {**self.config, "site": managed.bridge.WECHAT_CLOUD_SITE}
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.headers = {"Content-Type": "application/json"}
+        response.read.return_value = b'{"revision":1}'
+        with patch.object(managed.urllib.request, "build_opener") as build:
+            build.return_value.open.return_value = response
+            self.assertEqual(managed.request(config, "wxu_" + "q" * 43, {"op": "poll"}), {"revision": 1})
+        request = build.return_value.open.call_args.args[0]
+        self.assertEqual(request.full_url, managed.bridge.WECHAT_CLOUD_SITE + "/v1/devices/me/control")
+
+    def test_legacy_school_control_route_remains_unchanged(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 200
+        response.headers = {"Content-Type": "application/json"}
+        response.read.return_value = b'{"revision":1}'
+        with patch.object(managed.urllib.request, "build_opener") as build:
+            build.return_value.open.return_value = response
+            managed.request(self.config, "wxu_" + "q" * 43, {"op": "poll"})
+        request = build.return_value.open.call_args.args[0]
+        self.assertEqual(request.full_url, self.config["site"] + "/api/v1/wechat/control")
+
+    def test_wechat_cloud_pairing_validates_and_sends_only_to_fixed_endpoint(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.status = 201
+        response.headers = {"Content-Type": "application/json"}
+        device_id = "wxd_" + "a" * 24
+        token = "wxu_" + "b" * 43
+        response.read.return_value = json.dumps({
+            "ok": True,
+            "device": {"id": device_id, "name": "Windows PC"},
+            "deviceToken": token,
+        }).encode("utf-8")
+        code = "c" * 43
+        with patch.object(managed.bridge.urllib.request, "build_opener") as build:
+            build.return_value.open.return_value = response
+            self.assertEqual(
+                managed.bridge.pair_with_wechat_cloud(code, "Windows PC"),
+                (device_id, token),
+            )
+        request = build.return_value.open.call_args.args[0]
+        self.assertEqual(request.full_url, managed.bridge.WECHAT_CLOUD_SITE + "/v1/devices/pair")
+        self.assertEqual(json.loads(request.data), {"pairingCode": code, "deviceName": "Windows PC"})
+
+    def test_invalid_pairing_code_is_rejected_before_network_request(self):
+        with patch.object(managed.bridge.urllib.request, "build_opener") as build:
+            with self.assertRaises(managed.bridge.BridgeError):
+                managed.bridge.pair_with_wechat_cloud("not-a-valid-code", "Windows PC")
+        build.assert_not_called()
 
     def test_schedule_uses_beijing_weekday_and_interval(self):
         when = datetime(2026, 11, 29, 23, 0, tzinfo=timezone.utc)
