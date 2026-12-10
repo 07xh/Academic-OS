@@ -992,7 +992,8 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
         # 复用已安装的 wechat-cli-plus 及其联系人/Name2Id 解析。
         # 读取全部新增文字消息和支持的文件/链接卡片，之后才执行本地任务规则。
         from cache_safety import (
-            CacheBusyError, CacheSourceChangedError, exclusive_cache_lock, install_upstream_cache,
+            CacheBusyError, CacheCleanupError, CacheSourceChangedError,
+            ephemeral_cache_lock, install_upstream_cache,
         )
         from wechat_cli.core.config import load_config as load_wechat_config
         from wechat_cli.core.context import AppContext
@@ -1011,8 +1012,12 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
             )
         cache_dir = install_upstream_cache(load_wechat_config()["db_dir"])
         try:
-            with exclusive_cache_lock(cache_dir):
+            with ephemeral_cache_lock(cache_dir):
                 app = AppContext()
+                # Ignore the upstream legacy plaintext contact DB directory.
+                # Contacts are resolved from the encrypted source through SafeDBCache.
+                # This collector must not consume a persistent plaintext DB from a prior run.
+                app.decrypted_dir = os.fspath(cache_dir / "_disabled_legacy_plaintext")
                 names = get_contact_names(app.cache, app.decrypted_dir)
 
                 def reader(chat, cutoff):
@@ -1125,6 +1130,8 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                 cache_saved = attachment_cache.save()
         except CacheBusyError as exc:
             raise BridgeError("本机已有微信数据库读取正在运行；本轮未采集。") from exc
+        except CacheCleanupError as exc:
+            raise BridgeError("本机解密缓存未能完整清理；本轮未继续同步。") from exc
         except CacheSourceChangedError as exc:
             raise BridgeError("微信数据库在读取期间持续变化；本轮未推进游标，请稍后重试。") from exc
 

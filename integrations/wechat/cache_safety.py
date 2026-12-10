@@ -73,6 +73,56 @@ def exclusive_cache_lock(cache_dir):
             unlock()
 
 
+class CacheCleanupError(RuntimeError):
+    """A decrypted cache file could not be safely removed."""
+
+
+def cleanup_decrypted_cache(cache_dir):
+    """Remove every plaintext cache artifact while the caller owns the cache lock.
+
+    The lock file itself is deliberately preserved: deleting it while another
+    process may be opening the same lock path would create a split-lock race.
+    The cache format is flat; unexpected subdirectories fail closed.
+    """
+    directory = Path(cache_dir)
+    if not directory.exists():
+        return
+    lock_path = directory / ".collector.lock"
+    if not lock_path.is_file():
+        raise CacheCleanupError("cache lock is missing; refusing unlocked cleanup")
+
+    for entry in directory.iterdir():
+        if entry == lock_path:
+            continue
+        try:
+            if entry.is_symlink() or entry.is_file():
+                entry.unlink()
+            else:
+                raise CacheCleanupError(
+                    f"unexpected directory in decrypted cache: {entry.name}"
+                )
+        except CacheCleanupError:
+            raise
+        except OSError as exc:
+            raise CacheCleanupError(
+                f"unable to remove decrypted cache file: {entry.name}"
+            ) from exc
+
+    remaining = [entry.name for entry in directory.iterdir() if entry != lock_path]
+    if remaining:
+        raise CacheCleanupError("decrypted cache remains after cleanup")
+
+
+@contextmanager
+def ephemeral_cache_lock(cache_dir):
+    """Serialize a collector run and purge plaintext cache before releasing its lock."""
+    with exclusive_cache_lock(cache_dir):
+        try:
+            yield
+        finally:
+            cleanup_decrypted_cache(cache_dir)
+
+
 def install_upstream_cache(db_dir, cache_root=None):
     """Install a hardened DBCache adapter into wechat-cli-plus AppContext."""
     from wechat_cli.core import context as context_module
@@ -167,9 +217,9 @@ def install_upstream_cache(db_dir, cache_root=None):
                     pass
 
         def cleanup(self):
-            # Every successful cache build persists its index while the process
-            # lock is held. AppContext registers cleanup with atexit, which runs
-            # after the collector releases that lock, so no unlocked write is needed.
+            # Upstream AppContext registers this with atexit, after the collector
+            # releases its process lock. Never persist decrypted DB metadata here:
+            # ephemeral_cache_lock purges all plaintext cache artifacts before unlock.
             return None
 
         def get(self, rel_key):
