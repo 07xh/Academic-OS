@@ -14,6 +14,7 @@ import urllib.parse
 import urllib.request
 
 from http_utils import NoRedirect
+from message_enrichment import redact_media_markup
 from task_subject import normalize_task_subject
 
 ENDPOINT = "https://mcp.dida365.com"
@@ -31,10 +32,22 @@ TASK_KEY_MARKER = "【校序微信任务键:"
 CHAT_KEY_MARKER = "【校序微信群键:"
 MAX_RESPONSE = 2_000_000
 MAX_LINKS = 3
+SENSITIVE_LINK_SUBSTR = re.compile(
+    r"token|secret|password|passwd|credential|jwt|bearer|oauth|ticket|accesskey|"
+    r"authkey|passticket|sessionid|jsessionid|cookie|signature|invite[_-]?code", re.I)
+SENSITIVE_LINK_PARAM = re.compile(
+    r"(?:^|[_-])(?:auth|authorization|session|sid|sig|sas|apikey|api[_-]?key|"
+    r"api[_-]?secret|code|key|pass|pwd|ticket|access[_-]?key|auth[_-]?key|"
+    r"pass[_-]?ticket|invite[_-]?code)(?:$|[_-])", re.I)
+PERCENT_INVALID = re.compile(r"%(?![0-9A-Fa-f]{2})")
 
 
 class TickTickError(Exception):
     pass
+
+
+class AmbiguousMatch(TickTickError):
+    """A candidate matched more than one plausible existing task."""
 
 
 def _read_response(response):
@@ -279,6 +292,7 @@ def _column_for_record(record):
     kind = record.get("kind")
     if (
         precision == "ambiguous"
+        or record.get("manualReview")
         or record.get("scopeStatus") in ("unscoped", "out_of_scope")
     ):
         return "待确认"
@@ -348,13 +362,27 @@ def _normalise_task_subject(value):
     return normalize_task_subject(value, strip_review_prefix=True)
 
 
+def _sensitive_link_params(raw):
+    for piece in re.split(r"[&;]", raw):
+        if not piece:
+            continue
+        raw_name = piece.split("=", 1)[0]
+        if PERCENT_INVALID.search(raw_name):
+            return True
+        try:
+            name = urllib.parse.unquote(raw_name, errors="strict").strip()
+        except UnicodeDecodeError:
+            return True
+        if name and (SENSITIVE_LINK_SUBSTR.search(name) or SENSITIVE_LINK_PARAM.search(name)):
+            return True
+    return False
+
+
 def _safe_links(value):
     """Keep only short HTTPS links without embedded credentials or secret-like parameters."""
     if not isinstance(value, list):
         return []
     result = []
-    sensitive = ("token", "secret", "password", "passwd", "auth", "api_key",
-                 "apikey", "signature", "session", "cookie", "credential", "invite_code")
     for raw in value[:3]:
         if not isinstance(raw, str) or not 12 <= len(raw) <= 512 or any(ch.isspace() for ch in raw):
             continue
@@ -367,9 +395,9 @@ def _safe_links(value):
             continue
         if port is not None and not 0 <= port <= 65535:
             continue
-        params = urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
-        params += urllib.parse.parse_qsl(parts.fragment, keep_blank_values=True)
-        if any(any(term in key.lower() for term in sensitive) for key, _ in params):
+        if _sensitive_link_params(parts.query) or _sensitive_link_params(parts.fragment):
+            continue
+        if any(ord(ch) < 0x20 or ch == "\x7f" for ch in raw):
             continue
         if raw not in result:
             result.append(raw)
@@ -378,7 +406,7 @@ def _safe_links(value):
 
 
 def _markdown_text(value, limit=1000):
-    text = str(value or "")
+    text = redact_media_markup(str(value or ""))
     text = "".join(ch if ord(ch) >= 32 and ord(ch) != 127 else " " for ch in text)
     text = " ".join(text.split())[:limit]
     for char in ("\\", chr(96), "*", "_", "[", "]", "<", ">"):
@@ -505,6 +533,28 @@ def _task_priority(record):
     return value if type(value) is int and value in (0, 1, 3, 5) else 0
 
 
+def _quote_lines(record):
+    lines = []
+    for ref in record.get("quoteReferences") or []:
+        if not isinstance(ref, dict) or not ref.get("sentAt") or not ref.get("replyAt"):
+            continue
+        source = "原通知：" + _markdown_text(ref["sentAt"], 30)
+        if ref.get("senderName"):
+            source += " · " + _markdown_text(ref["senderName"], 80)
+        if ref.get("text"):
+            source += " · " + _markdown_text(ref["text"], 250)
+        media = ref.get("media")
+        if media and ref.get("quotedAt"):
+            source += "（引用" + _markdown_text(media, 12) + " " + _markdown_text(ref["quotedAt"], 30) + "）"
+        reply = "引用跟进：" + _markdown_text(ref["replyAt"], 30)
+        if ref.get("reply"):
+            reply += " · " + _markdown_text(ref["reply"], 400)
+        for line in (source, reply):
+            if line not in lines:
+                lines.append(line)
+    return lines
+
+
 def _format_markdown_content(record, marker, notice_marker=""):
     chat = _markdown_text(record.get("chatLabel") or "已授权微信群", 80)
     sender = _markdown_text(record.get("senderName") or "发言人未识别", 80)
@@ -527,12 +577,17 @@ def _format_markdown_content(record, marker, notice_marker=""):
         lines.append("适用范围：通知未明确限定对象，保留人工核对")
     if source_messages:
         lines.extend(["", "内容：" + "；".join(source_messages)])
+    refs = _quote_lines(record)
+    if refs:
+        lines.extend(["", *refs])
     deadline = record.get("deadline")
     if isinstance(deadline, dict) and deadline.get("precision") == "date":
         day = str(deadline.get("date") or "")
         try:
             datetime.strptime(day, "%Y-%m-%d")
-            lines.extend(["", "截止：" + day])
+            due = _due_date(deadline)
+            clock = (" " + due[11:16]) if due and deadline.get("time") else ""
+            lines.extend(["", "截止：" + day + clock])
         except ValueError:
             pass
     elif isinstance(deadline, dict) and deadline.get("precision") == "ambiguous":
@@ -661,6 +716,31 @@ def _source_timestamp_matches(record, content):
     return any(_timestamp_minute(line) == sent_at for line in timestamp_lines)
 
 
+def _has_inferred_quote(record):
+    return any(isinstance(ref, dict) and ref.get("inferred") for ref in record.get("quoteReferences") or [])
+
+
+def _quoted_source_matches(record, row, content):
+    for ref in record.get("quoteReferences") or []:
+        if not isinstance(ref, dict):
+            continue
+        key = ref.get("sourceKey")
+        if key and _marker(key) in content:
+            return True
+        anchor = {"chatLabel": record.get("chatLabel"), "senderName": ref.get("senderName"),
+                  "sentAt": ref.get("sentAt")}
+        if not anchor["senderName"] or not _source_timestamp_matches(anchor, content):
+            continue
+        excerpt = _normalise_source_text(ref.get("text"))
+        if len(excerpt) >= 4 and excerpt == _normalise_source_text(row.get("title")):
+            return True
+        if len(excerpt) >= 14 and (
+            excerpt[:28] in _normalise_source_text(content) or _task_similarity(record, row) >= 0.30
+        ):
+            return True
+    return False
+
+
 def _bigram_similarity(left, right):
     left = _normalise_task_subject(left)
     right = _normalise_task_subject(right)
@@ -711,12 +791,15 @@ def _strip_internal_markers(content):
 
 def _find_existing_task(client, record, marker, open_tasks, completed_tasks, notice_marker="",
                         target_project_id=None, legacy_project_ids=None):
+    if record.get("unresolvedQuote"):
+        raise AmbiguousMatch("无法可靠定位这条媒体引用对应的原通知；本项待核对")
     action = record.get("action") if record.get("action") in ("cancel", "reschedule", "correct") else "create"
     is_change = action != "create"
     task_marker = _task_marker(record.get("taskKey"))
     message_markers = _record_message_markers(record, marker)
     legacy_project_id_set = {str(value) for value in (legacy_project_ids or [])}
     exact_target, exact_legacy = [], []
+    reference_target, reference_legacy = [], []
     semantic_target, semantic_legacy = [], []
     ambiguous = []
 
@@ -754,6 +837,10 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
             )
             has_task_key = bool(task_marker and task_marker in content)
 
+            if _quoted_source_matches(record, row, content):
+                item["_xiaoxuSourceOwned"] = exact or has_task_key
+                (reference_target if project_id == target_project_id else reference_legacy).append(item)
+                continue
             if exact:
                 item["_xiaoxuSourceOwned"] = True
                 (exact_target if project_id == target_project_id else exact_legacy).append(item)
@@ -804,9 +891,19 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
             task_id = item.get("id") or item.get("taskId")
             unique[str(task_id or id(item))] = item
         if len(unique) > 1:
-            raise TickTickError(message)
+            raise AmbiguousMatch(message)
         return next(iter(unique.values())) if unique else None
 
+    target_ref = unique_or_stop(reference_target, "引用原通知匹配到多条滴答任务；本项待核对")
+    if target_ref:
+        return target_ref
+    legacy_ref = unique_or_stop(reference_legacy, "引用原通知匹配到多条历史任务；本项待核对")
+    if legacy_ref:
+        return legacy_ref
+    if _has_inferred_quote(record):
+        raise AmbiguousMatch("媒体引用只能推定原通知，且未找到对应的滴答任务；本项待核对")
+    if record.get("quoteReferences") and (exact_target or exact_legacy):
+        raise AmbiguousMatch("找到旧的独立回复任务，但无法定位原通知任务；本项待核对")
     target_exact = unique_or_stop(
         exact_target, "同一微信消息已匹配到多个「微信读取」任务；本轮停止，避免继续重复写入"
     )
@@ -820,7 +917,7 @@ def _find_existing_task(client, record, marker, open_tasks, completed_tasks, not
         return target_semantic
 
     if ambiguous:
-        raise TickTickError("同一事项已存在但无法确认是否属于同一截止周期；本轮停止，避免重复创建")
+        raise AmbiguousMatch("同一事项已存在但无法确认是否属于同一截止周期；本轮停止，避免重复创建")
 
     legacy_exact = unique_or_stop(
         exact_legacy, "同一微信消息在旧项目中匹配到多个任务；本轮停止，请人工核对"
@@ -1012,7 +1109,19 @@ def _append_missing_resources(client, existing, record, target_project_id, colum
             content = str(detail.get("content") or detail.get("desc") or "")
 
     body = _strip_internal_markers(content)
-    additions = []
+    additions = [line for line in _quote_lines(record) if line not in body]
+    if _has_inferred_quote(record):
+        if not additions:
+            return False
+        content = (content.rstrip() + "\n\n" if content.strip() else "") + "\n".join(additions)
+        client.call("update_task", {
+            "task_id": str(task_id),
+            "task": {"id": str(task_id), "projectId": str(existing.get("projectId") or target_project_id),
+                     "content": content},
+            "client_timezone": CLIENT_TZ,
+        })
+        existing["content"] = content
+        return True
     action = record.get("action") if record.get("action") in ("create", "cancel", "reschedule", "correct") else "create"
     action_labels = {"reschedule": "延期/改期", "cancel": "取消", "correct": "更正"}
     source_messages = record.get("sourceMessages")
@@ -1081,19 +1190,38 @@ def _append_missing_resources(client, existing, record, target_project_id, colum
         else current_tags
     )
     target_column = column_id if reclassify else current_column
+    deadline = record.get("deadline")
+    due = _due_date(deadline)
+    timed = isinstance(deadline, dict) and bool(deadline.get("time"))
+    new_is_all_day = not timed
+    old_due = str(detail.get("dueDate") or existing.get("dueDate") or "")
+    old_is_all_day = detail.get("isAllDay", existing.get("isAllDay"))
+    source_owned_change = (
+        action in ("reschedule", "correct")
+        and existing.get("_xiaoxuSourceOwned") is True
+        and bool(due)
+    )
+    due_update = bool(
+        source_owned_change
+        and (
+            old_due[:16] != due[:16]
+            or old_is_all_day is None
+            or bool(old_is_all_day) != new_is_all_day
+        )
+    )
     needs_update = (
         updated_content != content
         or tags != current_tags
         or (reclassify and current_column != target_column)
         or current_project != target_project_id
         or priority_update
+        or due_update
     )
     if not needs_update:
         return False
 
-    task = {"id": str(task_id), "kind": "TEXT"}
-    if current_project != target_project_id:
-        task["projectId"] = target_project_id
+    # TickTick uses the project ID to find an existing task, including for partial updates.
+    task = {"id": str(task_id), "projectId": target_project_id, "kind": "TEXT"}
     if reclassify:
         task["columnId"] = target_column
     if tags != current_tags:
@@ -1102,10 +1230,9 @@ def _append_missing_resources(client, existing, record, target_project_id, colum
         task["content"] = updated_content
     if priority_update:
         task["priority"] = requested_priority
-    due = _due_date(record.get("deadline"))
-    old_due = str(detail.get("dueDate") or existing.get("dueDate") or "")
-    if action in ("reschedule", "correct") and existing.get("_xiaoxuSourceOwned") is True and due and old_due[:10] != due[:10]:
+    if due_update:
         task["dueDate"] = due
+        task["isAllDay"] = new_is_all_day
     client.call("update_task", {
         "task_id": str(task_id), "task": task, "client_timezone": CLIENT_TZ
     })
@@ -1119,6 +1246,8 @@ def _append_missing_resources(client, existing, record, target_project_id, colum
         existing["priority"] = task["priority"]
     if "dueDate" in task:
         existing["dueDate"] = task["dueDate"]
+    if "isAllDay" in task:
+        existing["isAllDay"] = task["isAllDay"]
     return True
 
 
@@ -1132,10 +1261,13 @@ def _due_date(deadline):
         datetime.strptime(day, "%Y-%m-%d")
     except ValueError:
         return None
+    at = deadline.get("time")
+    if isinstance(at, str) and re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", at):
+        return f"{day}T{at}:00+08:00"
     return day + "T23:59:00+08:00"
 
 
-def sync_records(token, records, *, client_factory=Client):
+def sync_records(token, records, *, client_factory=Client, defer_ambiguous=False):
     """Write WeChat tasks only to the canonical TickTick project; fail closed on ambiguity."""
     if not records:
         return {"created": 0, "updated": 0, "duplicates": 0, "total": 0}
@@ -1161,6 +1293,7 @@ def sync_records(token, records, *, client_factory=Client):
     }))
 
     created = duplicates = updated = 0
+    deferred = {}
     for record in records:
         message_key = record.get("messageKey")
         title = str(record.get("title") or "").strip()
@@ -1171,14 +1304,24 @@ def sync_records(token, records, *, client_factory=Client):
         notice_marker = _notice_marker(record.get("noticeKey"))
         column_name = _column_for_record(record)
         column_id = columns[column_name]
-        existing = _find_existing_task(
-            client, record, marker, open_tasks, completed_tasks, notice_marker,
-            target_project_id=project_id, legacy_project_ids=legacy_project_ids,
-        )
+        try:
+            existing = _find_existing_task(
+                client, record, marker, open_tasks, completed_tasks, notice_marker,
+                target_project_id=project_id, legacy_project_ids=legacy_project_ids,
+            )
+        except AmbiguousMatch as exc:
+            key = record.get("candidateKey")
+            if not defer_ambiguous or not key:
+                raise
+            deferred[key] = str(exc).replace("；本轮停止", "；本项待核对")
+            continue
         if existing is not None:
             duplicates += 1
             existing_project = existing.get("projectId")
-            if (
+            if _has_inferred_quote(record):
+                if _append_missing_resources(client, existing, record, project_id, column_id):
+                    updated += 1
+            elif (
                 existing_project in legacy_project_ids
                 and (
                     existing.get("_xiaoxuCompleted") is True
@@ -1235,6 +1378,7 @@ def sync_records(token, records, *, client_factory=Client):
         due = _due_date(record.get("deadline")) if action != "cancel" else None
         if due:
             task["dueDate"] = due
+            task["isAllDay"] = not bool(record["deadline"].get("time"))
         result = client.call("create_task", {"task": task, "client_timezone": CLIENT_TZ})
         if isinstance(result, dict) and isinstance(result.get("result"), dict):
             result = result["result"]
@@ -1254,7 +1398,8 @@ def sync_records(token, records, *, client_factory=Client):
         }
         open_tasks.append(created_row)
 
-    return {"created": created, "updated": updated, "duplicates": duplicates, "total": len(records)}
+    return {"created": created, "updated": updated, "duplicates": duplicates, "total": len(records),
+            **({"deferred": deferred} if deferred else {})}
 
 
 def verify(token):

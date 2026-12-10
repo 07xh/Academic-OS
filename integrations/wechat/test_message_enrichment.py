@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from message_enrichment import parse_app_message
+from message_enrichment import parse_app_message, redact_media_markup
 
 
 class MessageEnrichmentTests(unittest.TestCase):
@@ -44,6 +44,50 @@ class MessageEnrichmentTests(unittest.TestCase):
             "quotedSentTs": 1793764800,
             "quotedSenderName": "张老师",
         })
+
+    def test_reference_quote_with_empty_optional_nodes_is_safe(self):
+        for reference in ("<refermsg/>", "<refermsg><type/><displayname/><createtime/><svrid/><content/></refermsg>"):
+            with self.subTest(reference=reference):
+                xml = (
+                    "<msg><appmsg><title>提醒同学按时完成</title><type>57</type>"
+                    + reference +
+                    "</appmsg></msg>"
+                )
+                result = parse_app_message(xml, (57 << 32) | 49, self.ts)
+                self.assertEqual(result["kind"], "text")
+                self.assertEqual(result["title"], "提醒同学按时完成")
+                self.assertEqual(result["quotedText"], "")
+                self.assertIsNone(result["quotedSentTs"])
+                self.assertEqual(result["quotedSenderName"], "")
+                self.assertNotIn("quotedServerId", result)
+
+    def test_reference_media_does_not_expose_cdn_or_aes_key(self):
+        xml = (
+            "<msg><appmsg><title>请查看图片</title><type>57</type><refermsg>"
+            "<type>3</type><svrid>17876543210123</svrid>"
+            "<content>&lt;img cdnurl=&quot;https://media.example.invalid/image&quot; "
+            "aeskey=&quot;sensitive-value&quot;/&gt;</content>"
+            "</refermsg></appmsg></msg>"
+        )
+        result = parse_app_message(xml, (57 << 32) | 49, self.ts)
+        self.assertEqual(result["quotedMedia"], "图片")
+        self.assertEqual(result["quotedText"], "")
+        self.assertEqual(result["quotedServerId"], 17876543210123)
+        self.assertNotIn("media.example.invalid", str(result))
+        self.assertNotIn("sensitive-value", str(result))
+
+    def test_media_markup_is_redacted_before_export(self):
+        value = (
+            "通知 https://school.example/submit ↳ "
+            "<img cdnurl=&quot;https://media.example.invalid/image&quot; aeskey=&quot;secret&quot;/>"
+        )
+        redacted = redact_media_markup(value)
+        self.assertIn("https://school.example/submit", redacted)
+        self.assertIn("[引用媒体]", redacted)
+        self.assertNotIn("cdnurl", redacted)
+        self.assertNotIn("aeskey", redacted)
+        self.assertNotIn("media.example.invalid", redacted)
+
 
     def test_file_sent_at_month_end_is_found_in_next_month_download_directory(self):
         with TemporaryDirectory() as temp:

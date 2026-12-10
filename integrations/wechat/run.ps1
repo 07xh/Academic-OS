@@ -2,8 +2,10 @@
 # 仅加载微信工具源码；三方依赖从 py312-venv 读取，不再混用捆绑 deps。
 param(
  [Parameter(Position=0)]
- [ValidateSet("setup","cloud-setup","migrate-cloud","preview","audit","sync","status","verify","ticktick-token","manage-enable","manage-disable","manage-groups","scheduled","attachments-setup")]
- [string]$Command="status"
+ [ValidateSet("setup","cloud-setup","migrate-cloud","preview","audit","review","review-resolve","sync","status","verify","ticktick-token","manage-enable","manage-disable","manage-groups","scheduled","attachments-setup")]
+ [string]$Command="status",
+ [Parameter(Position=1)]
+ [string]$ReviewKey
 )
 $ErrorActionPreference="Stop"
 $homeCli=Join-Path $env:USERPROFILE ".wechat-cli"
@@ -38,6 +40,8 @@ if($Command -eq "scheduled"){
  # 仅后台定时采集降低 Python 进程优先级；手动 preview/sync 保持交互体验。
  $arguments = '"' + $collector + '" scheduled'
  $process = Start-Process -FilePath $python -ArgumentList $arguments -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
+ # Windows PowerShell 5.1 needs a retained process handle to read ExitCode.
+ $null = $process.Handle
  try {
   if(-not $process.HasExited){
    $process.PriorityClass = [System.Diagnostics.ProcessPriorityClass]::BelowNormal
@@ -46,7 +50,15 @@ if($Command -eq "scheduled"){
   Write-Warning "无法设置后台采集优先级；本轮继续执行：$($_.Exception.Message)"
  }
  $process.WaitForExit()
- exit $process.ExitCode
+ $exitCode = $process.ExitCode
+ if ($null -eq $exitCode) {
+  throw "Unable to read the WeChat collector process exit code."
+ }
+ exit $exitCode
 }
-& $python $collector $Command
+$collectorArguments = @($collector, $Command)
+if($ReviewKey){
+ $collectorArguments += $ReviewKey
+}
+& $python @collectorArguments
 exit $LASTEXITCODE

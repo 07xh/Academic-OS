@@ -14,6 +14,20 @@ MAX_XML_CHARS = 20000
 MAX_FILE_NAME_CHARS = 255
 UNSAFE_XML = re.compile(r"<!DOCTYPE|<!ENTITY", re.I)
 CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+MEDIA_MARKUP = re.compile(r"(?:<|&lt;)\s*/?(?:msg|img|videomsg|voicemsg|emoji|appmsg)\b|\baeskey\s*=", re.I)
+MEDIA_TYPES = {"3": "图片", "34": "语音", "43": "视频", "47": "表情", "49": "卡片"}
+
+
+def redact_media_markup(text: str) -> str:
+    """Discard the raw media fragment before including a message in task content."""
+    match = MEDIA_MARKUP.search(text)
+    if not match:
+        return text
+    prefix = text[:match.start()].rstrip()
+    # Older formatters placed a reply author and raw media on the same line.
+    prefix = re.sub(r"\s*↳\s*回复[^\r\n]*$", "", prefix).rstrip()
+    return (prefix + " " if prefix else "") + "[引用媒体]"
+
 
 
 def _clean(value: object, limit: int = 240) -> str:
@@ -96,16 +110,21 @@ def parse_app_message(
 
     if app_type == 57:
         reference = appmsg.find(".//refermsg")
-        quoted_text = _clean(
-            reference.findtext("content") if reference is not None else "", 160
-        )
+        raw_quote = (reference.findtext("content") or "") if reference is not None else ""
+        quoted_type = (reference.findtext("type") or "").strip() if reference is not None else ""
+        quoted_media = MEDIA_TYPES.get(quoted_type)
+        if not quoted_media and (quoted_type not in ("", "1") or MEDIA_MARKUP.search(raw_quote)):
+            quoted_media = "媒体"
+        quoted_text = "" if quoted_media else _clean(raw_quote, 160)
         quoted_sender = _clean(
             reference.findtext("displayname") if reference is not None else "", 80
-        )
-        raw_quoted_ts = reference.findtext("createtime", "") if reference is not None else ""
+        ) if not quoted_media else ""
+        raw_server_id = (reference.findtext("svrid") or "").strip() if reference is not None else ""
+        server_id = int(raw_server_id) if re.fullmatch(r"[0-9]{1,19}", raw_server_id) else 0
+        raw_quoted_ts = (reference.findtext("createtime") or "").strip() if reference is not None else ""
         quoted_ts = int(raw_quoted_ts) if re.fullmatch(r"[0-9]{1,10}", raw_quoted_ts) else None
         reference_title = _clean(appmsg.findtext("title"), 1200)
-        if not reference_title and not quoted_text:
+        if not reference_title and not quoted_text and not quoted_media:
             return None
         return {
             "kind": "text",
@@ -113,6 +132,8 @@ def parse_app_message(
             "quotedText": quoted_text,
             "quotedSentTs": quoted_ts,
             "quotedSenderName": quoted_sender,
+            **({"quotedMedia": quoted_media} if quoted_media else {}),
+            **({"quotedServerId": server_id} if 0 < server_id < 2**63 else {}),
         }
 
     if app_type == 6:

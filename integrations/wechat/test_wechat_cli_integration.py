@@ -35,8 +35,11 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
             db_storage.mkdir(parents=True)
             cache_dir = root / "cache"
             cache_dir.mkdir()
-            db_path = cache_dir / "123456789abc.db"
-            legacy_db_path = str(Path(db_cache.DBCache.CACHE_DIR) / db_path.name)
+            stale_cache_path = cache_dir / "stale-decrypted.db"
+            stale_cache_path.write_bytes(b"stale plaintext cache")
+            db_path = root / "synthetic-decrypted" / "123456789abc.db"
+            db_path.parent.mkdir()
+            legacy_db_path = str(db_path)
             chat = "电气工程课程群"
             username = "course@chatroom"
             table = "Msg_" + hashlib.md5(username.encode("utf-8")).hexdigest()
@@ -106,6 +109,12 @@ class WeChatCliPlusIntegrationTests(unittest.TestCase):
                     now_ts=sent + 3600,
                 )
 
+            self.assertFalse(stale_cache_path.exists(), "stale decrypted cache must be purged before reading")
+            self.assertEqual(
+                {item.name for item in cache_dir.iterdir()},
+                {".collector.lock"},
+                "the isolated cache directory must contain only its live process lock after reading",
+            )
             self.assertEqual(messages.decompress_content(compressed_content, 4), compressed_text)
             self.assertEqual(len(records), 1)
             record = records[0]

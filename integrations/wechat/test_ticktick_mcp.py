@@ -58,6 +58,8 @@ class FakeClient:
             self.open_tasks.append({**args["task"], "id": task_id, "status": 0})
             return {"id": task_id}
         if name == "update_task":
+            if not args["task"].get("projectId"):
+                raise ticktick_mcp.TickTickError("Task not found without projectId")
             self.updated.append(args)
             for row in self.open_tasks:
                 if row.get("id") == args["task_id"]:
@@ -136,6 +138,68 @@ class TickTickMcpTests(unittest.TestCase):
             "https://user:pw@school.example/private",
             "http://school.example/insecure",
         ]), ["https://school.example/report"])
+
+    def test_safe_links_reject_ticket_and_malformed_encoded_parameter_names(self):
+        self.assertEqual(ticktick_mcp._safe_links([
+            "https://school.example/report?classcode=7",
+            "https://school.example/form?ticket=private",
+            "https://school.example/form?accessKey=private",
+            "https://school.example/form?auth_key=private",
+            "https://school.example/form?invite_code=private",
+            "https://school.example/form?%FFx=1",
+        ]), ["https://school.example/report?classcode=7"])
+
+    def test_owned_reschedule_updates_same_day_time_and_all_day_mode(self):
+        cases = [
+            (
+                {"precision": "date", "date": "2026-12-04", "time": "18:00"},
+                "2026-12-04T16:00:00+08:00", False,
+                "2026-12-04T18:00:00+08:00", False,
+            ),
+            (
+                {"precision": "date", "date": "2026-12-04"},
+                "2026-12-04T18:00:00+08:00", False,
+                "2026-12-04T23:59:00+08:00", True,
+            ),
+        ]
+        for deadline, old_due, old_all_day, expected_due, expected_all_day in cases:
+            with self.subTest(deadline=deadline):
+                record = {
+                    **self.record,
+                    "action": "reschedule",
+                    "deadline": deadline,
+                    "sourceMessages": ["延期通知：高数作业"],
+                    "sourceMessage": "延期通知：高数作业",
+                    "sentAt": "2026-11-30 18:00:00",
+                    "links": [],
+                    "attachments": [],
+                }
+                body = (
+                    "变更记录（延期/改期）：2026-11-30 18:00:00\n"
+                    "延期通知：高数作业"
+                )
+                existing = {
+                    "id": "task-1",
+                    "projectId": "project-review",
+                    "columnId": "column-homework",
+                    "status": 0,
+                    "title": "提交高数作业",
+                    "content": body,
+                    "dueDate": old_due,
+                    "isAllDay": old_all_day,
+                    "tags": [ticktick_mcp.SOURCE_TAG, ticktick_mcp.CHANGE_TAG],
+                    "_xiaoxuSourceOwned": True,
+                }
+                client = FakeClient("x" * 32)
+                self.assertTrue(ticktick_mcp._append_missing_resources(
+                    client, existing, record, "project-review", "column-homework"
+                ))
+                update = client.updated[0]["task"]
+                self.assertEqual(update["dueDate"], expected_due)
+                self.assertEqual(update["isAllDay"], expected_all_day)
+                self.assertFalse(ticktick_mcp._append_missing_resources(
+                    client, existing, record, "project-review", "column-homework"
+                ))
 
     def test_creates_task_in_canonical_wechat_reading_project(self):
         result = ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=self.factory)

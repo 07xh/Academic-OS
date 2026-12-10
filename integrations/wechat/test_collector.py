@@ -8,6 +8,7 @@ from unittest import TestCase, main
 from unittest.mock import patch
 import importlib.util
 import json
+from contextlib import nullcontext
 import ticktick_mcp
 
 path = Path(__file__).parent / "collector.py"
@@ -538,7 +539,9 @@ class CollectorTests(TestCase):
     def test_checkpoint_only_after_success(self):
         with TemporaryDirectory() as temp:
             old_state = bridge.STATE
+            old_queue = bridge.REVIEW_QUEUE
             bridge.STATE = Path(temp) / "checkpoints.json"
+            bridge.REVIEW_QUEUE = Path(temp) / "review.json"
             cfg = {"chats": ["课程群"], "site": "https://dorm-os-dk9.pages.dev",
                    "deviceId": "wxd_" + "a"*24,
                    "tokenDpapi": "ignored", "hmacDpapi": "ignored",
@@ -546,6 +549,7 @@ class CollectorTests(TestCase):
             row = {"candidateKey": "a"*43, "sentAt": "2026-11-04T04:00:00Z"}
             try:
                 with patch("managed_sync.local_settings", return_value=None), \
+                     patch("managed_sync.managed_lock", return_value=nullcontext()), \
                      patch.object(bridge, "load_config", return_value=cfg), \
                      patch.object(bridge, "opened", return_value=b"private-hmac"), \
                      patch.object(bridge, "ticktick_token", return_value="x" * 32), \
@@ -558,6 +562,7 @@ class CollectorTests(TestCase):
                 self.assertFalse(bridge.STATE.exists(),
                                  "network failure must not advance the local checkpoint")
                 with patch("managed_sync.local_settings", return_value=None), \
+                     patch("managed_sync.managed_lock", return_value=nullcontext()), \
                      patch.object(bridge, "load_config", return_value=cfg), \
                      patch.object(bridge, "opened", return_value=b"private-hmac"), \
                      patch.object(bridge, "ticktick_token", return_value="x" * 32), \
@@ -569,6 +574,7 @@ class CollectorTests(TestCase):
                 self.assertEqual(json.loads(bridge.STATE.read_text()), {"课程群": 1000})
             finally:
                 bridge.STATE = old_state
+                bridge.REVIEW_QUEUE = old_queue
 
 
 
@@ -591,6 +597,7 @@ class CollectorTests(TestCase):
                "title": "提交实验报告", "sentAt": "2026-11-04 12:00:00"}
         with (
             patch("managed_sync.local_settings", return_value=None),
+            patch("managed_sync.managed_lock", return_value=nullcontext()),
             patch.object(bridge, "load_config", return_value=cfg),
             patch.object(bridge, "opened", return_value=b"private-hmac"),
             patch.object(bridge, "read_state", return_value={}),
@@ -623,6 +630,12 @@ class CollectorTests(TestCase):
             ["https://school.example/d?classcode=7"])
         self.assertEqual(
             bridge.extract_https_links("提交 https://school.example/d?invite_code=7 提交"), [])
+        self.assertEqual(
+            bridge.extract_https_links("提交 https://school.example/d?ticket=private 提交"), [])
+        self.assertEqual(
+            bridge.extract_https_links("提交 https://school.example/d?accessKey=private 提交"), [])
+        self.assertEqual(
+            bridge.extract_https_links("提交 https://school.example/d?auth_key=private 提交"), [])
         # Malformed percent-encoding is treated as unvalidatable.
         self.assertEqual(
             bridge.extract_https_links("提交 https://school.example/e?na%2me=1 提交"), [])
@@ -644,6 +657,20 @@ class CollectorTests(TestCase):
         self.assertEqual(
             bridge.extract_https_links("提交 https://school.example/g?%C3%A9d=1 提交"),
             ["https://school.example/g?%C3%A9d=1"])
+
+    def test_media_cdn_urls_are_not_extracted_or_exported(self):
+        value = (
+            "请提交 https://school.example/submit ↳ "
+            "<img cdnurl=&quot;https://media.example.invalid/image&quot; aeskey=&quot;secret&quot;/>"
+        )
+        self.assertEqual(
+            bridge.extract_https_links(value),
+            ["https://school.example/submit"],
+        )
+        redacted = bridge.redact_message(value)
+        self.assertNotIn("cdnurl", redacted)
+        self.assertNotIn("aeskey", redacted)
+        self.assertNotIn("media.example.invalid", redacted)
 
     def test_link_port_validation_matches_js(self):
         # WHATWG new URL() rejects non-numeric and out-of-range ports; the

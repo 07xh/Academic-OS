@@ -256,7 +256,8 @@ def run(config, secret, mode):
         for note in notes:
             print(note)
         try:
-            bridge.sync_to_ticktick(scan_config, records, next_state)
+            bridge.sync_to_ticktick(scan_config, records, next_state,
+                                   active_chat_keys=selected, retry_review=mode == "sync")
         except Exception:
             report("upload_error")
             raise bridge.BridgeError("滴答清单同步没有完成；本轮读取游标未推进，可安全重试。") from None
