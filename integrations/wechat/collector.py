@@ -1,9 +1,9 @@
-"""校序 Windows 微信采集桥接（个人授权场景）。
+"""Windows 本地微信读取桥接（个人授权场景）。
 
 复用已安装 wechat-cli-plus 0.2.4 的 AppContext/resolve_chat_context/_query_messages。
 本脚本不实现微信解密、不调用微信发送接口、不扫描未选择的群。
-首次运行需在校序网站显式绑定电脑并选择微信群；消息筛选为保守规则，
-不代表 AI 准确理解，更不代表官方学校作业状态。
+微信读取、筛选和滴答任务同步留在本机；WeChat Cloud 只提供独立设备配对、
+策略轮询和运行状态管理，不接收聊天正文。
 
 运行环境：Python 3.12 虚拟环境，PYTHONPATH 仅包含微信工具 tool。
 """
@@ -26,8 +26,11 @@ import secrets
 import sqlite3
 import sys
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 
+from http_utils import NoRedirect
 from attachment_cache import AttachmentPreviewCache
 from attachment_text import extract_attachment_text
 from message_enrichment import parse_app_message, resolve_exact_local_file
@@ -35,7 +38,8 @@ from task_subject import normalize_task_subject
 
 CHINA = timezone(timedelta(hours=8))
 DEFAULT_SITE = "https://dorm.0701000.xyz"
-ALLOWED_SITE_HOSTS = frozenset({"dorm.0701000.xyz", "dorm-os-dk9.pages.dev"})
+WECHAT_CLOUD_SITE = "https://wechat-cloud-dev.3267597860.workers.dev"
+ALLOWED_SITE_HOSTS = frozenset({"dorm.0701000.xyz", "dorm-os-dk9.pages.dev", "wechat-cloud-dev.3267597860.workers.dev"})
 CONFIG = Path.home() / ".wechat-cli" / "xiaoxu-bridge.json"
 STATE = Path.home() / ".wechat-cli" / "xiaoxu-sync-state.json"
 MAX_CHAT = 36
@@ -84,6 +88,7 @@ DAY_ISO = re.compile(r"(?<!\d)(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?!
 DAY_SHORT = re.compile(r"(?<!\d)(\d{1,2})(?:月|[./])(\d{1,2})(?:日|号)?(?!\d)")
 ID = re.compile(r"^wxd_[A-Za-z0-9_-]{24}$")
 TOKEN = re.compile(r"^wxu_[A-Za-z0-9_-]{43}$")
+PAIRING_CODE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 
 
 class BridgeError(Exception):
@@ -142,13 +147,13 @@ def validate_site(raw: str) -> str:
         u = urllib.parse.urlsplit(raw.rstrip("/"))
         port = u.port
     except ValueError as exc:
-        raise BridgeError("校序网址格式无效") from exc
+        raise BridgeError("服务地址格式无效") from exc
     host = (u.hostname or "").lower()
     if (u.scheme != "https" or not host or u.username or u.password or
             port not in (None, 443) or u.path or u.query or u.fragment):
-        raise BridgeError("校序网址必须是 HTTPS 站点根地址")
+        raise BridgeError("服务地址必须是 HTTPS 站点根地址")
     if host not in ALLOWED_SITE_HOSTS:
-        raise BridgeError("仅允许连接校序正式域名或受控 Pages 备用域名，拒绝向未知站点发送设备凭据")
+        raise BridgeError("仅允许连接已配置的校序旧站或 WeChat Cloud 测试域名，拒绝向未知站点发送设备凭据")
     return "https://" + host
 
 
@@ -167,7 +172,7 @@ def load_config(path: Path = CONFIG) -> dict:
             raise BridgeError("所选群名无效")
         return value
     except (FileNotFoundError, KeyError, ValueError, TypeError) as exc:
-        raise BridgeError("尚未配置电脑。请在校序绑定设备后运行 setup") from exc
+        raise BridgeError("尚未配置电脑。首次使用请运行 cloud-setup，已有校序设备请运行 migrate-cloud") from exc
 
 
 def fingerprint(secret: bytes, *parts: object) -> str:
@@ -1216,6 +1221,95 @@ def choose_chats() -> list[str]:
     return chats
 
 
+def pair_with_wechat_cloud(pairing_code: str, name: str) -> tuple[str, str]:
+    if not PAIRING_CODE.fullmatch(pairing_code):
+        raise BridgeError("WeChat Cloud 配对码格式无效。")
+    if (not isinstance(name, str) or not name.strip() or len(name.strip()) > 80
+            or any(ord(char) < 32 or ord(char) == 127 for char in name)):
+        raise BridgeError("设备名称必须为 1 至 80 个可打印字符。")
+
+    payload = {"pairingCode": pairing_code, "deviceName": name.strip()}
+    request = urllib.request.Request(
+        WECHAT_CLOUD_SITE + "/v1/devices/pair",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "WeChat-Cloud-Windows-Bridge/1.0",
+        },
+    )
+    opener = urllib.request.build_opener(NoRedirect())
+    try:
+        with opener.open(request, timeout=15) as response:
+            if response.status != 201 or "application/json" not in response.headers.get("Content-Type", ""):
+                raise BridgeError("WeChat Cloud 配对接口返回格式无效。")
+            value = json.loads(response.read(16000))
+    except urllib.error.HTTPError as exc:
+        status = exc.code
+        exc.close()
+        if status in (401, 409):
+            raise BridgeError("WeChat Cloud 配对失败：配对码无效、已过期或已使用。") from None
+        raise BridgeError(f"WeChat Cloud 配对接口返回 HTTP {status}。") from None
+    except urllib.error.URLError as exc:
+        reason = exc.reason
+        raise BridgeError(f"WeChat Cloud 连接失败（{type(reason).__name__}）。") from None
+    except (OSError, ValueError):
+        raise BridgeError("WeChat Cloud 配对请求失败或回执不是有效 JSON。") from None
+
+    if not isinstance(value, dict):
+        raise BridgeError("WeChat Cloud 配对回执格式无效；本机未保存设备凭据。")
+    device = value.get("device")
+    device_id = device.get("id") if isinstance(device, dict) else None
+    token = value.get("deviceToken")
+    if (value.get("ok") is not True or not isinstance(device_id, str) or not ID.fullmatch(device_id)
+            or not isinstance(token, str) or not TOKEN.fullmatch(token)):
+        raise BridgeError("WeChat Cloud 配对回执格式无效；本机未保存设备凭据。")
+    return device_id, token
+
+
+def cloud_setup() -> None:
+    if CONFIG.exists():
+        raise BridgeError("已存在本地桥接配置。请运行 migrate-cloud 迁移现有设备，不要覆盖本地凭据。")
+    chats = choose_chats()
+    ticktick_token = getpass.getpass("滴答清单 MCP Personal Access Token（输入不显示）：").strip()
+    if len(ticktick_token) < 20 or len(ticktick_token) > 4096 or any(c.isspace() for c in ticktick_token):
+        raise BridgeError("滴答 MCP 令牌格式无效")
+
+    device_name = input("设备名称 [Windows PC]：").strip() or "Windows PC"
+    pairing_code = getpass.getpass("WeChat Cloud 一次性配对码（输入不显示）：").strip()
+    device_id, token = pair_with_wechat_cloud(pairing_code, device_name)
+    save_json(CONFIG, {
+        "schema": "xiaoxu-wechat-bridge-v1", "site": WECHAT_CLOUD_SITE, "deviceId": device_id,
+        "chats": chats, "tokenDpapi": sealed(token.encode("utf-8")),
+        "hmacDpapi": sealed(secrets.token_bytes(32)),
+        "ticktickTokenDpapi": sealed(ticktick_token.encode("utf-8")),
+    })
+    import managed_sync
+    save_json(managed_sync.CONTROL, {"active": False})
+    print(f"WeChat Cloud 设备配对完成：已选择 {len(chats)} 个群。云端管理默认暂停；设备凭据和滴答令牌均由 Windows DPAPI 保护，尚未读取或同步消息。")
+
+
+def migrate_cloud() -> None:
+    config = load_config()
+    if config["site"] == WECHAT_CLOUD_SITE:
+        raise BridgeError("当前设备已经连接 WeChat Cloud。")
+    device_name = input("新云端设备名称 [Windows PC]：").strip() or "Windows PC"
+    pairing_code = getpass.getpass("WeChat Cloud 一次性配对码（输入不显示）：").strip()
+    device_id, token = pair_with_wechat_cloud(pairing_code, device_name)
+    save_json(CONFIG, {
+        **config,
+        "site": WECHAT_CLOUD_SITE,
+        "deviceId": device_id,
+        "tokenDpapi": sealed(token.encode("utf-8")),
+    })
+    import managed_sync
+    save_json(managed_sync.CONTROL, {"active": False})
+    print("本机控制通道已切换到独立 WeChat Cloud；群白名单、HMAC 密钥、滴答令牌和读取游标均保留。")
+    print("云端管理已默认暂停；检查策略后运行 manage-enable 才会恢复远程管理。")
+    print("原校序云端设备不会自动撤销；确认新云端正常后，可在原管理端单独撤销旧设备。")
+
+
 def setup() -> None:
     site = validate_site(input(f"校序网址 [{DEFAULT_SITE}]：").strip() or DEFAULT_SITE)
     device_id = input("校序网页中创建的设备 ID：").strip()
@@ -1390,12 +1484,18 @@ def print_preview(records: list[dict]) -> None:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="校序 · 原有微信读取器 → 滴答清单 MCP（无本机 AI）")
-    parser.add_argument("command", choices=("setup", "preview", "audit", "sync", "status", "verify", "ticktick-token",
+    parser = argparse.ArgumentParser(description="Windows 本地微信读取器 → 滴答清单 MCP；WeChat Cloud 仅负责独立设备控制")
+    parser.add_argument("command", choices=("setup", "cloud-setup", "migrate-cloud", "preview", "audit", "sync", "status", "verify", "ticktick-token",
                                             "manage-enable", "manage-disable", "manage-groups", "scheduled"))
     args = parser.parse_args(argv)
     if args.command == "setup":
         setup()
+        return 0
+    if args.command == "cloud-setup":
+        cloud_setup()
+        return 0
+    if args.command == "migrate-cloud":
+        migrate_cloud()
         return 0
     config = load_config()
     if args.command == "ticktick-token":
