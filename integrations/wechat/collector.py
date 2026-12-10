@@ -1769,7 +1769,6 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Windows 本地微信读取器 → 滴答清单 MCP；WeChat Cloud 仅负责独立设备控制")
     parser.add_argument("command", choices=("setup", "cloud-setup", "migrate-cloud", "preview", "audit", "review", "review-resolve", "sync", "status", "verify", "ticktick-token",
                                             "manage-enable", "manage-disable", "manage-groups", "scheduled"))
-                                            "manage-enable", "manage-disable", "manage-groups", "scheduled"))
     parser.add_argument("review_key", nargs="?")
     args = parser.parse_args(argv)
     if bool(args.review_key) != (args.command == "review-resolve"):
