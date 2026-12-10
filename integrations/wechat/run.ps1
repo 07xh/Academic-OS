@@ -1,8 +1,8 @@
-﻿# 校序本机微信采集：使用已验证的 Python 3.12 虚拟环境，不依赖系统默认 Python。
+﻿# Windows 本机微信读取：使用已验证的 Python 3.12 虚拟环境，不依赖系统默认 Python。
 # 仅加载微信工具源码；三方依赖从 py312-venv 读取，不再混用捆绑 deps。
 param(
  [Parameter(Position=0)]
- [ValidateSet("setup","preview","audit","sync","status","verify","ticktick-token","manage-enable","manage-disable","manage-groups","scheduled","attachments-setup")]
+ [ValidateSet("setup","cloud-setup","migrate-cloud","preview","audit","sync","status","verify","ticktick-token","manage-enable","manage-disable","manage-groups","scheduled","attachments-setup")]
  [string]$Command="status"
 )
 $ErrorActionPreference="Stop"
@@ -19,7 +19,7 @@ if(!(Test-Path -LiteralPath $python -PathType Leaf)){
  exit 1
 }
 if(!(Test-Path -LiteralPath $collector -PathType Leaf)){
- Write-Error "未找到校序 collector.py；请确认 integrations\wechat 目录及配套模块完整。"
+ Write-Error "未找到本机 collector.py；请确认 integrations\wechat 目录及配套模块完整。"
  exit 1
 }
 # 覆盖父进程的旧 PYTHONPATH，确保不会加载 deps 中不匹配的原生扩展。
