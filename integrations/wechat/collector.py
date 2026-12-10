@@ -1257,9 +1257,11 @@ def pair_with_wechat_cloud(pairing_code: str, name: str) -> tuple[str, str]:
     except (OSError, ValueError):
         raise BridgeError("WeChat Cloud 配对请求失败或回执不是有效 JSON。") from None
 
-    device = value.get("device") if isinstance(value, dict) else None
+    if not isinstance(value, dict):
+        raise BridgeError("WeChat Cloud 配对回执格式无效；本机未保存设备凭据。")
+    device = value.get("device")
     device_id = device.get("id") if isinstance(device, dict) else None
-    token = value.get("deviceToken") if isinstance(value, dict) else None
+    token = value.get("deviceToken")
     if (value.get("ok") is not True or not isinstance(device_id, str) or not ID.fullmatch(device_id)
             or not isinstance(token, str) or not TOKEN.fullmatch(token)):
         raise BridgeError("WeChat Cloud 配对回执格式无效；本机未保存设备凭据。")
@@ -1477,7 +1479,7 @@ def print_preview(records: list[dict]) -> None:
 
 
 def main(argv=None) -> int:
-    parser = argparse.ArgumentParser(description="校序 · 原有微信读取器 → 滴答清单 MCP（无本机 AI）")
+    parser = argparse.ArgumentParser(description="Windows 本地微信读取器 → 滴答清单 MCP；WeChat Cloud 仅负责独立设备控制")
     parser.add_argument("command", choices=("setup", "cloud-setup", "migrate-cloud", "preview", "audit", "sync", "status", "verify", "ticktick-token",
                                             "manage-enable", "manage-disable", "manage-groups", "scheduled"))
     args = parser.parse_args(argv)
