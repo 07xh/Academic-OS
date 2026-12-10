@@ -76,7 +76,9 @@ def configure(active):
 
 
 def request(config, token, payload):
-    url = bridge.validate_site(config["site"]) + "/api/v1/wechat/control"
+    base = bridge.validate_site(config["site"])
+    path = "/v1/devices/me/control" if base == bridge.WECHAT_CLOUD_SITE else "/api/v1/wechat/control"
+    url = base + path
     req = urllib.request.Request(
         url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"), method="POST",
         headers={"Authorization": "Bearer " + token, "Content-Type": "application/json",
@@ -97,14 +99,14 @@ def request(config, token, payload):
             code = exc.code
             exc.close()
             if not repeatable or code not in (502, 503, 504) or attempt == 2:
-                raise bridge.BridgeError(f"校序控制接口返回 HTTP {code}。") from None
+                raise bridge.BridgeError(f"微信云端控制接口返回 HTTP {code}。") from None
         except OSError as exc:
             reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
             safe_retry = isinstance(reason, ControlConnectError) or (
                 repeatable and isinstance(reason, (TimeoutError, ConnectionError, ssl.SSLEOFError))
             )
             if not safe_retry or attempt == 2:
-                raise bridge.BridgeError(f"校序控制接口连接失败（{type(reason).__name__}）。") from None
+                raise bridge.BridgeError(f"微信云端控制接口连接失败（{type(reason).__name__}）。") from None
         except ValueError:
             raise bridge.BridgeError("云端管理回执不是有效 JSON。") from None
         time.sleep(attempt + 1)
@@ -278,5 +280,5 @@ def run(config, secret, mode):
             else:
                 report("complete", counts=counts)
         except bridge.BridgeError as exc:
-            print(f"滴答同步和游标保存已成功，校序状态回执失败：{exc}", file=sys.stderr)
+            print(f"滴答同步和游标保存已成功，云端状态回执失败：{exc}", file=sys.stderr)
         return 0
