@@ -137,12 +137,12 @@ class TickTickMcpTests(unittest.TestCase):
             urllib.request.ProxyHandler, "proxy_open", return_value="proxied"
         ) as parent_proxy_open:
             ticktick_request = Request(ticktick_mcp.ENDPOINT)
-            self.assertIsNone(handler.proxy_open(ticktick_request, proxy, "https"))
+            self.assertIsNone(handler.https_open(ticktick_request))
             parent_proxy_open.assert_not_called()
 
             other_request = Request("https://example.com/")
             self.assertEqual(
-                handler.proxy_open(other_request, proxy, "https"), "proxied"
+                handler.https_open(other_request), "proxied"
             )
             parent_proxy_open.assert_called_once()
 
