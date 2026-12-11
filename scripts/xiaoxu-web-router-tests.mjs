@@ -43,5 +43,7 @@ assert.equal(router.fromHash('#academic/__proto__'),null);
 assert.equal(router.fromHash('#academic/exams?extra=1'),null);
 
 assert.equal(router.selected('ticktick'),'tasks');
-assert.equal(router.selected('wechat-admin'),'profile');
+assert.equal(router.fromHash('#wechat-admin').page,'profile');
+assert.equal(router.fromHash('#wechat-admin').hash,'#profile');
+assert.equal(Object.hasOwn(router.names,'wechat-admin'),false);
 assert.equal(router.selected('reconcile'),'tasks');

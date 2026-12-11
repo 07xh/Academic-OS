@@ -78,7 +78,6 @@
 <script src="/xiaoxu-cloud-tasks.js"></script>
 <script src="/xiaoxu-workspace.js"></script>
 
-<script src="/xiaoxu-wechat-admin.js"></script>
 <script src="/xiaoxu-ticktick-board.js"></script>
 <script src="/xiaoxu-chaoxing-inbox.js"></script>
 <script src="/xiaoxu-chaoxing-homework.js"></script>
@@ -427,7 +426,6 @@ function globalSearchIndex(){
 // Real command routes projected from the supplied UI prototype, not sample data.
 const XU_PALETTE_COMMANDS=Object.freeze([
  ['ticktick','打开滴答清单只读看板','任务 滴答 ticktick'],
- ['wechat-admin','打开微信采集管理后台','我的 微信 采集'],
  ['timetable','打开本周课表','课表 课程'],
  ['academic/notices','查看校内官方公告','学业 通知 公告'],
  ['academic/grades','查看成绩','学业 教务 成绩'],
@@ -648,7 +646,7 @@ function dashboard(){
     <h2>校园通知与服务入口</h2>
     <p class="small muted">官方直达链接与常用工作流，全部只读核验、不留存学校密码。</p>
     <div style="margin-top:14px">${campusOfficialLinks()}</div>
-    <div class="xu-quick-pills"><a href="#academic/exams">考试安排</a><a href="#academic/grades">成绩查询</a><a href="#reconcile">任务对账</a><a href="#settings">数据连接</a><a href="#wechat-admin">微信采集</a></div>
+    <div class="xu-quick-pills"><a href="#academic/exams">考试安排</a><a href="#academic/grades">成绩查询</a><a href="#reconcile">任务对账</a><a href="#settings">数据连接</a></div>
    </aside>
    <div class="xu-col-right x-v7-home-notices">
     <div class="card-header"><span class="card-title">最新公开通知</span><a class="action-link" href="#academic/notices">全部通知 →</a></div>
@@ -1233,7 +1231,7 @@ function profilePage(){
  +'<div style="margin-top:20px"><span class="xu-app-label" style="display:block;margin-bottom:8px">默认校区</span><div class="xu-campus-seg" role="group" aria-label="默认校区">'
  +'<button type="button" data-set-campus="jianghuai" aria-pressed="'+(curCampus==='jianghuai')+'">江淮校区（罗山）</button>'
  +'<button type="button" data-set-campus="huayuan" aria-pressed="'+(curCampus==='huayuan')+'">花园校区（郑州）</button></div></div>'
- +'<div class="xu-tool-tiles"><button type="button" data-page="scenes"><b>01</b><span>个人场景</span></button><button type="button" data-page="nfc"><b>02</b><span>NFC 标签</span></button><button type="button" data-page="life"><b>03</b><span>生活管理</span></button><button type="button" data-page="wechat-admin"><b>04</b><span>微信采集</span></button></div></div></section>'
+ +'<div class="xu-tool-tiles"><button type="button" data-page="scenes"><b>01</b><span>个人场景</span></button><button type="button" data-page="nfc"><b>02</b><span>NFC 标签</span></button><button type="button" data-page="life"><b>03</b><span>生活管理</span></button></div></div></section>'
  +'<section class="xu-band-bleed" aria-label="外观与显示"><div class="xu-grid"><div class="xu-col-left"><h2>外观与显示</h2><p class="small muted">所有配色、几何形态与排版密度零刷新实时生效，并同步应用至登录页与全站。</p><span class="xu-pill xu-pill-brand" style="margin-top:8px">LIVE / 实时生效</span></div>'
  +'<div class="xu-col-right"><div class="xu-appearance-card">'
  +'<div class="xu-app-group"><span class="xu-app-label">主题模式</span><div class="xu-theme-cards" role="group" aria-label="主题模式">'
@@ -1457,12 +1455,12 @@ function render(){pruneLocalUndo();const previousApp=$('app');const focusedEl=do
  [...previousApp.querySelectorAll('.xu-school-manage')].flatMap(group=>{
   const details=[...group.querySelectorAll('details')],provider=group.dataset.xuSchoolProvider;
   return details.flatMap((el,i)=>el.open&&provider?[{provider,index:i}]:[]);
- }):[];const durationOpenIndexes=['profile','settings'].includes(page)?[...previousApp.querySelectorAll('.xu-owner-duration-pref')].map((el,i)=>{const panel=el.querySelector('[data-owner-duration-panel]');return panel&&!panel.hidden?i:-1;}).filter(i=>i>=0):[];const pages={dashboard,study:studyPage,timetable,academic:academicPage,campus:campusPage,tasks:tasksPage,reconcile:auditPage,'wechat-admin':()=>titleBlock('','微信采集管理')+XiaoxuWechatAdmin.render(),ticktick:ticktickPage,scenes:scenesPage,profile:profilePage,settings:settingsPage,nfc:nfcPage,life:lifePage};$('app').innerHTML=pages[page]();for(const [selector,open] of [['.xu-task-tools',preserveTaskTools],['.xu-inbox-details',preserveInboxOpen]]){const el=$('app').querySelector(selector);if(open&&el)el.open=true;}window.scrollTo({top:taskScroll,behavior:'instant'});if(preserveHomeworkOpen){const details=$('app').querySelector('.xu-work-details');if(details)details.open=true;}if(preserveConnectionMore){const section=$('app').querySelector('.xu-connection-more');if(section)section.open=true;}if(preserveConnectionDiagnostic){const panel=$('app').querySelector('.xu-connection-diagnostics');if(panel)panel.open=true;}if(preserveSchoolManage.length){for(const name of preserveSchoolManage){const row=[...$('app').querySelectorAll('.xu-school-manage')].find(el=>el.dataset.xuSchoolProvider===name);if(row)row.open=true;}}if(durationOpenIndexes.length){const prefs=$('app').querySelectorAll('.xu-owner-duration-pref');for(const i of durationOpenIndexes){const panel=prefs[i]?.querySelector('[data-owner-duration-panel]'),toggle=prefs[i]?.querySelector('[data-owner-duration-toggle]');if(panel&&toggle){panel.hidden=false;toggle.setAttribute('aria-expanded','true');}}}if(renderFocus){const [attr,value]=renderFocus;const same=Array.from(previousApp.querySelectorAll('['+attr+']')).find(el=>el.getAttribute(attr)===value);if(same)same.focus({preventScroll:true});else if(attr==='data-task-toggle'&&taskFocusIndex>=0){const next=previousApp.querySelectorAll('.v4-task-list [data-task-toggle]');(next[Math.min(taskFocusIndex,next.length-1)]||previousApp.querySelector('[data-filter="'+taskFilter+'"]'))?.focus({preventScroll:true});}}if(restoreSearch)$(searchId)?.focus({preventScroll:true});if(preserveLegacyOpen){const details=$('app').querySelector('.x-v7-legacy-links');if(details)details.open=true;}if(preserveCourseId){const button=Array.from($('app').querySelectorAll('[data-class-delete]')).find(el=>el.dataset.classDelete===preserveCourseId);const details=button?.closest('.v42-row-more');if(details)details.open=true;}if(preserveAdvanced.length){const panels=$('app').querySelectorAll('.xu-advanced-tools');for(const i of preserveAdvanced)if(panels[i])panels[i].open=true;}for(const item of preserveSchoolAuthOpen){
+ }):[];const durationOpenIndexes=['profile','settings'].includes(page)?[...previousApp.querySelectorAll('.xu-owner-duration-pref')].map((el,i)=>{const panel=el.querySelector('[data-owner-duration-panel]');return panel&&!panel.hidden?i:-1;}).filter(i=>i>=0):[];const pages={dashboard,study:studyPage,timetable,academic:academicPage,campus:campusPage,tasks:tasksPage,reconcile:auditPage,ticktick:ticktickPage,scenes:scenesPage,profile:profilePage,settings:settingsPage,nfc:nfcPage,life:lifePage};$('app').innerHTML=pages[page]();for(const [selector,open] of [['.xu-task-tools',preserveTaskTools],['.xu-inbox-details',preserveInboxOpen]]){const el=$('app').querySelector(selector);if(open&&el)el.open=true;}window.scrollTo({top:taskScroll,behavior:'instant'});if(preserveHomeworkOpen){const details=$('app').querySelector('.xu-work-details');if(details)details.open=true;}if(preserveConnectionMore){const section=$('app').querySelector('.xu-connection-more');if(section)section.open=true;}if(preserveConnectionDiagnostic){const panel=$('app').querySelector('.xu-connection-diagnostics');if(panel)panel.open=true;}if(preserveSchoolManage.length){for(const name of preserveSchoolManage){const row=[...$('app').querySelectorAll('.xu-school-manage')].find(el=>el.dataset.xuSchoolProvider===name);if(row)row.open=true;}}if(durationOpenIndexes.length){const prefs=$('app').querySelectorAll('.xu-owner-duration-pref');for(const i of durationOpenIndexes){const panel=prefs[i]?.querySelector('[data-owner-duration-panel]'),toggle=prefs[i]?.querySelector('[data-owner-duration-toggle]');if(panel&&toggle){panel.hidden=false;toggle.setAttribute('aria-expanded','true');}}}if(renderFocus){const [attr,value]=renderFocus;const same=Array.from(previousApp.querySelectorAll('['+attr+']')).find(el=>el.getAttribute(attr)===value);if(same)same.focus({preventScroll:true});else if(attr==='data-task-toggle'&&taskFocusIndex>=0){const next=previousApp.querySelectorAll('.v4-task-list [data-task-toggle]');(next[Math.min(taskFocusIndex,next.length-1)]||previousApp.querySelector('[data-filter="'+taskFilter+'"]'))?.focus({preventScroll:true});}}if(restoreSearch)$(searchId)?.focus({preventScroll:true});if(preserveLegacyOpen){const details=$('app').querySelector('.x-v7-legacy-links');if(details)details.open=true;}if(preserveCourseId){const button=Array.from($('app').querySelectorAll('[data-class-delete]')).find(el=>el.dataset.classDelete===preserveCourseId);const details=button?.closest('.v42-row-more');if(details)details.open=true;}if(preserveAdvanced.length){const panels=$('app').querySelectorAll('.xu-advanced-tools');for(const i of preserveAdvanced)if(panels[i])panels[i].open=true;}for(const item of preserveSchoolAuthOpen){
  const group=[...$('app').querySelectorAll('.xu-school-manage')]
   .find(el=>el.dataset.xuSchoolProvider===item.provider);
  const panel=group?.querySelectorAll('details')[item.index];
  if(panel)panel.open=true;
-}updateWebNav();$('breadcrumb').textContent=nameMap[page];const hSub=$('headerSub');if(hSub){const pNow=now(),subMap={dashboard:`${pNow.month}月${pNow.dateNumber}日 · ${WEEKDAYS[pNow.day]}`,timetable:'单日与整周课表',academic:'公开通知、考试与学业概览',campus:'华水官方服务目录',tasks:`待办 ${workspaceTasks('open').length} 项`,ticktick:'滴答只读镜像看板',reconcile:'多源任务状态核对','wechat-admin':'Windows 微信采集与同步',profile:'账户、外观与显示',settings:'校序云端与教务连接',scenes:'专注与快捷场景',nfc:'NFC 标签绑定与验证',life:'个人提醒与物品'};hSub.textContent=subMap[page]||'华水校园工作台';}$('campusChip').textContent=CAMPUSES[state.settings.campus].name;const quick=$('quickAdd'),action=({dashboard:'add-task',tasks:'add-task',timetable:'add-class'})[page]||'quick-add';quick.dataset.action=action;quick.hidden=!['dashboard','tasks','timetable'].includes(page);quick.setAttribute('aria-label',({dashboard:'新增任务',tasks:'新增任务',timetable:'新增课程'})[page]||'新增项目');applyTheme();tick();if(page==='ticktick')queueMicrotask(()=>void XiaoxuTickTickBoard.refreshIfStale(0));if(noticeStatus==='idle'&&(page==='dashboard'||page==='academic'&&academicTab==='notices')){restorePublicNotices();queueMicrotask(()=>loadPublicNotices());}}
+}updateWebNav();$('breadcrumb').textContent=nameMap[page];const hSub=$('headerSub');if(hSub){const pNow=now(),subMap={dashboard:`${pNow.month}月${pNow.dateNumber}日 · ${WEEKDAYS[pNow.day]}`,timetable:'单日与整周课表',academic:'公开通知、考试与学业概览',campus:'华水官方服务目录',tasks:`待办 ${workspaceTasks('open').length} 项`,ticktick:'滴答只读镜像看板',reconcile:'多源任务状态核对',profile:'账户、外观与显示',settings:'校序云端与教务连接',scenes:'专注与快捷场景',nfc:'NFC 标签绑定与验证',life:'个人提醒与物品'};hSub.textContent=subMap[page]||'华水校园工作台';}$('campusChip').textContent=CAMPUSES[state.settings.campus].name;const quick=$('quickAdd'),action=({dashboard:'add-task',tasks:'add-task',timetable:'add-class'})[page]||'quick-add';quick.dataset.action=action;quick.hidden=!['dashboard','tasks','timetable'].includes(page);quick.setAttribute('aria-label',({dashboard:'新增任务',tasks:'新增任务',timetable:'新增课程'})[page]||'新增项目');applyTheme();tick();if(page==='ticktick')queueMicrotask(()=>void XiaoxuTickTickBoard.refreshIfStale(0));if(noticeStatus==='idle'&&(page==='dashboard'||page==='academic'&&academicTab==='notices')){restorePublicNotices();queueMicrotask(()=>loadPublicNotices());}}
 
 
  // After owner authentication, the connection-center page may read its status.
@@ -1479,7 +1477,7 @@ function render(){pruneLocalUndo();const previousApp=$('app');const focusedEl=do
 // Source prototype: five domains; existing route/data handlers remain authoritative.
 const XU_DOMAIN_TABS=Object.freeze({
  tasks:[['tasks','待办清单'],['ticktick','滴答清单'],['review','学习通审核'],['reconcile','任务对账']],
- profile:[['profile','账户与偏好'],['settings','数据连接'],['wechat-admin','微信采集管理'],['nfc','NFC'],['scenes','场景'],['life','生活']],
+ profile:[['profile','账户与偏好'],['settings','数据连接'],['nfc','NFC'],['scenes','场景'],['life','生活']],
  academic:ACADEMIC_TABS.map(({id,label})=>[id==='campus'?'campus':'academic/'+id,label])
 });
 function updateWebNav(){
@@ -1517,6 +1515,7 @@ function updateWebNav(){
  }
 }
 function applyWebRoute(route){
+ if(location.hash==='#wechat-admin')history.replaceState(null,'',route.hash);
  const changed=page!==route.page||route.academicTab!==undefined&&academicTab!==route.academicTab;
  if(route.taskFilter!==null)taskFilter=route.taskFilter;
  if(route.academicTab)academicTab=route.academicTab;
