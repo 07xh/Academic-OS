@@ -1,4 +1,6 @@
 import unittest
+from unittest.mock import patch
+import urllib.request
 
 import ticktick_mcp
 
@@ -124,6 +126,30 @@ class TickTickMcpTests(unittest.TestCase):
         )
         self.assertIsNone(handler.redirect_request(
             request, None, 302, "Found", {}, "https://attacker.invalid/collect"
+        ))
+
+    def test_ticktick_proxy_handler_bypasses_only_its_own_host(self):
+        from urllib.request import Request
+
+        proxy = "http://proxy.example:7890"
+        handler = ticktick_mcp.TickTickProxyHandler({"https": proxy})
+        with patch.object(
+            urllib.request.ProxyHandler, "proxy_open", return_value="proxied"
+        ) as parent_proxy_open:
+            ticktick_request = Request(ticktick_mcp.ENDPOINT)
+            self.assertIsNone(handler.proxy_open(ticktick_request, proxy, "https"))
+            parent_proxy_open.assert_not_called()
+
+            other_request = Request("https://example.com/")
+            self.assertEqual(
+                handler.proxy_open(other_request, proxy, "https"), "proxied"
+            )
+            parent_proxy_open.assert_called_once()
+
+        client = ticktick_mcp.Client("x" * 32)
+        self.assertTrue(any(
+            isinstance(item, ticktick_mcp.TickTickProxyHandler)
+            for item in client.opener.handlers
         ))
 
     def test_task_subject_normalization_handles_relative_date_suffixes(self):
