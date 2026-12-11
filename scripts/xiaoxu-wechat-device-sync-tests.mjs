@@ -8,7 +8,8 @@ import {
 
 import {listWechatControls,pollWechatControl,reportWechatControl,saveWechatControl}
  from '../lib/academic-wechat-control.mjs';
-import {onRequestPost as controlRoute} from '../functions/api/v1/wechat/control.js';
+import {onRequestPost as controlRoute,onRequestPatch as controlPatch} from '../functions/api/v1/wechat/control.js';
+import {onRequestPost as devicePairRoute} from '../functions/api/v1/wechat/devices.js';
 import {onRequestGet as retiredCandidatesGet} from '../functions/api/v1/wechat/candidates.js';
 import {onRequestPost as retiredCandidatePost} from '../functions/api/v1/wechat/candidates/[id].js';
 import {onRequest as retiredIngest} from '../functions/api/v1/wechat/ingest.js';
@@ -48,12 +49,7 @@ const refused=async(promise,code)=>assert.rejects(promise,e=>e instanceof Wechat
 await refused(authenticateWechatDevice(db,'Bearer fake'),'device_unauthorized');
 const groupA='a'.repeat(43),groupB='b'.repeat(43);
 const roster=[{key:groupA,label:'高数'},{key:groupB,label:'电路'}];
-const post=body=>controlRoute({env:{ACADEMIC_DB:db},request:new Request(
- 'https://academic.example/api/v1/wechat/control',{method:'POST',headers:{authorization:'Bearer '+paired.token,'content-type':'application/json'},body:JSON.stringify(body)}
-)});
-const poll=await post({op:'poll',groups:roster});
-assert.equal(poll.status,200);
-const defaultControl=await poll.json();
+const defaultControl=await pollWechatControl(db,device,roster);
 assert.equal(defaultControl.policy.start,420);
 assert.equal((await listWechatControls(db,'owner-b')).length,0);
 await refused(saveWechatControl(db,'owner-b',{id:device.id,revision:1,run:true}),'device_not_managed');
@@ -85,11 +81,17 @@ assert.equal(complete.groupMetrics[groupA].count,0);
 assert.equal(complete.waitingForRun,false);
 assert.equal(complete.groupMetrics[groupB],undefined);
 await assert.rejects(saveWechatControl(db,owner,{id:device.id,revision:1,run:true}),/policy_changed/);
-const rejectedOrigin=await controlRoute({env:{ACADEMIC_DB:db},request:new Request(
- 'https://academic.example/api/v1/wechat/control',{method:'POST',headers:{origin:'https://academic.example','content-type':'application/json'},body:'{}'}
-)});
-assert.equal(rejectedOrigin.status,403);
-assert.equal((await post({op:'powershell',body:'ambiguous'})).status,422);
+const noAccess=new Proxy({}, {get(){throw new Error('retired endpoints must not access request, auth or D1');}});
+const snapshot=()=>JSON.stringify({devices:sqlite.prepare('SELECT * FROM academic_wechat_devices').all(),controls:sqlite.prepare('SELECT * FROM academic_wechat_controls').all()});
+const beforeRetirement=snapshot();
+for(const [name,handler] of [['device pairing',devicePairRoute],['owner policy write',controlPatch],['device poll/report',controlRoute]]){
+ const response=await handler(noAccess);
+ assert.equal(response.status,410,name+' must fail before touching request/auth/database');
+ const body=await response.json();
+ assert.equal(body.error,'wechat_control_retired');
+ assert.equal(body.canonical,'wechat-cloud');
+}
+assert.equal(snapshot(),beforeRetirement,'retired HTTP writes must preserve device and policy data');
 console.log('微信管理：设备归属、群范围、版本回执、请求去重及空结果回执通过');
 await refused(revokeWechatDevice(db,'owner-b',device.id),'device_not_found');
 assert.equal((await revokeWechatDevice(db,owner,device.id)).revoked,true);

@@ -11,7 +11,7 @@
 
 ## WeChat Cloud 独立控制服务
 
-Windows 本地读取器可以继续复用本机微信读取、规则筛选和 TickTick MCP 同步链路；设备配对、采集策略轮询和运行状态回报可切换到独立的 WeChat Cloud，不再依赖校序网站在线。
+Windows 本地读取器可以继续复用本机微信读取、规则筛选和 TickTick MCP 同步链路；设备配对、采集策略轮询和运行状态回报统一使用独立 WeChat Cloud。旧校序网站控制写入接口已停用，不再作为设备控制面。
 
 - API：`https://wechat-cloud-dev.3267597860.workers.dev`
 - 本地读取、解密、HMAC 群标识生成和 TickTick 任务内容仍留在电脑。
@@ -36,9 +36,9 @@ Windows 本地读取器可以继续复用本机微信读取、规则筛选和 Ti
 & .\\integrations\\wechat\\run.ps1 migrate-cloud
 ```
 
-迁移会保留原有群白名单、HMAC 密钥、TickTick PAT 和本机读取游标，只替换云端地址、设备 ID 与设备令牌。迁移后远程管理默认暂停；检查新策略后显式运行 `manage-enable` 才恢复。旧校序云端设备不会自动撤销；确认新控制通道验收通过后，再到原管理端单独撤销旧设备。
+迁移会保留原有群白名单、HMAC 密钥、TickTick PAT 和本机读取游标，只替换云端地址、设备 ID 与设备令牌。迁移后远程管理默认暂停；检查新策略后显式运行 `manage-enable` 才恢复。旧校序云端设备不会自动撤销；确认新控制通道验收通过后，可由原设备撤销接口单独撤销旧授权。已撤销的授权保持失效。
 
-迁移后，`managed_sync.py` 会自动将控制轮询和状态回报发送到 `/v1/devices/me/control`。原校序站点配置仍可继续使用旧 `/api/v1/wechat/control` 路径，保持向后兼容。
+迁移后，`managed_sync.py` 会自动将控制轮询和状态回报发送到 `/v1/devices/me/control`。旧 `/api/v1/wechat/control` 的 POST/PATCH 返回 HTTP 410，不再轮询、回报或下发策略；旧配置必须先迁移。
 
 ### 迁移后验收
 
@@ -73,33 +73,22 @@ $python = Join-Path $cliHome "py312-venv\Scripts\python.exe"
 
 | 命令 | 用途 |
 |---|---|
-| `setup` | 旧版校序设备绑定；新设备请使用 `cloud-setup` |
+| `setup` | 旧版绑定入口已退役；不要使用，新设备请使用 `cloud-setup` |
 | `cloud-setup` / `migrate-cloud` | 新建 WeChat Cloud 设备或迁移已有设备；`ticktick-token` 仍可单独更新滴答 PAT |
 | `verify` | 只检查滴答 MCP 连接和工具列表，不读取微信、不写任务 |
 | `status` | 显示已选群、游标数量和滴答配置状态 |
 | `preview` | 本机读取和规则预览；`待远端查重` 仅表示候选动作，不代表远端没有同一任务 |
 | `audit` | 连接滴答 MCP，只读执行与正式同步相同的去重匹配；显示已存在、未匹配和需人工核对项，不创建/更新/删除任务、不推进游标 |
 | `sync` | 读取授权群并直连滴答 MCP 写入任务；应先完成 `audit` |
-| `manage-enable` / `manage-disable` | 本机启用或停止网站控制策略 |
+| `manage-enable` / `manage-disable` | 本机启用或停止独立 WeChat Cloud 控制策略 |
 | `manage-groups` | 在电脑上重新选择允许读取的群 |
-| `scheduled` | 供 Windows 计划任务使用，先检查网站控制策略 |
+| `scheduled` | 供 Windows 计划任务使用，先检查独立 WeChat Cloud 控制策略 |
 
 ## 初始化
 
-1. 在校序网站的「微信采集管理」页面创建 Windows 设备，复制设备 ID 和一次性设备凭据。
-2. 在 Windows 项目目录执行：
+新电脑按上方「新电脑首次绑定」执行 `cloud-setup`。已有旧校序配置的电脑执行 `migrate-cloud`，保留授权群、HMAC 密钥、滴答 PAT 和读取游标。不要回到旧校序网站创建设备，也不要重新运行旧 `setup`。
 
-```powershell
-& .\integrations\wechat\run.ps1 setup
-```
-
-3. 输入设备 ID、一次性凭据，逐个输入允许读取的微信群名。
-4. 按提示输入滴答 MCP Personal Access Token（PAT）。输入不会回显，凭据通过当前 Windows 用户 DPAPI 加密保存在 `%USERPROFILE%\.wechat-cli\xiaoxu-bridge.json`。
-5. 已有旧版校序设备配置的电脑不需要重新绑定，执行：
-
-```powershell
-& .\integrations\wechat\run.ps1 ticktick-token
-```
+只需更新滴答 PAT 时可执行 `run.ps1 ticktick-token`；输入不回显，凭据由当前 Windows 用户 DPAPI 加密保存。
 
 ## 首次验证
 
@@ -120,14 +109,14 @@ $python = Join-Path $cliHome "py312-venv\Scripts\python.exe"
 
 ## 用户范围与发言人角色
 
-在网站「微信采集管理」中展开「个人适用范围与职务」：
+在独立 WeChat Cloud 管理端维护设备策略中的 `scope` 字段；旧校序网站已不再提供范围编辑入口：
 
 - 学校、校区、年级、专业、班级可填写多个别名，用中文逗号分隔。
 - 「本人职务」填写自己实际承担的职责，例如学习委员；通知中明确涉及该职务时会标为高优先级。
 - 「明确排除词」只填写能够确定不适用的通知短语。
 - 范围不明确的消息不会被自动丢弃，进入「微信读取」项目内的「待确认」分栏；不创建独立审核标签。
 
-在「发言人角色与任务优先级」中按群聊和微信显示名添加映射：
+在独立 WeChat Cloud 的 `senderRoles` 策略中按群聊和微信显示名维护映射：
 
 - 老师/上级：中优先级。
 - 班委/班长：低优先级。
@@ -157,7 +146,7 @@ $python = Join-Path $cliHome "py312-venv\Scripts\python.exe"
 & .\integrations\wechat\schedule.ps1 install
 ```
 
-计划任务每 15 分钟检查一次；默认北京时间 07:00–23:00。启用网站管理后，实际群聊和时段以电脑主动拉取的网页策略为准。电脑关机、休眠或 Windows 用户未登录时无法读取新消息。
+计划任务每 15 分钟检查一次；默认北京时间 07:00–23:00。启用独立云端管理后，实际群聊和时段以电脑主动拉取的 WeChat Cloud 策略为准。电脑关机、休眠或 Windows 用户未登录时无法读取新消息。
 
 关闭：
 
@@ -190,8 +179,8 @@ npx wrangler@4 pages secret put TICKTICK_MCP_TOKEN --project-name=dorm-os
 
 ## 校序网站
 
-- 「微信采集管理」只管理设备绑定、群聊白名单、运行星期/时段、间隔、暂停/恢复、单次同步请求及设备健康状态。
-- Windows 运行器主动轮询控制策略；网站的单次同步按钮只登记一次请求；电脑在线且进入已配置的允许运行时段后才会领取执行，网页不能远程启动电脑。
+- 旧微信管理入口已移除；设备绑定 POST、控制 POST/PATCH 固定返回 HTTP 410。登录后的历史设备/控制 GET 和旧设备 DELETE 撤销接口保留。
+- Windows 运行器只向独立 WeChat Cloud 轮询控制策略和回报状态；旧校序网站不再负责采集调度。
 - 「滴答清单」页面通过 Cloudflare Pages Function 使用服务端 Secret `TICKTICK_MCP_TOKEN` 只读查询清单和任务。
 - 滴答看板不提供创建、编辑、完成、删除操作。
 - Cloudflare D1 不保存微信任务正文、标题、消息标识或截止日期。
@@ -216,5 +205,5 @@ npx wrangler@4 pages secret put TICKTICK_MCP_TOKEN --project-name=dorm-os
 - [ ] 网络中断后重试且游标安全
 - [ ] Cloudflare Pages 设置 `TICKTICK_MCP_TOKEN` Secret
 - [ ] 网站登录后只读看板实际读取成功
-- [ ] Windows 定时任务按网站策略运行
+- [ ] Windows 定时任务按独立 WeChat Cloud 策略运行
 - [ ] ChatGPT 独立定时审核任务单独配置并验收
