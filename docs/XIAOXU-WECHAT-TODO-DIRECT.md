@@ -16,8 +16,10 @@ ChatGPT（独立定时任务）
   → 输出重复、日期、改期、取消和信息缺失报告
   → 用户确认后在滴答清单管理
 
-校序网站（旁路）
+独立 WeChat Cloud
   → 管理 Windows 采集设备、群聊范围、运行日期/时间、暂停/恢复
+
+校序网站（只读旁路）
   → 通过服务端只读 MCP 展示滴答清单
 ```
 
@@ -51,9 +53,9 @@ ChatGPT（独立定时任务）
 
 ## 本机凭据
 
-- 微信设备管理凭据仍由 Windows DPAPI 保护，仅用于网站下发群聊/时段策略和回报运行状态。
+- 微信设备管理凭据仍由 Windows DPAPI 保护，仅用于独立 WeChat Cloud 下发群聊/时段策略和回报运行状态。
 - 滴答 MCP PAT 单独由 Windows DPAPI 保护，保存在本机 `~/.wechat-cli/xiaoxu-bridge.json`。
-- 已完成旧版 setup 的电脑可运行 `run.ps1 ticktick-token` 录入一次 PAT，不需要重新绑定设备或重选群。
+- 旧版 setup 配置需先执行 `run.ps1 migrate-cloud` 迁移到独立控制面；只更新 PAT 时使用 `ticktick-token`。迁移保留授权群与游标。
 - ChatGPT 的滴答清单连接凭据与本机 PAT 是两套独立授权；ChatGPT 连接器的内部凭据不能导出给 Windows。可在本机和 Cloudflare Secret 中使用同一个滴答 PAT，不需要再创建 OAuth 应用。
 - 不得把 PAT 提交 Git、放进前端或上传到校序 D1。
 
@@ -88,8 +90,8 @@ ChatGPT（独立定时任务）
 
 ## 网站能力边界
 
-- 微信管理页只管理已绑定 Windows 设备、群聊白名单、运行星期/时段、间隔、暂停/恢复和健康回报。
-- 本机运行器主动轮询网站配置；网站不能远程启动电脑或保证电脑关机时运行。
+- 旧校序微信管理入口已移除，设备绑定 POST、控制 POST/PATCH 返回 HTTP 410；历史查询与撤销保留。
+- 本机运行器主动轮询独立 WeChat Cloud 配置；旧校序网站不再控制设备，云端也不能保证电脑关机时运行。
 - 滴答清单看板是只读的，只能 list/search/get，不提供创建、编辑、完成或删除按钮。
 - 网站只读看板使用 Cloudflare Secret `TICKTICK_MCP_TOKEN`；令牌仅在 Pages Functions 服务端读取。
 - 微信任务内容、标题、消息标识、截止日期不进入校序 D1。设备控制仅上传群聊标签、设备状态和按群统计数量。
