@@ -51,13 +51,14 @@ MAX_LINKS = 3
 MAX_LINK_LEN = 512
 RESOURCE_ASSOCIATION_SECONDS = 180
 FOLLOWUP_WORDS = re.compile(r"补充|更正|修正|延期|推迟|延后|顺延|改期|改到|调整|变更|取消|作废|撤销|模板|附件|如下|具体要求|格式|入口|链接|文件|请看|说明|注意|参考|上传|下载|群文件|提交入口")
+EXAM_NOTICE_WORDS = re.compile(r"准考证|四六级|英语四级|英语六级|CET[- ]?[46]", re.I)
 TASK_RULES = (
-    ("exam", re.compile(r"考试|测验|考核|期中|期末|补考", re.I)),
+    ("exam", re.compile(r"考试|测验|考核|期中|期末|补考|准考证|四六级|英语四级|英语六级|CET[- ]?[46]", re.I)),
     ("signup", re.compile(r"报名|登记|申请|预约|填报", re.I)),
     ("activity", re.compile(r"签到|打卡|活动|讲座|会议|竞赛|比赛", re.I)),
     ("homework", re.compile(r"作业|实验报告|课程报告|提交|上交|截止|ddl|互评|作图|结课", re.I)),
 )
-TASK_WORDS = re.compile(r"作业|实验报告|课程报告|提交|上交|截止|ddl|考试|测验|互评|报名|签到|考核|作图|结课|打卡|登记|申请|预约|填报|活动|讲座|会议|竞赛|比赛|期中|期末|补考", re.I)
+TASK_WORDS = re.compile(r"作业|实验报告|课程报告|提交|上交|截止|ddl|考试|测验|互评|报名|签到|考核|作图|结课|打卡|登记|申请|预约|填报|活动|讲座|会议|竞赛|比赛|期中|期末|补考|准考证|四六级|英语四级|英语六级|CET[- ]?[46]", re.I)
 IGNORE_TASK_WORDS = re.compile(r"已收齐", re.I)
 CANCEL_ACTION = re.compile(r"取消|作废|撤销|终止|不再举行|不再开展|无需提交|不需要提交|不用提交|不必提交|(?:不用|无需|不必)(?:再)?交了|无需报名|不需要报名|不用报名|不再收取", re.I)
 CORRECTION_ACTION = re.compile(r"更正|修正|纠正|以.{1,12}为准|原定.{0,12}(?:有误|错误)", re.I)
@@ -523,25 +524,38 @@ def classify(text: str, sent_ts: int, rules: dict | None = None) -> dict | None:
     if not isinstance(text, str) or not text.strip() or IGNORE_TASK_WORDS.search(text):
         return None
     rules = rules if isinstance(rules, dict) else {}
-    action = _event_action(text)
-    if _non_actionable_personal_message(text, action):
-        return None
     folded = text.casefold()
-    ignore_phrases = rules.get("ignorePhrases", [])
-    if action == "create" and any(
-        isinstance(phrase, str) and phrase.casefold() in folded for phrase in ignore_phrases
-    ):
-        return None
-    kind = next((name for name, pattern in TASK_RULES if pattern.search(text)), None)
     custom_rules = (
         ("homework", rules.get("extraHomework", [])),
         ("exam", rules.get("extraExam", [])),
         ("signup", rules.get("extraSignup", [])),
         ("activity", rules.get("extraActivity", [])),
     )
+    # Cheap prefilter: ordinary chat messages skip the more detailed action,
+    # intent and category checks. Only inspect custom keywords when no built-in
+    # task signal exists, keeping the common path to one inexpensive regex.
+    default_signal = TASK_WORDS.search(text)
+    custom_kind = None
+    if not default_signal:
+        custom_kind = next((
+            name for name, words in custom_rules
+            if isinstance(words, (list, tuple)) and any(
+                isinstance(word, str) and word and word.casefold() in folded for word in words
+            )
+        ), None)
+        if custom_kind is None:
+            return None
+    action = _event_action(text)
+    if _non_actionable_personal_message(text, action):
+        return None
+    ignore_phrases = rules.get("ignorePhrases", [])
+    if action == "create" and any(
+        isinstance(phrase, str) and phrase.casefold() in folded for phrase in ignore_phrases
+    ):
+        return None
+    kind = next((name for name, pattern in TASK_RULES if pattern.search(text)), None)
     if kind is None:
-        kind = next((name for name, words in custom_rules
-                     if any(isinstance(word, str) and word.casefold() in folded for word in words)), None)
+        kind = custom_kind
     if kind is None:
         return None
     cleaned = redact_message(text)
@@ -840,8 +854,16 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
                 gap = int(event["sentTs"]) - int(previous_event["sentTs"])
                 if gap > window_seconds:
                     break
-                if (gap >= 0 and event["task"]["kind"] == previous_event["task"]["kind"] and
-                        (FOLLOWUP_WORDS.search(event["text"]) or FOLLOWUP_WORDS.search(previous_event["text"]))):
+                same_kind = event["task"]["kind"] == previous_event["task"]["kind"]
+                regular_followup = (
+                    FOLLOWUP_WORDS.search(event["text"]) or FOLLOWUP_WORDS.search(previous_event["text"])
+                )
+                same_exam_notice = (
+                    same_kind and event["task"]["kind"] == "exam"
+                    and EXAM_NOTICE_WORDS.search(event["text"])
+                    and EXAM_NOTICE_WORDS.search(previous_event["text"])
+                )
+                if gap >= 0 and same_kind and (regular_followup or same_exam_notice):
                     target = group
                     break
         if target is not None:

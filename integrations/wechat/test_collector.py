@@ -194,6 +194,56 @@ class CollectorTests(TestCase):
         self.assertEqual(bridge.due_date("不要延期，原定11月6日", ts),
                          {"precision": "date", "date": "2026-11-06"})
 
+    def test_cet_print_notice_messages_are_classified_and_merged(self):
+        ts = int(datetime(2026, 12, 1, 10, tzinfo=timezone.utc).timestamp())
+        first = "准考证打印时间：12月1日-12月4日每日8时-17时，12月7日8时-12月12日17时。"
+        second = "参加考试学生登录四六级官网打印准考证。"
+
+        self.assertEqual(bridge.classify(first, ts)["kind"], "exam")
+        self.assertEqual(bridge.classify(second, ts)["kind"], "exam")
+        self.assertEqual(
+            bridge.classify("项目材料清单请确认", ts, {"extraHomework": ["项目材料"]})["kind"],
+            "homework",
+        )
+
+        rows = [
+            {
+                "shard": "db/Msg_exam",
+                "localId": 1,
+                "sentTs": ts,
+                "kind": "text",
+                "text": first,
+                "senderName": "高宇阳",
+                "senderIdentity": "高宇阳",
+            },
+            {
+                "shard": "db/Msg_exam",
+                "localId": 2,
+                "sentTs": ts + 10,
+                "kind": "text",
+                "text": second,
+                "senderName": "高宇阳",
+                "senderIdentity": "高宇阳",
+            },
+        ]
+        records, _, _ = bridge.extract_groups(
+            {"chats": ["2026110班(20)"]},
+            b"cet-print-notice-test-key",
+            {},
+            reader=lambda chat, cutoff: iter(rows),
+            now_ts=ts + 100,
+        )
+
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["kind"], "exam")
+        self.assertEqual(records[0]["deadline"], {
+            "precision": "date",
+            "date": "2026-12-12",
+        })
+        self.assertIn(first, records[0]["sourceMessage"])
+        self.assertIn(second, records[0]["sourceMessage"])
+        self.assertEqual(len(records[0]["sourceMessageKeys"]), 2)
+
     def test_task_subject_normalization_handles_relative_date_suffixes(self):
         expected = bridge._task_subject("提交电工实验报告")
         self.assertEqual(bridge._task_subject("3天后前提交电工实验报告"), expected)
