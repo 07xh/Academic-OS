@@ -33,7 +33,7 @@ import urllib.request
 from http_utils import NoRedirect
 from attachment_cache import AttachmentPreviewCache
 from attachment_text import extract_attachment_text
-from message_enrichment import parse_app_message, resolve_exact_local_file
+from message_enrichment import parse_app_message, resolve_exact_local_file, redact_media_markup
 from task_subject import normalize_task_subject
 
 CHINA = timezone(timedelta(hours=8))
@@ -42,6 +42,7 @@ WECHAT_CLOUD_SITE = "https://wechat-cloud-dev.3267597860.workers.dev"
 ALLOWED_SITE_HOSTS = frozenset({"dorm.0701000.xyz", "dorm-os-dk9.pages.dev", "wechat-cloud-dev.3267597860.workers.dev"})
 CONFIG = Path.home() / ".wechat-cli" / "xiaoxu-bridge.json"
 STATE = Path.home() / ".wechat-cli" / "xiaoxu-sync-state.json"
+REVIEW_QUEUE = STATE.with_name("xiaoxu-sync-review.json")
 MAX_CHAT = 36
 MAX_ROWS_PER_CHAT = 1500
 PAGE = 250
@@ -75,17 +76,19 @@ LINK_TRAIL_PUNCT = ".,;:!?\u2026\u00b7\u2014\u201d\uff0c\u3002\uff1b\uff01\uff1f
 # - PARAM: generic words (code, key, auth, session, ...) only match as whole
 #   tokens separated by _ or -, so "classcode" and "keyboard" stay safe.
 SENSITIVE_SUBSTR = re.compile(
-    r"token|secret|password|passwd|credential|jwt|bearer|oauth", re.I)
+    r"token|secret|password|passwd|credential|jwt|bearer|oauth|ticket|accesskey|"
+    r"authkey|passticket|sessionid|jsessionid|cookie|signature", re.I)
 SENSITIVE_PARAM = re.compile(
     r"(?:^|[_-])(?:auth|authorization|session|sessionid|sid|sig|signature|sas|"
-    r"apikey|api[_-]?key|api[_-]?secret|code|key|pass|pwd)(?:$|[_-])", re.I)
+    r"apikey|api[_-]?key|api[_-]?secret|code|key|pass|pwd|ticket|access[_-]?key|"
+    r"auth[_-]?key|pass[_-]?ticket)(?:$|[_-])", re.I)
 PERCENT_INVALID = re.compile(r"%(?![0-9A-Fa-f]{2})")
 CLEAN_URL = re.compile(r"https?://\S+", re.I)
 CLEAN_PHONE = re.compile(r"(?<!\d)1[3-9]\d{9}(?!\d)")
 CLEAN_LONG_ID = re.compile(r"(?<!\d)\d{8,}(?!\d)")
 CLEAN_EMAIL = re.compile(r"[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}")
-DAY_ISO = re.compile(r"(?<!\d)(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})日?(?!\d)")
-DAY_SHORT = re.compile(r"(?<!\d)(\d{1,2})(?:月|[./])(\d{1,2})(?:日|号)?(?!\d)")
+DAY_ISO = re.compile(r"(?<!\d)(20\d{2})[-/.年](\d{1,2})[-/.月](\d{1,2})(?!\d)日?")
+DAY_SHORT = re.compile(r"(?<!\d)(\d{1,2})(?:月|[./])(\d{1,2})(?!\d)(?:日|号)?")
 ID = re.compile(r"^wxd_[A-Za-z0-9_-]{24}$")
 TOKEN = re.compile(r"^wxu_[A-Za-z0-9_-]{43}$")
 PAIRING_CODE = re.compile(r"^[A-Za-z0-9_-]{43}$")
@@ -216,6 +219,44 @@ def _parse_short_calendar_date(month: int, day: int, sent: date) -> date | None:
         except ValueError:
             return None
     return parsed
+
+
+NOTICE_CLOCK = re.compile(
+    r"[ \t]*(?:[（(](?:本|这|下)?(?:周|星期|礼拜)[一二三四五六日天][）)]|[）)])?"
+    r"[ \t]*(?P<period>凌晨|早上|上午|中午|下午|傍晚|晚上|晚|夜间)?[ \t]*"
+    r"(?P<hour>\d{1,2}|[一二三四五六七八九十两]{1,3})"
+    r"(?:[:：](?P<minute>\d{2})(?!\d)|[点时](?P<spoken_minute>半|[0-5]?\d分?)?(?!\d))"
+)
+
+
+def _notice_clock(text: str, date_end: int, expression: str):
+    match = NOTICE_CLOCK.match(text, date_end)
+    if not match:
+        return None
+    raw_hour = match["hour"]
+    numbers = dict(zip("一二三四五六七八九", range(1, 10)))
+    numbers["两"] = 2
+    if raw_hour.isascii():
+        hour = int(raw_hour)
+    elif "十" in raw_hour:
+        tens, units = raw_hour.split("十", 1)
+        hour = 10 * numbers.get(tens, 1) + numbers.get(units, 0)
+    elif raw_hour in numbers:
+        hour = numbers[raw_hour]
+    else:
+        return None
+    minute = match["minute"] or (match["spoken_minute"] or "0").rstrip("分")
+    minute = 30 if minute == "半" else int(minute)
+    period = match["period"] or ("晚上" if expression in ("今晚", "明晚") else "")
+    if period in ("下午", "傍晚", "晚上", "晚", "夜间") and 1 <= hour < 12:
+        hour += 12
+    elif period == "中午" and 1 <= hour <= 2:
+        hour += 12
+    elif period == "凌晨" and hour == 12:
+        hour = 0
+    if 0 <= hour < 24 and 0 <= minute < 60:
+        return f"{hour:02}:{minute:02}", match.end()
+    return None
 
 
 def due_date(text: str, sent_ts: int, *, absolute_only: bool = False) -> dict:
@@ -381,20 +422,42 @@ def due_date(text: str, sent_ts: int, *, absolute_only: bool = False) -> dict:
             if item[0] >= last_cue.end() and not is_original_date(item[0])
         ]
         if preferred:
-            chosen = max(preferred, key=lambda item: (item[0], item[1]))
+            clause = re.search(r"[，,。；;！？!?\n]", text[last_cue.end():])
+            boundary = last_cue.end() + clause.start() if clause else len(text)
+            same_clause = [item for item in preferred if item[0] < boundary]
+            if same_clause:
+                chosen = max(same_clause, key=lambda item: (item[0], item[1]))
+            else:
+                chosen = min(preferred, key=lambda item: (item[0], -item[1]))
         else:
             non_original = [item for item in candidates if not is_original_date(item[0])]
             if non_original:
                 chosen = max(non_original, key=lambda item: (item[0], item[1]))
     else:
-        chosen = max(candidates, key=lambda item: (item[0], item[1]))
+        def deadline_rank(item):
+            start, end, parsed, expression = item
+            clock = _notice_clock(text, end, expression) if parsed is not None else None
+            left = text[max(0, start - 25):start]
+            right = text[(clock[1] if clock else end):]
+            if re.search(r"(?:截止(?:日期|时间)?|截至|最迟|不晚于|递交时间|投稿时间)"
+                         r"(?:为|是|于|到|至|[:：]|[ \t])*$", left):
+                return 3
+            if re.match(r"[ \t]*(?:前|以前|之前|截止)", right):
+                return 3
+            return 2 if clock else 0
+
+        chosen = max(candidates, key=lambda item: (deadline_rank(item), item[0], item[1]))
 
     if chosen is None:
         return {"precision": "unknown"}
-    _, _, parsed, expression = chosen
+    _, end, parsed, expression = chosen
     if parsed is None:
         return {"precision": "ambiguous", "expression": expression}
-    return {"precision": "date", "date": parsed.isoformat()}
+    result = {"precision": "date", "date": parsed.isoformat()}
+    clock = _notice_clock(text, end, expression)
+    if clock:
+        result["time"] = clock[0]
+    return result
 
 
 def _sensitive_params(raw: str) -> bool:
@@ -430,7 +493,7 @@ def extract_https_links(text: str) -> list[str]:
     """
     seen: set[str] = set()
     links: list[str] = []
-    for match in LINK_URL.finditer(text):
+    for match in LINK_URL.finditer(redact_media_markup(text)):
         url = match.group(0)
         while url and url[-1] in LINK_TRAIL_PUNCT:
             url = url[:-1]
@@ -464,7 +527,7 @@ def extract_https_links(text: str) -> list[str]:
 
 def redact_message(text: str, max_units: int = 2000) -> str:
     """Redact contact details, direct URLs and long IDs from task titles."""
-    cleaned = CLEAN_URL.sub("[链接]", text)
+    cleaned = CLEAN_URL.sub("[链接]", redact_media_markup(text))
     cleaned = CLEAN_EMAIL.sub("[邮箱]", cleaned)
     cleaned = CLEAN_PHONE.sub("[电话]", cleaned)
     cleaned = CLEAN_LONG_ID.sub("[编号]", cleaned)
@@ -532,7 +595,24 @@ def classify(text: str, sent_ts: int, rules: dict | None = None) -> dict | None:
         isinstance(phrase, str) and phrase.casefold() in folded for phrase in ignore_phrases
     ):
         return None
-    kind = next((name for name, pattern in TASK_RULES if pattern.search(text)), None)
+    if action == "create" and re.search(r"拟推荐(?:人选|名单).{0,18}公示", text[:120]) and not re.search(
+        r"(?:请|须|务必)[^，。\n]{0,25}(?:提交|反馈|联系|填写|确认)|如有异议", text
+    ):
+        return None
+    practice_notice = bool(re.search(r"(?:布置|发布)[^，。\n]{0,20}练习题", text))
+    if re.search(r"征稿", text) and re.search(r"投稿(?:截止|时间|方式|地址)|请[^。\n]{0,18}投稿", text):
+        kind = "activity"
+    elif "报名截止" in text and re.search(r"朋辈课堂|辅导课|讲座|分享会", text):
+        kind = "signup"
+    elif re.search(r"大赛|竞赛|比赛", text) and re.search(r"作品提交|作品征集", text):
+        kind = "activity"
+    elif practice_notice:
+        kind = "homework"
+    elif re.search(r"(?:请|要求|务必)[^。\n]{0,12}(?:寝室长|宿舍长)[^。\n]{0,26}"
+                   r"(?:上报|报备|汇报|反馈|接龙|核对|统计|提交)", text):
+        kind = "activity"
+    else:
+        kind = next((name for name, pattern in TASK_RULES if pattern.search(text)), None)
     custom_rules = (
         ("homework", rules.get("extraHomework", [])),
         ("exam", rules.get("extraExam", [])),
@@ -547,12 +627,16 @@ def classify(text: str, sent_ts: int, rules: dict | None = None) -> dict | None:
     cleaned = redact_message(text)
     if len(cleaned) < 4:
         return None
+    deadline = ({"precision": "unknown"} if practice_notice and "每周" in text
+                and not re.search(r"截止|截至|最迟|之前|以前|\d[点时：:]", text)
+                else due_date(text, sent_ts))
     return {
         "kind": kind,
         "action": action,
         "title": contract_text(cleaned, 120),
-        "deadline": due_date(text, sent_ts),
+        "deadline": deadline,
         "links": extract_https_links(text),
+        **({"manualReview": True} if practice_notice and deadline["precision"] == "unknown" else {}),
     }
 
 
@@ -573,6 +657,9 @@ def _normalise_reader_event(row) -> dict:
                 "quotedText": str(row.get("quotedText") or ""),
                 "quotedSentTs": row.get("quotedSentTs"),
                 "quotedSenderName": str(row.get("quotedSenderName") or ""),
+                "quotedMedia": str(row.get("quotedMedia") or ""),
+                "quotedLookup": row.get("quotedLookup") is True,
+                "quotedAnchor": row.get("quotedAnchor") if isinstance(row.get("quotedAnchor"), dict) else {},
                 "displayText": str(row.get("displayText") or ""),
             }
         except (TypeError, ValueError) as exc:
@@ -630,7 +717,6 @@ def evaluate_scope(text: str, scope: dict | None = None) -> tuple[str, str]:
     """Only exclude a message when its target scope clearly conflicts with the configured profile."""
     scope = scope if isinstance(scope, dict) else {}
     configured = any(_scope_aliases(scope.get(key)) for key in ("school", "campus", "grade", "major", "class"))
-    own_roles = _scope_aliases(scope.get("ownRoles"))
     excludes = _scope_aliases(scope.get("excludePhrases"))
     folded = str(text or "").casefold()
     for phrase in excludes:
@@ -661,7 +747,7 @@ def evaluate_scope(text: str, scope: dict | None = None) -> tuple[str, str]:
         if targets:
             return "out_of_scope", f"范围冲突：{key}={contract_text(targets[0].group(0), 32)}"
 
-    if not configured and not own_roles and not excludes:
+    if not configured:
         return "not_configured", ""
     return ("matched", "") if matched else ("unscoped", "")
 
@@ -698,6 +784,8 @@ def _merge_item_identity(field: str, item):
         return item.get("name"), item.get("extension"), item.get("sizeBytes")
     if field == "linkCards" and isinstance(item, dict):
         return item.get("title"), item.get("url"), item.get("kind")
+    if field == "quoteReferences" and isinstance(item, dict):
+        return item.get("sourceKey"), item.get("replyAt"), item.get("reply")
     return item
 
 
@@ -715,15 +803,16 @@ def _merge_duplicate_notices(records: list[dict]) -> list[dict]:
     merged = {}
     for record in records:
         key = record.get("noticeKey")
-        if not key:
+        if not key or record.get("unresolvedQuote"):
             merged[(record["candidateKey"],)] = record
             continue
         target = merged.get(key)
         if target is None:
             merged[key] = record
             continue
-        for field in ("sourceMessages", "links", "linkCards", "attachments"):
-            _merge_unique_field(target, record, field)
+        for field in ("sourceMessages", "links", "linkCards", "attachments", "quoteReferences"):
+            if field in record:
+                _merge_unique_field(target, record, field)
         source_keys = target.setdefault("sourceMessageKeys", [])
         for source_key in record.get("sourceMessageKeys", []):
             if source_key not in source_keys:
@@ -748,6 +837,8 @@ def _merge_duplicate_notices(records: list[dict]) -> list[dict]:
         target["links"] = target["links"][:MAX_LINKS]
         target["linkCards"] = target["linkCards"][:MAX_LINKS]
         target["attachments"] = target["attachments"][:10]
+        if "quoteReferences" in target:
+            target["quoteReferences"] = target["quoteReferences"][:8]
         target["sourceMessage"] = contract_text("；".join(target["sourceMessages"]), 3000)
     return sorted(merged.values(), key=lambda item: (int(item["sentAtTs"]), item["candidateKey"]))
 
@@ -759,25 +850,34 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
     window_seconds = rules.get("associationSeconds", RESOURCE_ASSOCIATION_SECONDS)
     duplicate_days = rules.get("duplicateWindowDays", 7)
     task_events, context_events = [], []
+    quote_cues = re.compile(
+        r"提醒|别忘|不要忘|请记得|务必按时|请按时|抓紧|尽快|附上|没有交的|还[没未]|"
+        r"发给我|补交|最少需要|按[^，。]{0,12}(?:坐|填写|提交|参加)"
+    )
     for event in text_events:
         reply = event["text"]
         sent_ts = event["sentTs"]
         action = _event_action(reply)
-        quoted_text = str(event.get("quotedText") or "").strip()
-        if quoted_text and _non_actionable_personal_message(reply, action):
+        anchor = event.get("quotedAnchor") or {}
+        quoted_text = str(anchor.get("text") or event.get("quotedText") or "").strip()
+        media_quote = bool(event.get("quotedMedia"))
+        if (quoted_text or event.get("quotedLookup") or media_quote) and _non_actionable_personal_message(reply, action):
             continue
         task = classify(reply, sent_ts, rules)
         if quoted_text:
-            quoted_ts = event.get("quotedSentTs")
+            quoted_ts = anchor.get("sentTs") or event.get("quotedSentTs")
             has_anchor = type(quoted_ts) is int and 0 < quoted_ts <= sent_ts
             quoted_task = classify(quoted_text, quoted_ts if has_anchor else sent_ts, rules)
             if quoted_task is not None:
-                reply_deadline = due_date(reply, sent_ts)
+                # Reminder text may mention a separate meeting; only explicit
+                # change language can set a new deadline for an existing task.
+                reply_deadline = (due_date(reply, sent_ts) if action in ("reschedule", "correct")
+                                  else {"precision": "unknown"})
                 quoted_deadline = (
                     quoted_task["deadline"] if has_anchor
                     else due_date(quoted_text, sent_ts, absolute_only=True)
                 )
-                reminder = re.search(r"提醒|别忘|不要忘|请记得|务必按时|请按时", reply)
+                reminder = quote_cues.search(reply)
                 reply_links = extract_https_links(reply)
                 has_followup_detail = bool(FOLLOWUP_WORDS.search(reply))
                 has_new_deadline = (
@@ -812,15 +912,23 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
                             reply_deadline
                             if reply_deadline["precision"] != "unknown" else quoted_deadline
                         ),
-                        "title": contract_text(redact_message(quoted_text + "\n" + reply), 120),
+                        "title": quoted_task["title"] if anchor else contract_text(
+                            redact_message(quoted_text + "\n" + reply), 120
+                        ),
                         "quotedSubject": quoted_text,
                         "quotedFollowup": True,
                         "links": list(dict.fromkeys([
-                            *(quoted_task.get("links") or []), *reply_links
+                            *(quoted_task.get("links") or []), *(anchor.get("links") or []), *reply_links
                         ])),
                     }
                 else:
                     task = None
+        if (media_quote and not (task or {}).get("quotedFollowup")
+                and (action != "create" or quote_cues.search(reply))):
+            task = {**(task or {
+                "kind": "activity", "action": action, "title": redact_message(reply, 120),
+                "deadline": {"precision": "unknown"}, "links": [],
+            }), "unresolvedQuote": True}
         if task is None:
             event["changeAction"] = action if action != "create" else ""
             context_events.append(event)
@@ -830,13 +938,17 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
 
     task_events.sort(key=lambda item: (int(item["sentTs"]), item["messageKey"]))
     groups = []
+    by_source = {}
     for event in task_events:
-        target = None
-        if event["senderKey"]:
+        anchor_key = (event.get("quotedAnchor") or {}).get("sourceKey") if event["task"].get("quotedFollowup") else None
+        target = by_source.get(anchor_key)
+        if target is None and not anchor_key and not event["task"].get("unresolvedQuote") and event["senderKey"]:
             for group in reversed(groups):
                 if group["chatKey"] != event["chatKey"] or group["senderKey"] != event["senderKey"]:
                     continue
                 previous_event = group["taskEvents"][-1]
+                if previous_event["task"].get("unresolvedQuote"):
+                    continue
                 gap = int(event["sentTs"]) - int(previous_event["sentTs"])
                 if gap > window_seconds:
                     break
@@ -848,7 +960,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
             target["taskEvents"].append(event)
             target["allEvents"].append(event)
         else:
-            groups.append({
+            target = {
                 "chatKey": event["chatKey"],
                 "chatLabel": event["chatLabel"],
                 "senderKey": event["senderKey"],
@@ -857,7 +969,11 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
                 "allEvents": [event],
                 "attachments": [],
                 "linkCards": [],
-            })
+            }
+            groups.append(target)
+        by_source[event["messageKey"]] = target
+        if anchor_key:
+            by_source[anchor_key] = target
 
     for event in context_events:
         if not (FOLLOWUP_WORDS.search(event["text"]) or event.get("changeAction")):
@@ -884,12 +1000,27 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
         all_text_events = sorted(group["allEvents"], key=lambda item: (int(item["sentTs"]), item["messageKey"]))
         source_messages, seen_messages, links = [], set(), []
         source_message_keys = []
+        quote_references = []
         deadline = {"precision": "unknown"}
         action = "create"
         action_ts = -1
         for event in all_text_events:
             if event["messageKey"] not in source_message_keys:
                 source_message_keys.append(event["messageKey"])
+            anchor = event.get("quotedAnchor") or {}
+            if anchor and event.get("task", {}).get("quotedFollowup"):
+                source_key = anchor["sourceKey"]
+                if source_key not in source_message_keys:
+                    source_message_keys.append(source_key)
+                def stamp(ts):
+                    return datetime.fromtimestamp(ts, CHINA).strftime("%Y-%m-%d %H:%M:%S")
+                quote_references.append({
+                    "sourceKey": source_key, "sentAt": stamp(anchor["sentTs"]),
+                    "quotedAt": stamp(anchor.get("quotedTs") or event.get("quotedSentTs") or anchor["sentTs"]),
+                    "replyAt": stamp(event["sentTs"]), "senderName": anchor.get("senderName", ""),
+                    "text": redact_message(anchor["text"], 320), "reply": redact_message(event["text"], 420),
+                    "media": event.get("quotedMedia", ""), "inferred": bool(anchor.get("inferred")),
+                })
             source_text = event.get("displayText") or event["text"]
             clean = redact_message(source_text, 1200)
             if clean and clean not in seen_messages:
@@ -902,7 +1033,11 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
                 event.get("task", {}).get("deadline")
                 if isinstance(event.get("task"), dict) else None
             )
-            if not isinstance(parsed_deadline, dict) or parsed_deadline.get("precision") not in ("date", "ambiguous"):
+            if not isinstance(parsed_deadline, dict) or (
+                parsed_deadline.get("precision") not in ("date", "ambiguous")
+                and not event.get("task", {}).get("manualReview")
+                and not event.get("task", {}).get("quotedFollowup")
+            ):
                 parsed_deadline = due_date(event["text"], event["sentTs"])
             if parsed_deadline["precision"] in ("date", "ambiguous"):
                 deadline = parsed_deadline
@@ -950,6 +1085,8 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
         records.append({
             "messageKey": primary_key,
             "sourceMessageKeys": source_message_keys[:20],
+            **({"quoteReferences": quote_references[:8]} if quote_references else {}),
+            **({"unresolvedQuote": True} if primary["task"].get("unresolvedQuote") else {}),
             "taskKey": task_key,
             "noticeKey": notice_key,
             "quotedFollowup": any(
@@ -967,6 +1104,8 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
             "priorityReason": priority_reason,
             "scopeStatus": scope_status,
             "kind": primary["task"]["kind"],
+            **({"manualReview": True} if primary["task"].get("manualReview")
+               and deadline["precision"] == "unknown" else {}),
             "title": primary["task"]["title"],
             "sentAt": datetime.fromtimestamp(primary["sentTs"], CHINA).strftime("%Y-%m-%d %H:%M:%S"),
             "sentAtTs": int(primary["sentTs"]),
@@ -1005,9 +1144,9 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
         from wechat_cli.core.db_cache import DBCache
         from wechat_cli.core.contacts import get_contact_names
         from wechat_cli.core.messages import (
-            _iter_table_contexts, _query_messages, _load_name2id_maps,
+            _is_safe_msg_table_name, _iter_table_contexts, _query_messages, _load_name2id_maps,
             _resolve_sender_label, decompress_content, _parse_message_content,
-            _format_app_message_text, resolve_chat_context,
+            resolve_chat_context,
         )
         from wechat_cli.main import _VERSION as WECHAT_CLI_VERSION
 
@@ -1019,18 +1158,105 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
         try:
             with ephemeral_cache_lock(cache_dir):
                 app = AppContext()
-                # Ignore the upstream legacy plaintext contact DB directory.
-                # Contacts are resolved from the encrypted source through SafeDBCache.
-                # This collector must not consume a persistent plaintext DB from a prior run.
+                # Do not use the upstream persistent plaintext contact DB from prior runs.
                 app.decrypted_dir = os.fspath(cache_dir / "_disabled_legacy_plaintext")
                 names = get_contact_names(app.cache, app.decrypted_dir)
+
+                def message_shard(table):
+                    cache_path = Path(table["db_path"])
+                    if cache_path.parent == cache_dir:
+                        # Keep existing source keys stable across the cache path migration.
+                        cache_path = Path(DBCache.CACHE_DIR) / cache_path.name
+                    return str(cache_path) + "/" + table["table_name"]
+
+                def quoted_origin(ctx, tables, ref_id, reply_ts, depth=0):
+                    rows = []
+                    fields = "local_id, local_type, create_time, real_sender_id, message_content, WCDB_CT_message_content"
+                    for table in tables:
+                        name = table["table_name"]
+                        if not _is_safe_msg_table_name(name):
+                            raise BridgeError("微信消息表名称无效")
+                        with closing(sqlite3.connect(table["db_path"])) as con:
+                            if "server_id" not in {column[1] for column in con.execute(f"PRAGMA table_info([{name}])")}:
+                                continue
+                            for row in con.execute(
+                                f"SELECT {fields} FROM [{name}] WHERE server_id=? AND create_time<=? LIMIT 2",
+                                (ref_id, reply_ts),
+                            ):
+                                rows.append((table, row))
+                    if len(rows) != 1:
+                        return None
+                    table, row = rows[0]
+                    local_id, typ, original_ts, sender_id, _, _ = row
+                    quoted_ts = int(original_ts)
+                    kind = int(typ) & 0xFFFFFFFF
+
+                    def plain_text(value):
+                        _, field_type, _, _, raw, compression = value
+                        body = decompress_content(raw, compression)
+                        if not isinstance(body, str):
+                            return "", ""
+                        return _parse_message_content(body, field_type, True)
+
+                    if kind == 49 and depth < 4:
+                        _, xml = plain_text(row)
+                        parent = parse_app_message(xml, typ, original_ts)
+                        parent_id = (parent or {}).get("quotedServerId")
+                        if parent_id and parent_id != ref_id:
+                            resolved = quoted_origin(ctx, tables, parent_id, original_ts, depth + 1)
+                            if resolved is not None:
+                                return {**resolved, "quotedTs": quoted_ts}
+                    inferred = kind != 1
+                    if not inferred:
+                        sender_from_content, text = plain_text(row)
+                    else:
+                        # Materials are related only when the same author posted one
+                        # identifiable notice nearby. Neither media nor attachments are downloaded.
+                        if kind not in (3, 49) or not sender_id:
+                            return None
+                        span = config_rules.get("associationSeconds", RESOURCE_ASSOCIATION_SECONDS)
+                        name = table["table_name"]
+                        with closing(sqlite3.connect(table["db_path"])) as con:
+                            nearby = list(con.execute(
+                                f"SELECT {fields} FROM [{name}] WHERE (local_type & 4294967295)=1 "
+                                "AND real_sender_id=? AND create_time BETWEEN ? AND ? LIMIT 80",
+                                (sender_id, original_ts - span, min(original_ts, reply_ts - 1)),
+                            ))
+                        if len(nearby) == 80:
+                            return None
+                        matches = []
+                        for candidate in nearby:
+                            sender_from_content, text = plain_text(candidate)
+                            if classify(text, candidate[2], config_rules):
+                                matches.append((candidate, sender_from_content, text))
+                        if len(matches) != 1:
+                            return None
+                        row, sender_from_content, text = matches[0]
+                        local_id, _, original_ts, sender_id, _, _ = row
+                    if not text:
+                        return None
+                    with closing(sqlite3.connect(table["db_path"])) as con:
+                        mappings = _load_name2id_maps(con)
+                    author = _resolve_sender_label(
+                        sender_id, sender_from_content, True, ctx["username"], ctx["display_name"],
+                        names, mappings, app.display_name_fn
+                    )
+                    return {
+                        "sourceKey": fingerprint(secret, "msg", ctx["display_name"], message_shard(table),
+                                                 int(local_id), int(original_ts)),
+                        "sentTs": int(original_ts), "quotedTs": quoted_ts, "inferred": inferred,
+                        "senderName": _public_sender_name(author),
+                        "text": redact_message(text, 2000),
+                        "links": extract_https_links(text),
+                    }
 
                 def reader(chat, cutoff):
                     ctx = resolve_chat_context(chat, app.msg_db_keys, app.cache, app.decrypted_dir)
                     if not ctx or not ctx["is_group"] or ctx["display_name"] != chat or not ctx["db_path"]:
                         raise BridgeError("所选群不存在、名称不唯一或没有可读历史；请在电脑上核对群名称")
                     total = 0
-                    for table in _iter_table_contexts(ctx):
+                    tables = list(_iter_table_contexts(ctx))
+                    for table in tables:
                         with closing(sqlite3.connect(table["db_path"])) as con:
                             id_to_username = _load_name2id_maps(con)
                             offset = 0
@@ -1061,11 +1287,7 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                                         ctx["display_name"], names, id_to_username, app.display_name_fn
                                     )
                                     sender_name = _public_sender_name(sender_label)
-                                    cache_path = Path(table["db_path"])
-                                    if cache_path.parent == cache_dir:
-                                        # Keep the same TickTick message IDs after moving the decrypted files.
-                                        cache_path = Path(DBCache.CACHE_DIR) / cache_path.name
-                                    shard = str(cache_path) + "/" + str(table["table_name"])
+                                    shard = message_shard(table)
                                     common = {
                                         "shard": shard, "localId": int(local_id), "sentTs": int(ts),
                                         "senderName": sender_name, "senderIdentity": sender_identity,
@@ -1086,13 +1308,15 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                                     if parsed["kind"] == "text":
                                         quoted_text = redact_message(parsed.get("quotedText") or "", 160)
                                         quoted_sender = _public_sender_name(parsed.get("quotedSenderName") or "")
-                                        # Reuse the pinned upstream formatter for the human-readable
-                                        # quote representation. Keep current reply text separate so
-                                        # quoted dates cannot override the reply's deadline.
-                                        rendered = _format_app_message_text(
-                                            body, local_type, True, ctx["username"], ctx["display_name"],
-                                            names, app.display_name_fn,
-                                        )
+                                        quoted_id = parsed.get("quotedServerId")
+                                        anchor = quoted_origin(ctx, tables, quoted_id, int(ts)) if quoted_id else None
+                                        # Build the quote from the sanitized parser fields only.
+                                        rendered = parsed.get("title") or ""
+                                        if parsed.get("quotedMedia"):
+                                            rendered += " ↳ 引用：" + parsed["quotedMedia"]
+                                        elif quoted_text:
+                                            label = f" {quoted_sender}" if quoted_sender else ""
+                                            rendered += f" ↳ 回复{label}：{quoted_text}"
                                         yield {
                                             **common,
                                             "kind": "text",
@@ -1100,6 +1324,9 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                                             "quotedText": quoted_text,
                                             "quotedSentTs": parsed.get("quotedSentTs"),
                                             "quotedSenderName": quoted_sender,
+                                            "quotedLookup": bool(quoted_id),
+                                            "quotedAnchor": anchor,
+                                            "quotedMedia": parsed.get("quotedMedia", ""),
                                             "displayText": redact_message(
                                                 rendered or parsed.get("title") or "", 1600
                                             ),
@@ -1180,8 +1407,9 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                 if event["kind"] == "text":
                     text_total += 1
                     scope_text = event["text"]
-                    if event.get("quotedText"):
-                        scope_text = str(event["quotedText"]) + "\n" + scope_text
+                    quote_text = (event.get("quotedAnchor") or {}).get("text") or event.get("quotedText")
+                    if quote_text:
+                        scope_text = str(quote_text) + "\n" + scope_text
                     scope_status, scope_reason = evaluate_scope(scope_text, scope)
                     if scope_status == "out_of_scope":
                         scope_excluded += 1
@@ -1352,7 +1580,49 @@ def ticktick_token(config: dict) -> str:
     return token
 
 
-def sync_to_ticktick(config: dict, records: list[dict], next_state: dict) -> dict:
+def read_review_queue() -> dict:
+    try:
+        document = json.loads(REVIEW_QUEUE.read_text(encoding="utf-8"))
+        entries = json.loads(opened(document["sealed"]).decode("utf-8"))
+        if not isinstance(entries, dict) or any(
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("record"), dict)
+            or entry["record"].get("candidateKey") != key
+            or not isinstance(entry.get("reason"), str)
+            for key, entry in entries.items()
+        ):
+            raise ValueError("invalid review queue")
+        return entries
+    except FileNotFoundError:
+        return {}
+    except (ValueError, TypeError, KeyError, OSError, BridgeError):
+        raise BridgeError("本机待核对队列无法读取；请先检查队列文件。") from None
+
+
+def save_review_queue(entries: dict) -> None:
+    raw = json.dumps(entries, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    save_json(REVIEW_QUEUE, {"sealed": sealed(raw)})
+
+
+def resolve_review_item(key: str) -> None:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,43}", key):
+        raise BridgeError("请使用 review 显示的待核对编号。")
+    pending = read_review_queue()
+    matches = [candidate for candidate in pending if candidate.startswith(key)]
+    if len(matches) != 1:
+        raise BridgeError("待核对编号不存在或不唯一。")
+    del pending[matches[0]]
+    save_review_queue(pending)
+
+
+def sync_to_ticktick(config: dict, records: list[dict], next_state: dict, *,
+                     active_chat_keys=None, retry_review=False) -> dict:
+    pending = read_review_queue() if active_chat_keys is not None else {}
+    if retry_review:
+        batch = {key: item["record"] for key, item in pending.items()
+                 if item["record"].get("chatKey") in active_chat_keys}
+        batch.update((record["candidateKey"], record) for record in records)
+        records = sorted(batch.values(), key=lambda record: int(record.get("sentAtTs") or 0))
     if not records:
         result = {"created": 0, "updated": 0, "duplicates": 0, "total": 0}
         save_json(STATE, next_state)
@@ -1361,11 +1631,23 @@ def sync_to_ticktick(config: dict, records: list[dict], next_state: dict) -> dic
     from ticktick_mcp import sync_records, TickTickError
     token = ticktick_token(config)
     try:
-        result = sync_records(token, records)
+        if active_chat_keys is None:
+            result = sync_records(token, records)
+        else:
+            result = sync_records(token, records, defer_ambiguous=True)
     except TickTickError as exc:
         raise BridgeError(str(exc)) from None
-    # Only per-chat read cursors remain locally. No task copy, title, content,
-    # TickTick task ID, or task status is written to the Academic OS database.
+    if active_chat_keys is not None:
+        reviewed = {record["candidateKey"]: record for record in records}
+        remaining = {key: item for key, item in pending.items() if key not in reviewed}
+        remaining.update((key, {"record": reviewed[key], "reason": reason})
+                         for key, reason in result.get("deferred", {}).items())
+        if remaining != pending:
+            # Save unresolved tasks before advancing the cursors, so failures can be retried.
+            save_review_queue(remaining)
+        if remaining:
+            print(f"本机待核对 {len(remaining)} 条；运行 review 查看。")
+    # Only counts are reported to the Academic OS control API.
     save_json(STATE, next_state)
     print("滴答清单同步完成：新建 {created} 条，更新/补充 {updated} 条，已存在/重复 {duplicates} 条，共处理 {total} 条。".format(created=result.get("created", 0), updated=result.get("updated", 0), duplicates=result.get("duplicates", 0), total=result.get("total", 0)))
     return result
@@ -1485,9 +1767,12 @@ def print_preview(records: list[dict]) -> None:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Windows 本地微信读取器 → 滴答清单 MCP；WeChat Cloud 仅负责独立设备控制")
-    parser.add_argument("command", choices=("setup", "cloud-setup", "migrate-cloud", "preview", "audit", "sync", "status", "verify", "ticktick-token",
+    parser.add_argument("command", choices=("setup", "cloud-setup", "migrate-cloud", "preview", "audit", "review", "review-resolve", "sync", "status", "verify", "ticktick-token",
                                             "manage-enable", "manage-disable", "manage-groups", "scheduled"))
+    parser.add_argument("review_key", nargs="?")
     args = parser.parse_args(argv)
+    if bool(args.review_key) != (args.command == "review-resolve"):
+        parser.error("只有 review-resolve 需要指定待核对编号")
     if args.command == "setup":
         setup()
         return 0
@@ -1505,6 +1790,23 @@ def main(argv=None) -> int:
         state = read_state()
         configured = bool(config.get("ticktickTokenDpapi"))
         print(f"已选 {len(config['chats'])} 个群；已保存读取游标 {len(state)} 个；滴答 MCP：{'已配置' if configured else '未配置'}")
+        return 0
+    if args.command == "review":
+        pending = read_review_queue()
+        print(f"本机待核对 {len(pending)} 条。")
+        for key, item in pending.items():
+            record = item["record"]
+            title = redact_message(str(record.get("title") or "无标题"), 120)
+            sent_at = contract_text(str(record.get("sentAt") or ""), 30)
+            print(f"· [{key[:12]}] {sent_at} {title}：{item['reason']}")
+        if pending:
+            print("核对后可运行 review-resolve 编号，标记本机记录已处理。")
+        return 0
+    if args.command == "review-resolve":
+        from managed_sync import managed_lock
+        with managed_lock():
+            resolve_review_item(args.review_key)
+        print("已标记该本机待核对记录为已处理。")
         return 0
     if args.command == "verify":
         from ticktick_mcp import verify as verify_ticktick, TickTickError
@@ -1532,18 +1834,21 @@ def main(argv=None) -> int:
         now = datetime.now(CHINA)
         if not 420 <= now.hour * 60 + now.minute <= 1380:
             return 0
-    cursors = read_state()
-    records, next_state, notes = extract_groups(config, secret, cursors)
-    for note in notes:
-        print(note)
-    if args.command == "preview":
-        print_preview(records)
-        return 0
-    if args.command == "audit":
-        audit_to_ticktick(config, records)
-        return 0
-    print(f"规则筛选得到 {len(records)} 条微信任务候选；未调用 GPT 或其他 AI。")
-    sync_to_ticktick(config, records, next_state)
+    with managed_sync.managed_lock():
+        cursors = read_state()
+        records, next_state, notes = extract_groups(config, secret, cursors)
+        for note in notes:
+            print(note)
+        if args.command == "preview":
+            print_preview(records)
+            return 0
+        if args.command == "audit":
+            audit_to_ticktick(config, records)
+            return 0
+        print(f"规则筛选得到 {len(records)} 条微信任务候选；未调用 GPT 或其他 AI。")
+        active_keys = {fingerprint(secret, "chat", name) for name in config["chats"]}
+        sync_to_ticktick(config, records, next_state, active_chat_keys=active_keys,
+                         retry_review=args.command == "sync")
     return 0
 
 
