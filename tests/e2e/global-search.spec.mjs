@@ -64,7 +64,6 @@ test('command palette uses existing routes and theme without replacing page data
  expect(await page.evaluate(()=>window.__commandProfile===document.querySelector('#app').firstElementChild)).toBe(true);
  await page.keyboard.press('Control+k');
  await page.locator('#globalSearchInput').fill('微信采集');
- await page.locator('[data-search-open="command"][data-search-id="wechat-admin"]').click();
- await expect(page).toHaveURL(/#wechat-admin$/);
+ await expect(page.locator('[data-search-open="command"][data-search-id="wechat-admin"]')).toHaveCount(0);
  await expect(page.locator('#sidebarNav [data-page="profile"]')).toHaveAttribute('aria-current','page');
 });

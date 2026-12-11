@@ -45,7 +45,7 @@ test('five primary domains and real secondary routes on desktop, tablet and phon
   await tabs.locator('[href="#reconcile"]').click();
   await expect(page).toHaveURL(/#reconcile$/);
   await sidebar.locator('[data-page="profile"]').click();
-  await expect(tabs.locator('[href="#wechat-admin"]')).toBeVisible();
+  await expect(tabs.locator('[href="#wechat-admin"]')).toHaveCount(0);
   await tabs.locator('[href="#settings"]').click();
   await expect(page).toHaveURL(/#settings$/);
   await expect(tabs.locator('[href="#settings"]')).toHaveAttribute('aria-current','page');

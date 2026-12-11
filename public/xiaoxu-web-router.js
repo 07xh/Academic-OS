@@ -6,18 +6,20 @@
  'use strict';
  const names=Object.freeze({
   dashboard:'总览',study:'学习',timetable:'课表',academic:'教务',
-  campus:'校园服务',tasks:'任务',reconcile:'任务对账','wechat-admin':'微信采集管理',ticktick:'滴答清单',scenes:'场景',profile:'我的',
+  campus:'校园服务',tasks:'任务',reconcile:'任务对账',ticktick:'滴答清单',scenes:'场景',profile:'我的',
   settings:'数据连接',nfc:'NFC 标签',life:'生活'
  });
  const navOwners=Object.freeze({
   campus:'academic',scenes:'profile',nfc:'profile',life:'profile',
-  settings:'profile',study:'timetable',reconcile:'tasks',ticktick:'tasks','wechat-admin':'profile'
+  settings:'profile',study:'timetable',reconcile:'tasks',ticktick:'tasks'
  });
  const academicTabs=new Set(['notices','grades','exams','second','services']);
  function resolve(target){
   if(typeof target!=='string')return null;
   // #review is a view of the existing tasks page, not a second task backend.
   if(target==='review')return {page:'tasks',hash:'#review',taskFilter:'review'};
+  // Retired control bookmarks lead to preferences without loading device APIs.
+  if(target==='wechat-admin')return {page:'profile',hash:'#profile',taskFilter:null};
   if(target==='devices')return {page:'profile',hash:'#profile',taskFilter:null};
   if(target==='academic')return {page:'academic',hash:'#academic',academicTab:'notices',taskFilter:null};
   if(target.startsWith('academic/')&&academicTabs.has(target.slice(9))){

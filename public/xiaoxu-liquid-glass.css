@@ -1136,7 +1136,7 @@ tbody th small { display: block; font-weight: 400; color: var(--xu-muted); font-
 .nfc-filter-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
 .nfc-filter { padding: 4px 11px; border-radius: 999px; border: 1px solid var(--xu-hair); background: var(--xu-glass-inset); font-size: 12px; font-weight: 600; }
 .nfc-filter.active { border-color: var(--xu-accent); background: var(--xu-accent-soft); color: var(--xu-accent); }
-.tag-entry, .v42-life-row, .xu-private-item, .xu-reminder-item, .xu-deadline-alert-item, .xu-wm-device {
+.tag-entry, .v42-life-row, .xu-private-item, .xu-reminder-item, .xu-deadline-alert-item {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; margin-bottom: 8px; border-radius: 13px; background: var(--xu-glass-inset); border: 1px solid var(--xu-hair);
 }
 .tag-icon { width: 34px; height: 34px; border-radius: 10px; background: var(--xu-accent-soft); color: var(--xu-accent); display: grid; place-items: center; }

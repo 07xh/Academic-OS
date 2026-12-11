@@ -142,7 +142,7 @@ test('five-domain pages render real local state cleanly at desktop, tablet and p
     await assertPageFits(page, viewport.width);
     await capture(page, testInfo, '04-tasks-review-' + suffix);
 
-    // 5. 我的：未登录状态清楚；数据连接和微信管理仍属于此域。
+    // 5. 我的：未登录状态清楚；数据连接仍属于此域。
     await page.goto('/#profile');
     await expect(page.locator('#app h1')).toHaveText('我的与设置');
     await expect(page.locator('[data-owner-auth-entry-title]')).toHaveText('登录校序');
@@ -157,7 +157,7 @@ test('five-domain pages render real local state cleanly at desktop, tablet and p
     await capture(page, testInfo, '05-profile-settings-' + suffix);
 
     await page.goto('/#wechat-admin');
-    await expect(page.locator('#app .heading h1')).toHaveText('微信采集管理');
+    await expect(page.locator('#app h1')).toHaveText('我的与设置');
     await assertPageFits(page, viewport.width);
 
     for (const route of ['nfc', 'scenes', 'life']) {
