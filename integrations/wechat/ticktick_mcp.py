@@ -18,6 +18,7 @@ from message_enrichment import redact_media_markup
 from task_subject import normalize_task_subject
 
 ENDPOINT = "https://mcp.dida365.com"
+TICKTICK_HOST = urllib.parse.urlsplit(ENDPOINT).hostname or ""
 PROTOCOL = "2025-03-26"
 CLIENT_TZ = "Asia/Shanghai"
 # Migration-only: strip this legacy tag from old tasks; never create or attach it.
@@ -44,6 +45,16 @@ PERCENT_INVALID = re.compile(r"%(?![0-9A-Fa-f]{2})")
 
 class TickTickError(Exception):
     pass
+
+
+class TickTickProxyHandler(urllib.request.ProxyHandler):
+    """Bypass environment proxies only for the TickTick MCP endpoint."""
+
+    def proxy_open(self, req, proxy, proxy_type):
+        host = urllib.parse.urlsplit(req.full_url).hostname or ""
+        if host.casefold() == TICKTICK_HOST:
+            return None
+        return super().proxy_open(req, proxy, proxy_type)
 
 
 class AmbiguousMatch(TickTickError):
@@ -76,7 +87,9 @@ class Client:
         if not isinstance(token, str) or len(token) < 20 or len(token) > 4096 or any(c.isspace() for c in token):
             raise TickTickError("滴答 MCP 令牌格式无效")
         self.token = token
-        self.opener = opener or urllib.request.build_opener(NoRedirect())
+        self.opener = opener or urllib.request.build_opener(
+            NoRedirect(), TickTickProxyHandler()
+        )
         self.timeout = timeout
         self.request_id = 0
         self.session_id = ""
