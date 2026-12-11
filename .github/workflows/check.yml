@@ -66,6 +66,7 @@ jobs:
             $got=& .\integrations\wechat\scheduled-run.ps1 check-time -AtUtc $test[0]
             if ($got -ne $test[1]) { throw "Beijing gate mismatch: expected $($test[1]) at $($test[0]), got $got" }
           }
+          & .\integrations\wechat\test_schedule_action.ps1
           $scheduler=Get-Content ".\integrations\wechat\schedule.ps1" -Raw
           if ($scheduler -notmatch 'scheduled-run.ps1' -or
               $scheduler -notmatch 'PT15M' -or

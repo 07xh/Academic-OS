@@ -159,6 +159,8 @@ $python = Join-Path $cliHome "py312-venv\Scripts\python.exe"
 
 计划任务每 15 分钟检查一次；默认北京时间 07:00–23:00。启用网站管理后，实际群聊和时段以电脑主动拉取的网页策略为准。电脑关机、休眠或 Windows 用户未登录时无法读取新消息。
 
+排查重复采集时，先看 `schedule.ps1 status` 的任务状态和执行入口。Windows 可能保留旧任务名；同一仓库的 `run.ps1 scheduled` 是直达入口，不等于另一个读取器，也不能仅凭它推断时段。`Disabled` 不会自动触发。状态检查不会读取聊天、推进游标或安装任务。
+
 关闭：
 
 ```powershell
