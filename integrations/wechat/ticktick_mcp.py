@@ -50,6 +50,12 @@ class TickTickError(Exception):
 class TickTickProxyHandler(urllib.request.ProxyHandler):
     """Bypass environment proxies only for the TickTick MCP endpoint."""
 
+    def http_open(self, req):
+        return self.proxy_open(req, self.proxies.get("http"), "http")
+
+    def https_open(self, req):
+        return self.proxy_open(req, self.proxies.get("https"), "https")
+
     def proxy_open(self, req, proxy, proxy_type):
         host = urllib.parse.urlsplit(req.full_url).hostname or ""
         if host.casefold() == TICKTICK_HOST:
