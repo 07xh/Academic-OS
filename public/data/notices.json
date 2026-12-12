@@ -2,7 +2,7 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-12-11T03:33:45.405Z",
+  "lastSuccessAt": "2026-12-12T03:25:53.176Z",
   "sources": [
     {
       "id": "jwc",
@@ -29,28 +29,28 @@
       "id": "jwc-api",
       "name": "教务处公开公告（代理兜底）",
       "status": "ok",
-      "lastSuccessAt": "2026-12-11T03:33:45.405Z",
+      "lastSuccessAt": "2026-12-12T03:25:53.176Z",
       "count": 28
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-11T03:33:45.405Z",
+      "lastSuccessAt": "2026-12-12T03:25:53.176Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-11T03:33:45.405Z",
+      "lastSuccessAt": "2026-12-12T03:25:53.176Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-11T03:33:45.405Z",
+      "lastSuccessAt": "2026-12-12T03:25:53.176Z",
       "count": 10
     }
   ],
@@ -140,6 +140,15 @@
       "id": "ncwu-566211aab71c959d",
       "title": "电气拔尖创新人才班名单公示",
       "url": "https://www2.ncwu.edu.cn/dianqi/info/1008/3541.htm",
+      "date": null,
+      "sourceId": "dianqi",
+      "sourceName": "电气工程学院通知",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-2b49f17a19801a19",
+      "title": "华北水利水电大学电气工程学院海冠“电气梦”专项奖学金评选方案",
+      "url": "https://www2.ncwu.edu.cn/dianqi/info/1008/3624.htm",
       "date": null,
       "sourceId": "dianqi",
       "sourceName": "电气工程学院通知",
