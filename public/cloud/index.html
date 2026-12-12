@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><meta name="theme-color" content="#eef4ed">
+<title>校序 · 云端状态</title>
+<style>
+:root{color-scheme:light;--ink:#182a24;--muted:#4e6357;--line:#bdd0c3;--surface:#fbfdf8;--green:#174b39;--paper:#eef4ed}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.65 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+a{color:var(--green);text-underline-offset:.22em}a:focus-visible,button:focus-visible{outline:3px solid #315ea4;outline-offset:4px}
+.wrap{width:min(960px,calc(100% - 36px));margin:auto}header{border-bottom:1px solid var(--line)}
+.bar{display:flex;justify-content:space-between;gap:1rem;align-items:center;min-height:68px}
+.brand{font-weight:750;text-decoration:none}.mark{display:inline-block;width:.75em;height:.75em;background:var(--green);border-radius:50%;margin-right:.45em}
+.hero{margin: clamp(34px,7vw,74px) 0 30px;display:flex;align-items:end;justify-content:space-between;gap:24px}
+h1,h2,p{margin:0}h1{font-size:clamp(2.5rem,8vw,5.5rem);line-height:1.04;letter-spacing:-.06em}h2{font-size:1.14rem}.lead{color:var(--muted);margin-top:12px;max-width:30em}
+button{background:var(--green);color:white;border:0;border-radius:.6rem;padding:.7rem 1rem;font:inherit;font-weight:650;min-height:46px;cursor:pointer;white-space:nowrap}button:disabled{opacity:.7;cursor:wait}[hidden]{display:none!important}
+.state{background:var(--surface);border:1px solid var(--line);border-radius:1.1rem;margin:0;padding:0;overflow:hidden}
+.row{display:grid;grid-template-columns: minmax(7em,1fr) minmax(0,2fr);gap:1rem;padding:16px 20px;border-bottom:1px solid var(--line)}.row:last-child{border:0}dt{font-weight:650}dd{margin:0;color:var(--muted);overflow-wrap:anywhere}.meta{font-size:.9rem;color:var(--muted);margin-top:9px}.links{margin:32px 0 42px}.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:10px}.tile{padding:16px;border:1px solid var(--line);border-radius:.85rem;background:var(--surface);text-decoration:none}.tile strong{display:block}.tile span{color:var(--muted);font-size:.9rem}.tile:hover{border-color:var(--green);text-decoration:underline}
+@media(max-width:560px){.hero{align-items:start;flex-direction:column;gap:16px}.row{grid-template-columns:1fr;gap:.15rem;padding:12px 16px}.tiles{grid-template-columns:1fr}}
+</style>
+<script src="/cloud/status.js" defer></script>
+</head>
+<body>
+<header><div class="wrap bar"><a class="brand" href="/#dashboard"><span class="mark" aria-hidden="true"></span>校序</a><a href="/#dashboard">返回工作台</a></div></header>
+<main class="wrap">
+<div class="hero"><div><h1>云端状态</h1><p class="lead">进不去、同步没结果，先看是站点没响应，还是需要登录校序。检查不会改动任何数据。</p></div><button id="refresh" type="button" hidden>重新检查</button></div>
+<noscript><p>启用 JavaScript 后可检查云端状态；下方的工作台入口仍可使用。</p></noscript>
+<dl class="state" aria-label="云端检查结果" aria-live="polite">
+<div class="row"><dt>网页版本</dt><dd id="revision">尚未检查</dd></div>
+<div class="row"><dt>校序云端</dt><dd id="database">尚未检查</dd></div>
+<div class="row"><dt>学校数据源</dt><dd>本页不检测学校账号、课表或同步进度。</dd></div>
+</dl>
+<p class="meta" id="checked" aria-live="polite"></p>
+<section class="links" aria-labelledby="links-title"><h2 id="links-title">接着处理</h2>
+<div class="tiles">
+<a class="tile" href="/#settings"><strong>数据连接 →</strong><span>登录校序或去核对来源连接</span></a>
+<a class="tile" href="/#review"><strong>任务审核 →</strong><span>打开现有的待审核任务视图</span></a>
+<a class="tile" href="/#academic/notices"><strong>校园公告 →</strong><span>查看工作台里的校园通知</span></a>
+</div></section>
+</main></body></html>
