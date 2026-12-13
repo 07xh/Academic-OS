@@ -765,7 +765,7 @@ def _candidate_priority(sender_role: str, text: str, scope: dict | None = None) 
     return 0, "按截止日期排序"
 
 
-def _nearest_candidate_group(groups: list[dict], event: dict, window_seconds: int = RESOURCE_ASSOCIATION_SECONDS) -> dict | None:
+def _nearest_candidate_group(groups: list[dict], event: dict, window_seconds: int = RESOURCE_ASSOCIATION_SECONDS, *, unique=False) -> dict | None:
     sender_key = event.get("senderKey")
     if not sender_key:
         return None
@@ -777,7 +777,7 @@ def _nearest_candidate_group(groups: list[dict], event: dict, window_seconds: in
                        for item in group["allEvents"])
         if distance <= window_seconds:
             matches.append((distance, int(group["firstTs"]), group))
-    return min(matches, key=lambda item: (item[0], item[1]))[2] if matches else None
+    return min(matches, key=lambda item: (item[0], item[1]))[2] if matches and (not unique or len(matches) == 1) else None
 
 def _merge_item_identity(field: str, item):
     if field == "attachments" and isinstance(item, dict):
@@ -989,7 +989,10 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
         if group is None:
             continue
         if event["kind"] == "file" and event.get("attachment"):
-            group["attachments"].append(event["attachment"])
+            attachment = dict(event["attachment"])
+            if "_relaySource" in attachment and _nearest_candidate_group(groups, event, window_seconds, unique=True) is not group:
+                attachment.pop("_relaySource", None)
+            group["attachments"].append(attachment)
         elif event["kind"] == "link" and event.get("linkCard"):
             group["linkCards"].append(event["linkCard"])
 
@@ -1120,7 +1123,7 @@ def _merge_candidate_events(text_events: list[dict], resource_events: list[dict]
 
 
 def extract_groups(config: dict, secret: bytes, cursors: dict, *,
-                   reader=None, now_ts=None) -> tuple[list[dict], dict, list[str]]:
+                   reader=None, now_ts=None, relay_group=None) -> tuple[list[dict], dict, list[str]]:
     now_ts = int(time.time()) if now_ts is None else int(now_ts)
     config_rules = config.get("rules") if isinstance(config.get("rules"), dict) else {}
     scope = config.get("scope") if isinstance(config.get("scope"), dict) else {}
@@ -1251,6 +1254,7 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                     }
 
                 def reader(chat, cutoff):
+                    capture_relay = bool(relay_group and fingerprint(secret, "chat", chat) == relay_group)
                     ctx = resolve_chat_context(chat, app.msg_db_keys, app.cache, app.decrypted_dir)
                     if not ctx or not ctx["is_group"] or ctx["display_name"] != chat or not ctx["db_path"]:
                         raise BridgeError("所选群不存在、名称不唯一或没有可读历史；请在电脑上核对群名称")
@@ -1296,7 +1300,8 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                                         yield {**common, "kind": "text", "text": body}
                                         continue
                                     parsed = parse_app_message(
-                                        body, local_type, int(ts), app.db_dir, extract_https_links
+                                        body, local_type, int(ts), app.db_dir, extract_https_links,
+                                        **({"relay_metadata": True} if capture_relay else {}),
                                     )
                                     if not parsed:
                                         continue
@@ -1333,6 +1338,14 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                                         }
                                     elif parsed["kind"] == "file":
                                         raw_filename = parsed.get("name", "")
+                                        relay_md5 = parsed.pop("_relayMd5", None)
+                                        declared_size = parsed.get("sizeBytes")
+                                        if (capture_relay and relay_md5 and raw_filename.lower().endswith(".pdf")
+                                                and isinstance(declared_size, int) and 5 <= declared_size <= 5 * 1024 * 1024):
+                                            parsed["_relaySource"] = {
+                                                "group": relay_group, "message": fingerprint(secret, "msg", chat, shard, int(local_id), int(ts)),
+                                                "sent": int(ts), "root": str(app.db_dir), "name": raw_filename, "md5": relay_md5,
+                                            }
                                         local_file = resolve_exact_local_file(
                                             app.db_dir, int(ts), raw_filename
                                         )
@@ -1616,7 +1629,7 @@ def resolve_review_item(key: str) -> None:
 
 
 def sync_to_ticktick(config: dict, records: list[dict], next_state: dict, *,
-                     active_chat_keys=None, retry_review=False) -> dict:
+                     active_chat_keys=None, retry_review=False, capture_attachment_targets=False) -> dict:
     pending = read_review_queue() if active_chat_keys is not None else {}
     if retry_review:
         batch = {key: item["record"] for key, item in pending.items()
@@ -1634,7 +1647,8 @@ def sync_to_ticktick(config: dict, records: list[dict], next_state: dict, *,
         if active_chat_keys is None:
             result = sync_records(token, records)
         else:
-            result = sync_records(token, records, defer_ambiguous=True)
+            result = sync_records(token, records, defer_ambiguous=True,
+                                  **({"capture_attachment_targets": True} if capture_attachment_targets else {}))
     except TickTickError as exc:
         raise BridgeError(str(exc)) from None
     if active_chat_keys is not None:

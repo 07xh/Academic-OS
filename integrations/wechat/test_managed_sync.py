@@ -283,6 +283,40 @@ class ManagedSyncTests(unittest.TestCase):
         self.assertEqual(reports[-1]["state"], "read_error")
         self.assertEqual(reports[-1]["counts"], {})
 
+    def test_attachment_queue_failure_is_after_text_and_cloud_receipt(self):
+        events = []
+        conf = {**self.config, "site":managed.bridge.WECHAT_CLOUD_SITE}
+        record = {"candidateKey":"c","chatKey":self.first,"scopeStatus":"in_scope",
+                  "attachments":[{"name":"test.pdf","_relaySource":{"group":self.first,"message":"x"*43,
+                    "root":"local-private-path","name":"test.pdf","md5":"f"*32,"sent":1797000000}}]}
+        def request(_c, _t, payload):
+            if payload["op"] == "poll":
+                return {"revision":3,"policy":self.policy,"request":0}
+            events.append(payload["state"])
+            return {"acknowledged":True}
+        def sync(_config, recs, cursor, **kwargs):
+            assert "_relaySource" not in recs[0]["attachments"][0]
+            assert kwargs.get("capture_attachment_targets") is True
+            events.append("text_committed")
+            return {"attachmentTargets":{"c":("project","task")}}
+        def broken(jobs, group, _token):
+            assert jobs[0]["group"] == group and jobs[0]["task"] == "task"
+            events.append("attachment_attempt")
+            raise PermissionError("synthetic")
+        with (
+            patch.object(managed, "managed_lock", return_value=nullcontext()),
+            patch.object(managed, "local_settings", return_value={"active":True,"attachmentRelayEnabled":True,"attachmentRelayGroup":self.first}),
+            patch.object(managed, "request", side_effect=request),
+            patch.object(managed, "schedule_slot", return_value=None),
+            patch.object(managed.bridge, "opened", return_value=b"wxu_" + b"q" * 43),
+            patch.object(managed.bridge, "read_state", return_value={}),
+            patch.object(managed.bridge, "extract_groups", return_value=([record],{},[])),
+            patch.object(managed.bridge, "sync_to_ticktick", side_effect=sync),
+            patch("attachment_queue.AttachmentQueue.run",side_effect=broken),
+        ):
+            self.assertEqual(managed.run(conf,self.key,"sync"),0)
+        self.assertEqual(events,["running","text_committed","complete","attachment_attempt"])
+
     def test_slot_checkpoint_failure_does_not_skip_final_cloud_receipt(self):
         history = []
 

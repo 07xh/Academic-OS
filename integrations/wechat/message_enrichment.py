@@ -75,6 +75,7 @@ def parse_app_message(
     sent_ts: int,
     db_storage_dir: str = "",
     link_extractor=None,
+    *, relay_metadata=False,
 ) -> dict | None:
     """解析微信网页/文件/小程序卡片及引用回复(type 57)。"""
     try:
@@ -149,7 +150,19 @@ def parse_app_message(
                 size_bytes = local_file.stat().st_size
             except OSError:
                 size_bytes = None
+        relay_md5 = ""
+        if relay_metadata and file_ext.lower() == "pdf":
+            candidates = [
+                (attach.findtext("filemd5") if attach is not None else "") or "",
+                appmsg.findtext("md5") or "",
+            ]
+            candidates = {v.strip().lower() for v in candidates if v.strip()}
+            if len(candidates) == 1:
+                relay_md5 = next(iter(candidates))
+                if not re.fullmatch(r"[a-f0-9]{32}", relay_md5):
+                    relay_md5 = ""
         return {
+            **({"_relayMd5": relay_md5} if relay_md5 else {}),
             "kind": "file",
             "name": title,
             "extension": file_ext.lower(),

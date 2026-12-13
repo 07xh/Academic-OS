@@ -247,17 +247,23 @@ def run(config, secret, mode):
             else:
                 bridge.audit_to_ticktick(scan_config, records)
             return 0
+        from attachment_queue import AttachmentQueue, enabled_group, jobs_for, strip_sources
+        relay_group = (enabled_group(local, selected)
+                       if config.get("site") == bridge.WECHAT_CLOUD_SITE else None)
         report("running", pending)
         try:
-            records, next_state, notes = bridge.extract_groups(scan_config, secret, bridge.read_state())
+            records, next_state, notes = bridge.extract_groups(scan_config, secret, bridge.read_state(),
+                **({"relay_group": relay_group} if relay_group else {}))
         except Exception:
             report("read_error")
             raise bridge.BridgeError("本地采集失败；请在电脑核查微信登录和授权群。") from None
         for note in notes:
             print(note)
+        candidates = strip_sources(records) if relay_group else []
         try:
-            bridge.sync_to_ticktick(scan_config, records, next_state,
-                                   active_chat_keys=selected, retry_review=mode == "sync")
+            text_result = bridge.sync_to_ticktick(scan_config, records, next_state,
+                                   active_chat_keys=selected, retry_review=mode == "sync",
+                                   **({"capture_attachment_targets": True} if relay_group else {}))
         except Exception:
             report("upload_error")
             raise bridge.BridgeError("滴答清单同步没有完成；本轮读取游标未推进，可安全重试。") from None
@@ -282,4 +288,12 @@ def run(config, secret, mode):
                 report("complete", counts=counts)
         except bridge.BridgeError as exc:
             print(f"滴答同步和游标保存已成功，云端状态回执失败：{exc}", file=sys.stderr)
+        if relay_group:
+            try:
+                queue = AttachmentQueue(CONTROL.with_name("xiaoxu-attachment-relay-queue.json"),
+                                        seal=bridge.sealed, unseal=bridge.opened, write_json=bridge.save_json)
+                queue.run(jobs_for(candidates, (text_result or {}).get("attachmentTargets", {}), relay_group),
+                          relay_group, token)
+            except (OSError, ValueError, TypeError, KeyError, bridge.BridgeError):
+                print("附件队列暂不可用；文字任务和游标已保存。", file=sys.stderr)
         return 0

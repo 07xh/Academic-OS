@@ -1286,7 +1286,7 @@ def _due_date(deadline):
     return day + "T23:59:00+08:00"
 
 
-def sync_records(token, records, *, client_factory=Client, defer_ambiguous=False):
+def sync_records(token, records, *, client_factory=Client, defer_ambiguous=False, capture_attachment_targets=False):
     """Write WeChat tasks only to the canonical TickTick project; fail closed on ambiguity."""
     if not records:
         return {"created": 0, "updated": 0, "duplicates": 0, "total": 0}
@@ -1313,6 +1313,7 @@ def sync_records(token, records, *, client_factory=Client, defer_ambiguous=False
 
     created = duplicates = updated = 0
     deferred = {}
+    attachment_targets = {}
     for record in records:
         message_key = record.get("messageKey")
         title = str(record.get("title") or "").strip()
@@ -1362,6 +1363,10 @@ def sync_records(token, records, *, client_factory=Client, defer_ambiguous=False
 
             task_id = existing.get("id") or existing.get("taskId")
             if task_id:
+                if (capture_attachment_targets and record.get("candidateKey") and existing.get("projectId") == project_id
+                        and existing_project == project_id and existing.get("_xiaoxuCompleted") is not True and existing.get("status") in (None, 0)
+                        and marker in str(existing.get("content") or "")):
+                    attachment_targets[record["candidateKey"]] = (project_id, str(task_id))
                 for row in open_tasks:
                     if (row.get("id") or row.get("taskId")) == task_id:
                         row.update({
@@ -1416,9 +1421,13 @@ def sync_records(token, records, *, client_factory=Client, defer_ambiguous=False
             "dueDate": task.get("dueDate"),
         }
         open_tasks.append(created_row)
+        if (capture_attachment_targets and record.get("candidateKey")
+                and result.get("projectId") == project_id):
+            attachment_targets[record["candidateKey"]] = (project_id, str(created_row["id"]))
 
     return {"created": created, "updated": updated, "duplicates": duplicates, "total": len(records),
-            **({"deferred": deferred} if deferred else {})}
+            **({"deferred": deferred} if deferred else {}),
+            **({"attachmentTargets": attachment_targets} if capture_attachment_targets else {})}
 
 
 def verify(token):
