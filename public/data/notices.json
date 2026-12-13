@@ -2,7 +2,7 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-12-12T03:25:53.176Z",
+  "lastSuccessAt": "2026-12-13T02:02:30.105Z",
   "sources": [
     {
       "id": "jwc",
@@ -14,43 +14,36 @@
     {
       "id": "school",
       "name": "学校通知",
-      "status": "error",
-      "lastSuccessAt": "2026-12-06T22:48:08.020Z",
+      "status": "ok",
+      "lastSuccessAt": "2026-12-13T02:02:30.105Z",
       "count": 8
     },
     {
       "id": "student",
       "name": "学生工作处",
-      "status": "error",
-      "lastSuccessAt": "2026-12-06T22:48:08.020Z",
-      "count": 20
-    },
-    {
-      "id": "jwc-api",
-      "name": "教务处公开公告（代理兜底）",
       "status": "ok",
-      "lastSuccessAt": "2026-12-12T03:25:53.176Z",
-      "count": 28
+      "lastSuccessAt": "2026-12-13T02:02:30.105Z",
+      "count": 20
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-12T03:25:53.176Z",
+      "lastSuccessAt": "2026-12-13T02:02:30.105Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-12T03:25:53.176Z",
+      "lastSuccessAt": "2026-12-13T02:02:30.105Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-12T03:25:53.176Z",
+      "lastSuccessAt": "2026-12-13T02:02:30.105Z",
       "count": 10
     }
   ],
@@ -1019,6 +1012,24 @@
       "category": "校园"
     },
     {
+      "id": "ncwu-88d02aa4f216aabf",
+      "title": "关于开展河南省卓越农林人才教育基地建设项目、研究性教学系列项目结项工作的通知",
+      "url": "https://www.ncwu.edu.cn/info/1063/23614.htm",
+      "date": null,
+      "sourceId": "school",
+      "sourceName": "学校通知",
+      "category": "校园"
+    },
+    {
+      "id": "ncwu-637eae454915cf8c",
+      "title": "关于2026年12月全国大学英语四六级考试注意事项的通知",
+      "url": "https://www.ncwu.edu.cn/info/1063/23615.htm",
+      "date": null,
+      "sourceId": "school",
+      "sourceName": "学校通知",
+      "category": "校园"
+    },
+    {
       "id": "ncwu-ed4480181922d55a",
       "title": "关于我校2026年度专业技术二级岗位推荐结果的公示",
       "url": "https://www.ncwu.edu.cn/info/1065/23322.htm",
@@ -1118,6 +1129,15 @@
       "category": "校园"
     },
     {
+      "id": "ncwu-fad9fc407cbbe43b",
+      "title": "关于开展2027年河南省城镇独生子女父母奖励扶助实施工作的通知",
+      "url": "https://www.ncwu.edu.cn/info/1087/23643.htm",
+      "date": null,
+      "sourceId": "school",
+      "sourceName": "学校通知",
+      "category": "校园"
+    },
+    {
       "id": "ncwu-274c5e6ca363d9a7",
       "title": "关于2026年年终财务决算工作的温馨提示",
       "url": "https://www.ncwu.edu.cn/info/1088/23581.htm",
@@ -1130,6 +1150,15 @@
       "id": "ncwu-c6eecbef41723a3f",
       "title": "关于开通国际学术资源访问服务的说明",
       "url": "https://www.ncwu.edu.cn/info/1095/23369.htm",
+      "date": null,
+      "sourceId": "school",
+      "sourceName": "学校通知",
+      "category": "校园"
+    },
+    {
+      "id": "ncwu-6816cfefe4458f5c",
+      "title": "关于开展2027年度教学科研类因公临时出国（境）计划申报工作的通知",
+      "url": "https://www.ncwu.edu.cn/info/1096/23627.htm",
       "date": null,
       "sourceId": "school",
       "sourceName": "学校通知",
@@ -1157,6 +1186,15 @@
       "id": "ncwu-9faac8a9f6e67c93",
       "title": "关于举办我校第十二届大学生职业规划大赛暨第四届全国大学生职业规划大赛校级选拔赛的通知",
       "url": "https://www.ncwu.edu.cn/info/1105/23367.htm",
+      "date": null,
+      "sourceId": "school",
+      "sourceName": "学校通知",
+      "category": "校园"
+    },
+    {
+      "id": "ncwu-795863c860db8f22",
+      "title": "关于开展我校第九届寒假“华水使者家乡行” 招生宣传活动的通知",
+      "url": "https://www.ncwu.edu.cn/info/1106/23613.htm",
       "date": null,
       "sourceId": "school",
       "sourceName": "学校通知",
@@ -1202,6 +1240,15 @@
       "id": "ncwu-d5e5b01d3e951350",
       "title": "关于开展2026年度实验室安全文化宣传月活动的通知",
       "url": "https://www.ncwu.edu.cn/info/1183/23532.htm",
+      "date": null,
+      "sourceId": "school",
+      "sourceName": "学校通知",
+      "category": "校园"
+    },
+    {
+      "id": "ncwu-ada8a163cbe699f2",
+      "title": "关于2026年度科研平台建设计分登记的通知",
+      "url": "https://www.ncwu.edu.cn/info/1183/23644.htm",
       "date": null,
       "sourceId": "school",
       "sourceName": "学校通知",
@@ -1445,6 +1492,60 @@
       "id": "ncwu-41f206bec463f9ee",
       "title": "关于开展2027届毕业生学历证书电子注册图像采集工作的通知",
       "url": "https://www2.ncwu.edu.cn/xsc/info/1013/4161.htm",
+      "date": null,
+      "sourceId": "student",
+      "sourceName": "学生工作处",
+      "category": "学生事务"
+    },
+    {
+      "id": "ncwu-f95145fc7a027ad7",
+      "title": "关于开展2026年12月大学生思政主题教育活动的通知",
+      "url": "https://www2.ncwu.edu.cn/xsc/info/1013/4168.htm",
+      "date": null,
+      "sourceId": "student",
+      "sourceName": "学生工作处",
+      "category": "学生事务"
+    },
+    {
+      "id": "ncwu-3fe4e971d58cb3c5",
+      "title": "“以案说纪”学生警示教育（第27期）",
+      "url": "https://www2.ncwu.edu.cn/xsc/info/1013/4169.htm",
+      "date": null,
+      "sourceId": "student",
+      "sourceName": "学生工作处",
+      "category": "学生事务"
+    },
+    {
+      "id": "ncwu-7528ed5a48cbd042",
+      "title": "机关党委学工部党支部关于巡察整改落实情况的报告",
+      "url": "https://www2.ncwu.edu.cn/xsc/info/1013/4170.htm",
+      "date": null,
+      "sourceId": "student",
+      "sourceName": "学生工作处",
+      "category": "学生事务"
+    },
+    {
+      "id": "ncwu-332f3511fb6e1d56",
+      "title": "关于对刘文博等296名同学拟表彰的公示",
+      "url": "https://www2.ncwu.edu.cn/xsc/info/1013/4173.htm",
+      "date": null,
+      "sourceId": "student",
+      "sourceName": "学生工作处",
+      "category": "学生事务"
+    },
+    {
+      "id": "ncwu-c4781ac9de2669dc",
+      "title": "关于拟授予相关班级集体和个人“2025-2026学年优良学风（标兵）班”和“优良学风创建标兵”荣誉称号的公示",
+      "url": "https://www2.ncwu.edu.cn/xsc/info/1013/4174.htm",
+      "date": null,
+      "sourceId": "student",
+      "sourceName": "学生工作处",
+      "category": "学生事务"
+    },
+    {
+      "id": "ncwu-a0218e76541fc1a8",
+      "title": "关于评选2026年学生管理工作先进个人的通知",
+      "url": "https://www2.ncwu.edu.cn/xsc/info/1013/4181.htm",
       "date": null,
       "sourceId": "student",
       "sourceName": "学生工作处",
