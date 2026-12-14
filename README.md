@@ -67,7 +67,7 @@ Windows 微信客户端
 ## 开发与验收
 
 - Node.js：`npm run check`
-- 浏览器回归：`npm run test:e2e`
+- 浏览器回归：`npm run test:e2e`（当前只运行 `tests/e2e/active/` 的滴答看板核心验收；原 `tests/e2e/` 根目录下的校园模块用例保留为冻结模块历史测试，不进入常规门禁）
 - 微信/TickTick Python 单元测试：由 `.github/workflows/wechat-ticktick-tests.yml` 执行。
 - 本次精简通过独立分支和 PR 验收；不直接修改 `main`，不自动部署生产。
 
