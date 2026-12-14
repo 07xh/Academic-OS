@@ -1,9 +1,9 @@
 {
   "id": "/",
-  "name": "校序 · 个人校园生活中心",
-  "short_name": "校序",
-  "description": "华北水利水电大学个人课程、任务、校园生活与 NFC 场景",
-  "start_url": "/",
+  "name": "校序 · 滴答清单看板",
+  "short_name": "滴答看板",
+  "description": "滴答清单只读看板；微信任务由 Windows 本机读取器同步到滴答清单",
+  "start_url": "/#ticktick",
   "scope": "/",
   "display": "standalone",
   "background_color": "#f6f8fc",
