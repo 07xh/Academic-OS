@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>课间空档 · 校序</title><style>
+:root{color-scheme:light;font:16px/1.5 system-ui,"Microsoft YaHei",sans-serif;color:#152f2c;background:#f3f6ef}*{box-sizing:border-box}body{margin:0;border-top:6px solid #16473b}main{width:min(66rem,100% - 2rem);margin:auto;padding:2rem 0 3rem}header{border-bottom:1px solid #a7b6a9;padding-bottom:1.25rem;margin-bottom:1.1rem}header b, .eyebrow{color:#36584b;font-size:.82rem;letter-spacing:.09em}h1{font-size:clamp(2.3rem,7vw,4rem);line-height:1.13;margin:.55rem 0;letter-spacing:-.045em}h2{font-size:1.18rem;margin:.15rem 0 .75rem}p{margin:.25rem 0;color:#4a6056}.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:1rem}.panel{background:#fff;border:1px solid #acbcb0;border-radius:1rem;padding:1.1rem;min-width:0}.result{background:#153e34;color:#f4fff7;border-color:#153e34}.result p,.result .eyebrow{color:#c9dfd2}.grid{display:grid;grid-template-columns:1fr 1fr;gap:.65rem}label{display:grid;gap:.15rem;font-size:.84rem;font-weight:650}input,button,select{font:inherit;color:inherit;border:1px solid #839a8d;border-radius:.5rem;min-height:2.5rem;background:#fff;padding:.33rem .55rem;min-width:0}button{cursor:pointer}button:hover{background:#eff5ef}button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #dd9c3d;outline-offset:2px}.tools{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.7rem}.primary{background:#16473b;color:white;border-color:#16473b}.primary:hover{background:#25624f}hr{border:0;border-top:1px solid #d0dbd3;margin:1rem 0}ul{list-style:none;padding:0;margin:.6rem 0 0}.busy li,.slots li{display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.48rem 0;border-bottom:1px solid #c8d6cc}.slots li{border-color:#4c6d5d}.slots strong,.busy time{font-size:1.1rem;font-variant-numeric:tabular-nums}.pill{background:#e7f3c9;color:#244130;border-radius:2rem;font-size:.83rem;padding:.18rem .55rem;white-space:nowrap}.busy button{font-size:.8rem;min-height:2rem}.error{color:#9a301e;font-size:.9rem;min-height:1.4rem;margin-top:.4rem}.note{font-size:.85rem;margin-top:.85rem}.sample{display:block;color:#685323;font-size:.83rem;margin-top:.4rem}@media(max-width:690px){.layout{grid-template-columns:1fr}main{padding-top:1.2rem}}@media(max-width:340px){.grid{grid-template-columns:1fr}}
+</style></head><body><main>
+<header><b>校序 / 校园工具</b><h1>课表找空档</h1><p>留出一段能自习、约组会或办事的时间。</p></header>
+<div class="layout"><section class="panel"><h2>你的时间</h2>
+<div class="grid"><label>开始查找<input id="start" type="time" value="08:00"></label><label>结束查找<input id="end" type="time" value="22:00"></label>
+<label>至少留出<select id="duration"><option value="30">30 分钟</option><option value="60" selected>60 分钟</option><option value="90">90 分钟</option><option value="120">120 分钟</option></select></label>
+<label>课前课后各留<select id="buffer"><option value="0" selected>不留</option><option value="10">10 分钟</option><option value="15">15 分钟</option><option value="20">20 分钟</option></select></label></div>
+<hr><h2>已有安排</h2><p class="note">可加课程，也可加已经约好的事。</p>
+<form id="add"><div class="grid"><label>安排开始<input id="busyStart" type="time" required></label><label>安排结束<input id="busyEnd" type="time" required></label></div>
+<div class="tools"><button class="primary" type="submit">添加这一段</button><button id="sample" type="button">载入示例</button><button id="clear" type="button">清空</button></div></form>
+<p class="error" id="error" role="status"></p><span class="sample" id="sampleMark" hidden>示例时段，不是你的真实课表。</span><ul class="busy" id="busy"></ul></section>
+<section class="panel result"><span class="eyebrow">可用时间</span><h2 id="total" aria-live="polite"></h2><p id="resultText"></p><ul class="slots" id="slots"></ul>
+<p class="note">结果只根据你填的安排计算，不代表教室一定空闲。数据仅在当前页面内存中处理。</p></section></div>
+</main><script>
+const get=id=>document.getElementById(id);
+function minutes(value){if(!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(value))return NaN;return Number(value.slice(0,2))*60+Number(value.slice(3))}
+const clock=n=>String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");
+function available(start,end,minimum,buffer,items){
+  if(![start,end,minimum,buffer].every(Number.isFinite)||start>=end||minimum<=0||buffer<0)return [];
+  const busy=items.map(([a,b])=>[Math.max(start,a-buffer),Math.min(end,b+buffer)]).filter(([a,b])=>a<b).sort((a,b)=>a[0]-b[0]);
+  const result=[];let cursor=start;
+  for(const [a,b] of busy){if(a-cursor>=minimum)result.push([cursor,a]);cursor=Math.max(cursor,b)}
+  if(end-cursor>=minimum)result.push([cursor,end]);
+  return result;
+}
+let items=[];
+function render(){
+  const start=minutes(get("start").value),end=minutes(get("end").value),min=Number(get("duration").value);
+  const valid=Number.isFinite(start)&&Number.isFinite(end)&&start<end;
+  const slots=valid&&items.length?available(start,end,min,Number(get("buffer").value),items):[];
+  get("total").textContent=valid&&items.length?slots.length+" 段符合条件":"先填已有安排";
+  get("resultText").textContent=!valid?"请填写有效的查找范围，结束时间须晚于开始时间。":!items.length?"添加课程时间，或先载入示例。":slots.length?"以下时段至少有 "+min+" 分钟空档。":"没有符合时长的空档，试试调短时长或扩大查找范围。";
+  get("busy").replaceChildren();get("slots").replaceChildren();
+  items.forEach(([a,b],i)=>{
+    const li=document.createElement("li"),t=document.createElement("time"),button=document.createElement("button");
+    t.textContent=clock(a)+"–"+clock(b);button.type="button";button.textContent="移除";button.setAttribute("aria-label","移除 "+t.textContent);
+    button.addEventListener("click",()=>{items.splice(i,1);render()});li.append(t,button);get("busy").append(li);
+  });
+  for(const [a,b] of slots){
+    const li=document.createElement("li"),time=document.createElement("strong"),duration=document.createElement("span");
+    time.textContent=clock(a)+"–"+clock(b);duration.className="pill";duration.textContent=(b-a)+" 分钟";li.append(time,duration);get("slots").append(li);
+  }
+}
+for(const id of ["start","end","duration","buffer"])get(id).addEventListener("input",render);
+get("add").addEventListener("submit",e=>{
+  e.preventDefault();const a=minutes(get("busyStart").value),b=minutes(get("busyEnd").value);
+  if(!Number.isFinite(a)||!Number.isFinite(b)||a>=b){get("error").textContent="安排结束时间必须晚于开始时间。";return;}
+  items.push([a,b]);items.sort((l,r)=>l[0]-r[0]);e.target.reset();get("error").textContent="";render();
+});
+get("sample").addEventListener("click",()=>{items=[[480,580],[595,750],[955,1110]];get("sampleMark").hidden=false;get("error").textContent="";render()});
+get("clear").addEventListener("click",()=>{items=[];get("sampleMark").hidden=true;get("error").textContent="";render()});
+render();
+</script></body></html>
