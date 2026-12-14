@@ -50,6 +50,8 @@ class QueueTests(unittest.TestCase):
         x="<msg><appmsg><title>a.pdf</title><type>6</type><appattach><fileext>pdf</fileext><filemd5>"+SOURCE["md5"]+"</filemd5></appattach></appmsg></msg>"
         self.assertNotIn("_relayMd5",parse_app_message(x,49,1797000000))
         self.assertEqual(parse_app_message(x,49,1797000000,relay_metadata=True)["_relayMd5"],SOURCE["md5"])
+        spaced=parse_app_message(x.replace("<title>a.pdf","<title>a  b.pdf"),49,1797000000,relay_metadata=True)
+        self.assertEqual(spaced["_relayFilename"],"a  b.pdf")
     def test_file_arriving_later_is_retried_and_queue_keeps_no_plaintext_path(self):
         with tempfile.TemporaryDirectory() as td:
             home=Path(td); f=home/"test.pdf"; clock=[1797000000]; calls=[]
@@ -62,6 +64,47 @@ class QueueTests(unittest.TestCase):
             f.write_bytes(PDF); clock[0]+=901
             self.assertEqual(q.run([],G,"secret"),{"pending":0})
             self.assertEqual(calls,[True])
+
+    def test_downloaded_pdf_is_picked_by_hash_across_months(self):
+        from datetime import datetime
+        with tempfile.TemporaryDirectory() as td:
+            home=Path(td)
+            db=home/"db_storage"; db.mkdir()
+            earlier=home/"msg"/"file"/"2026-12"
+            later=home/"msg"/"file"/"2027-01"
+            earlier.mkdir(parents=True); later.mkdir()
+            name="课程  实验.pdf"
+            wrong=earlier/name; wrong.write_bytes(b"%PDF-1.4 wrong file")
+            clock=[1797000000]; calls=[]
+            ts=int(datetime(2026,12,31,14).timestamp())
+            job={**SOURCE,"sent":ts,"root":str(db),"name":name,"project":"p","task":"t"}
+            q=AttachmentQueue(home/"q.json",seal=bytes.hex,unseal=bytes.fromhex,
+                              send=lambda path,*a,**kw:(calls.append(path) or {"status":"accepted"}),
+                              clock=lambda:clock[0])
+            self.assertEqual(q.run([job],G,"synthetic"),{"pending":1})
+            self.assertEqual(calls,[])
+            right=later/name; right.write_bytes(PDF)
+            clock[0]+=901
+            self.assertEqual(q.run([],G,"synthetic"),{"pending":0})
+            self.assertEqual(calls,[right])
+            self.assertTrue(wrong.exists())
+            self.assertEqual(right.read_bytes(),PDF)
+
+    def test_downloader_resolver_does_not_follow_month_directory_symlink(self):
+        from datetime import datetime
+        with tempfile.TemporaryDirectory() as td:
+            home=Path(td); db=home/"db_storage"; db.mkdir()
+            base=home/"msg"/"file"; base.mkdir(parents=True)
+            outside=home/"outside"; outside.mkdir()
+            (outside/SOURCE["name"]).write_bytes(PDF)
+            try:
+                (base/"2026-12").symlink_to(outside,target_is_directory=True)
+            except (OSError,NotImplementedError):
+                self.skipTest("symlinks unavailable")
+            job={**SOURCE,"sent":int(datetime(2026,12,13,14).timestamp()),"root":str(db),"project":"p","task":"t"}
+            q=AttachmentQueue(home/"q.json",seal=bytes.hex,unseal=bytes.fromhex,
+                              send=lambda *a,**k:self.fail("linked path reached upload"))
+            self.assertEqual(q.run([job],G,"synthetic"),{"pending":1})
 
     def test_checksum_change_does_not_reach_network(self):
         from attachment_upload import send_pdf

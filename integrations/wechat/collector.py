@@ -1339,12 +1339,13 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                                     elif parsed["kind"] == "file":
                                         raw_filename = parsed.get("name", "")
                                         relay_md5 = parsed.pop("_relayMd5", None)
+                                        relay_filename = parsed.pop("_relayFilename", None)
                                         declared_size = parsed.get("sizeBytes")
-                                        if (capture_relay and relay_md5 and raw_filename.lower().endswith(".pdf")
+                                        if (capture_relay and relay_md5 and relay_filename
                                                 and isinstance(declared_size, int) and 5 <= declared_size <= 5 * 1024 * 1024):
                                             parsed["_relaySource"] = {
                                                 "group": relay_group, "message": fingerprint(secret, "msg", chat, shard, int(local_id), int(ts)),
-                                                "sent": int(ts), "root": str(app.db_dir), "name": raw_filename, "md5": relay_md5,
+                                                "sent": int(ts), "root": str(app.db_dir), "name": relay_filename, "md5": relay_md5,
                                             }
                                         local_file = resolve_exact_local_file(
                                             app.db_dir, int(ts), raw_filename

@@ -8,6 +8,9 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 import re
+import hashlib
+import os
+import stat
 import xml.etree.ElementTree as ET
 
 MAX_XML_CHARS = 20000
@@ -69,6 +72,60 @@ def _exact_local_file(db_storage_dir: str, sent_ts: int, filename: str) -> Path 
         return None
 
 
+def _valid_relay_filename(name: str) -> bool:
+    return bool(isinstance(name,str) and 0<len(name)<=MAX_FILE_NAME_CHARS
+                and not CONTROL_CHARS.search(name) and not any(c in name for c in '<>:"/\\|?*')
+                and name.lower().endswith(".pdf"))
+
+
+def resolve_relay_pdf(db_dir: str, sent_ts: int, filename: str, md5: str, max_size: int) -> Path | None:
+    """Check only two exact download paths for the matching message checksum."""
+    if not _valid_relay_filename(filename) or not re.fullmatch(r"[a-f0-9]{32}",md5):
+        return None
+    try:
+        db = Path(db_dir)
+        if db.name.casefold()!="db_storage":
+            return None
+        account = db.parent.resolve(strict=True)
+        sent = datetime.fromtimestamp(int(sent_ts))
+        next_month = f"{sent.year+1:04d}-01" if sent.month==12 else f"{sent.year:04d}-{sent.month+1:02d}"
+    except (OSError,ValueError,TypeError,OverflowError):
+        return None
+
+    def linked(info):
+        return stat.S_ISLNK(info.st_mode) or bool(getattr(info,"st_file_attributes",0)&0x400)
+
+    def identity(info):
+        return (info.st_dev,info.st_ino,info.st_size,info.st_mtime_ns)
+
+    for month in (sent.strftime("%Y-%m"),next_month):
+        path=account
+        try:
+            for sub in ("msg","file",month):
+                path=path/sub
+                info=path.lstat()
+                if linked(info) or not stat.S_ISDIR(info.st_mode):
+                    break
+            else:
+                path=path/filename
+                before=path.lstat()
+                if (linked(before) or not stat.S_ISREG(before.st_mode) or before.st_nlink!=1
+                        or not 5<=before.st_size<=max_size or path.resolve(strict=True)!=path):
+                    continue
+                with path.open("rb") as source:
+                    if identity(os.fstat(source.fileno()))!=identity(before):
+                        continue
+                    data=source.read(max_size+1)
+                    if identity(os.fstat(source.fileno()))!=identity(before):
+                        continue
+                if (identity(path.lstat())==identity(before) and len(data)==before.st_size
+                        and data.startswith(b"%PDF-") and hashlib.md5(data,usedforsecurity=False).hexdigest()==md5):
+                    return path
+        except (OSError,ValueError):
+            continue
+    return None
+
+
 def parse_app_message(
     content: str,
     local_type: int,
@@ -97,7 +154,8 @@ def parse_app_message(
     except (TypeError, ValueError):
         return None
 
-    title = _clean(appmsg.findtext("title"), MAX_FILE_NAME_CHARS)
+    original_title = appmsg.findtext("title") or ""
+    title = _clean(original_title, MAX_FILE_NAME_CHARS)
     description = _clean(appmsg.findtext("des"), 500)
     attach = appmsg.find("appattach")
     file_ext = _clean(attach.findtext("fileext") if attach is not None else "", 16)
@@ -162,7 +220,8 @@ def parse_app_message(
                 if not re.fullmatch(r"[a-f0-9]{32}", relay_md5):
                     relay_md5 = ""
         return {
-            **({"_relayMd5": relay_md5} if relay_md5 else {}),
+            **({"_relayMd5": relay_md5, "_relayFilename": original_title}
+               if relay_md5 and _valid_relay_filename(original_title) else {}),
             "kind": "file",
             "name": title,
             "extension": file_ext.lower(),

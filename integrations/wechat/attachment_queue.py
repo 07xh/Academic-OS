@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 
 from attachment_upload import MAX, send_pdf
-from message_enrichment import resolve_exact_local_file
+from message_enrichment import resolve_relay_pdf
 
 ORIGIN="https://dorm.0701000.xyz"
 KEY=re.compile(r"^[A-Za-z0-9_-]{43}$")
@@ -53,7 +53,7 @@ def queue_one(records, confirmed, group):
     return jobs_for(strip_sources(records),confirmed,group)
 
 class AttachmentQueue:
-    def __init__(self,path,*,seal,unseal,write_json=None,resolve=resolve_exact_local_file,send=send_pdf,clock=time.time):
+    def __init__(self,path,*,seal,unseal,write_json=None,resolve=None,send=send_pdf,clock=time.time):
         self.path=Path(path)
         self.seal,self.unseal,self.write_json=seal,unseal,write_json
         self.resolve,self.send,self.clock=resolve,send,clock
@@ -182,7 +182,12 @@ class AttachmentQueue:
                 continue
             owned=job.get("owned")
             try:
-                file=self._owned_path(owned) if owned else self.resolve(job["root"],job["sent"],job["name"])
+                if owned:
+                    file=self._owned_path(owned)
+                elif self.resolve:
+                    file=self.resolve(job["root"],job["sent"],job["name"])
+                else:
+                    file=resolve_relay_pdf(job["root"],job["sent"],job["name"],job["md5"],MAX)
             except (OSError,ValueError):
                 pending[key]={**job,"status":"review"}
                 continue
