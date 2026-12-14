@@ -44,6 +44,6 @@ Android 原生客户端、课表、成绩、考试、学习通、第二课堂、
 ## 六、验收要求
 
 - `npm run check`：现有逻辑与兼容性检查。
-- `npm run test:e2e`：浏览器端回归。
+- `npm run test:e2e`：只运行 `tests/e2e/active/` 的当前产品核心回归；原 `tests/e2e/` 根目录下的旧校园功能用例保留，不进入常规门禁。
 - `.github/workflows/wechat-ticktick-tests.yml`：微信/TickTick MCP Python 单元测试。
 - 分别报告代码修改、PR CI、合并、生产部署和真实 Windows 同步验收；不得把构建通过说成真实账号端到端验收。
