@@ -2,7 +2,7 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-12-14T06:29:13.215Z",
+  "lastSuccessAt": "2026-12-15T07:42:59.253Z",
   "sources": [
     {
       "id": "jwc",
@@ -29,28 +29,28 @@
       "id": "jwc-api",
       "name": "教务处公开公告（代理兜底）",
       "status": "ok",
-      "lastSuccessAt": "2026-12-14T06:29:13.215Z",
+      "lastSuccessAt": "2026-12-15T07:42:59.253Z",
       "count": 28
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-14T06:29:13.215Z",
+      "lastSuccessAt": "2026-12-15T07:42:59.253Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-14T06:29:13.215Z",
+      "lastSuccessAt": "2026-12-15T07:42:59.253Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-14T06:29:13.215Z",
+      "lastSuccessAt": "2026-12-15T07:42:59.253Z",
       "count": 10
     }
   ],
@@ -698,6 +698,15 @@
       "id": "ncwu-d9238c30358566b1",
       "title": "关于开展河南省卓越农林人才教育基地建设项目、研究性教学系列项目结项工作的通知 12-07",
       "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3038.htm",
+      "date": null,
+      "sourceId": "jwc-api",
+      "sourceName": "教务处公开公告（校序官方网页代理）",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-edeb95896b79f9ee",
+      "title": "关于召开水利水电工程、农业水利工程、土木工程专业认证专家组现场考查专家见面会的通知 12-15",
+      "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3040.htm",
       "date": null,
       "sourceId": "jwc-api",
       "sourceName": "教务处公开公告（校序官方网页代理）",
