@@ -343,7 +343,11 @@ class ReaderContractTests(unittest.TestCase):
             self.assertEqual(events[0]["senderName"], "张老师")
             self.assertEqual(events[0]["senderIdentity"], "wxid_teacher")
             self.assertEqual(events[0]["text"], "请于12月5日前提交电气实验报告")
-            self.assertTrue(events[0]["shard"].endswith("/" + table))
+            legacy_name = hashlib.md5(b"message/message_1.db").hexdigest()[:12] + ".db"
+            self.assertEqual(
+                events[0]["shard"],
+                str(root / "legacy-cache" / legacy_name) + "/" + table,
+            )
             self.assertEqual((before.st_size, before.st_mtime_ns), (after.st_size, after.st_mtime_ns))
 
 
