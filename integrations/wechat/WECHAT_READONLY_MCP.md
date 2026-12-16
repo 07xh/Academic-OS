@@ -28,13 +28,14 @@ Academic-OS 复用 [wechat-readonly-mcp](https://github.com/Sereneoned/wechat-re
 ## 账号选择
 
 - 只发现一个微信 4.x 账号时，自动固定到该账号。
-- 发现多个账号时，默认失败关闭，不会猜测当前账号。
-- 多账号环境需要在运行 PowerShell 会话中明确指定：
+- 首次使用时会在本机缓存根目录写入 active_account.json，将现有共享任务游标绑定到该账号。
+- 后续发现多个账号时，优先复用本地绑定；没有绑定时默认失败关闭，不会猜测当前账号。
+- 如需首次明确选择账号，在运行 PowerShell 会话中指定：
 
     $env:WECHAT_ACCOUNT = "目标账号的完整 account_id"
     .\run.ps1 preview
 
-可以检查本机 xwechat_files 账号目录；不要把账号标识写入云端配置。若账号目录不唯一或无法读取，采集器保留原游标。
+可以检查本机 xwechat_files 账号目录；不要把账号标识写入云端配置。切换到另一个账号目前不支持直接修改环境变量，因为任务游标仍是共享状态；必须先设计并执行独立游标迁移，不能直接删除绑定文件或复用旧游标。若账号目录不唯一或无法读取，采集器保留原游标。
 
 ## 本地持久化缓存
 
@@ -44,6 +45,7 @@ Academic-OS 复用 [wechat-readonly-mcp](https://github.com/Sereneoned/wechat-re
 
 主要内容：
 
+- active_account.json：当前共享任务游标绑定的微信账号标识。
 - all_keys.json：本地数据库解密密钥映射。
 - db_cache\*.db：解密后的 SQLite 数据库副本。
 - db_cache\_academic_os_mtimes.json：源数据库/WAL 快照和缓存提交状态。
