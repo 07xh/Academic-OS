@@ -893,12 +893,16 @@ class WeChatReadonlyAdapter:
             )
             state_path = Path(self.store.state_dir).resolve()
             cache_path = Path(self.store.cache_dir).resolve()
+            store_account = Path(self.store.account_dir).resolve()
+            store_db = Path(self.store.db_dir).resolve()
             if (
-                state_path != state_dir.resolve()
+                store_account != account_dir.resolve()
+                or store_db != (account_dir / "db_storage").resolve()
+                or state_path != state_dir.resolve()
                 or not state_path.is_relative_to(root.resolve())
                 or not cache_path.is_relative_to(state_path)
             ):
-                raise ReaderSetupError("上游读取引擎缓存路径与已锁定账号目录不一致。")
+                raise ReaderSetupError("上游读取引擎账号或缓存路径与已锁定账号目录不一致。")
             _secure_directory(state_path)
             _secure_directory(cache_path)
             self.store.cache = HardenedPersistentDBCache(
