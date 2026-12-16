@@ -177,7 +177,7 @@ def _load_reader_modules():
     return crypto, store_module
 
 
-def _select_account(crypto) -> tuple[str, Path]:
+def _select_account(crypto) -> tuple[str, Path, int]:
     try:
         accounts = crypto.discover_all_wechat_account_dirs()
     except Exception as exc:
@@ -227,7 +227,50 @@ def _select_account(crypto) -> tuple[str, Path]:
     account_dir = Path(str(selected.get("account_dir") or "")).expanduser()
     if not account_id or not account_dir.is_dir() or not (account_dir / "db_storage").is_dir():
         raise ReaderSetupError("选定的微信账号目录不完整；未读取任何消息。")
-    return account_id, account_dir.resolve()
+    return account_id, account_dir.resolve(), len(accounts)
+
+
+def _validate_legacy_account_binding(account_dir: Path, account_count: int) -> None:
+    """Do not attach an existing shared cursor file to a different/unknown account."""
+    legacy_root = Path.home() / ".wechat-cli"
+    config_path = legacy_root / "config.json"
+    state_path = legacy_root / "xiaoxu-sync-state.json"
+    if not config_path.is_file():
+        if state_path.exists():
+            raise ReaderSetupError(
+                "发现旧版微信同步游标，但旧读取配置缺失，无法确认游标所属账号；拒绝自动复用。"
+            )
+        return
+
+    try:
+        raw = config_path.read_bytes()
+        if len(raw) > 1024 * 1024:
+            raise ValueError("oversized config")
+        config = json.loads(raw.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
+        raise ReaderSetupError("旧版微信读取配置无法核验；拒绝复用共享任务游标。") from exc
+    if not isinstance(config, dict):
+        raise ReaderSetupError("旧版微信读取配置格式无效；拒绝复用共享任务游标。")
+
+    configured_db_dir = str(config.get("db_dir") or "").strip()
+    if not configured_db_dir:
+        if account_count > 1:
+            raise ReaderSetupError(
+                "旧版读取配置没有固定 db_dir 且本机存在多个微信账号；无法确认旧游标归属。"
+            )
+        return
+
+    old_db_dir = Path(configured_db_dir).expanduser()
+    if not old_db_dir.is_absolute():
+        old_db_dir = legacy_root / old_db_dir
+    old_key = os.path.normcase(os.path.realpath(os.path.abspath(os.fspath(old_db_dir))))
+    selected_key = os.path.normcase(
+        os.path.realpath(os.path.abspath(os.fspath(account_dir / "db_storage")))
+    )
+    if old_key != selected_key:
+        raise ReaderSetupError(
+            "旧版微信读取配置指向另一个账号；为防止共享游标串号，拒绝自动切换。"
+        )
 
 
 def _account_slug(value: str) -> str:
@@ -622,7 +665,8 @@ class WeChatReadonlyAdapter:
 
     def __enter__(self):
         self.crypto, self.store_module = _load_reader_modules()
-        account_id, account_dir = _select_account(self.crypto)
+        account_id, account_dir, account_count = _select_account(self.crypto)
+        _validate_legacy_account_binding(account_dir, account_count)
         root = _state_root()
         _secure_directory(root, recursive=False)
         with exclusive_process_lock(root / ".account-pin.lock"):
