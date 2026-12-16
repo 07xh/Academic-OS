@@ -253,6 +253,21 @@ class AccountSelectionTests(unittest.TestCase):
             self.assertEqual(selected, account_dir.resolve())
 
 
+class LegacyMessageIdentityTests(unittest.TestCase):
+    def test_message_shard_uses_original_backslash_key_spelling_when_available(self):
+        with TemporaryDirectory() as temp:
+            adapter = object.__new__(WeChatReadonlyAdapter)
+            adapter._legacy_cache_dir = Path(temp)
+            adapter._legacy_raw_key_by_normalized = {
+                "message/message_1.db": r"message\message_1.db"
+            }
+            table = "Msg_" + ("a" * 32)
+            actual = adapter._message_shard("message/message_1.db", table)
+            digest = hashlib.md5(r"message\message_1.db".encode("utf-8")).hexdigest()[:12]
+            expected = str(Path(temp) / f"{digest}.db") + "/" + table
+            self.assertEqual(actual, expected)
+
+
 class ReaderContractTests(unittest.TestCase):
     def test_reader_emits_stable_task_event_from_readonly_sqlite(self):
         with TemporaryDirectory() as temp:
