@@ -55,7 +55,7 @@ jobs:
           shutil.move(str(extracted), str(target_root))
           (target_root / "UPSTREAM_COMMIT.txt").write_text(commit, encoding="ascii")
           with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as env_file:
-              env_file.write(f"WECHAT_READONLY_SOURCE_DIR={target_root / 'server'}\\n")
+              env_file.write(f"WECHAT_READONLY_SOURCE_DIR={target_root / 'server'}\n")
           PY
       - name: Run TickTick, attachment, collector, and upstream contract tests
         working-directory: integrations/wechat
