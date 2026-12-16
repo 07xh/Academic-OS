@@ -276,7 +276,7 @@ def _validate_legacy_account_binding(account_dir: Path, account_count: int) -> N
     legacy_root = Path.home() / ".wechat-cli"
     config_path = legacy_root / "config.json"
     state_path = legacy_root / "xiaoxu-sync-state.json"
-    if config_path.is_symlink() or state_path.is_symlink():
+    if legacy_root.is_symlink() or config_path.is_symlink() or state_path.is_symlink():
         raise ReaderSetupError("旧版微信配置或同步游标不能是符号链接；拒绝复用共享状态。")
     if not config_path.is_file():
         if state_path.exists():
@@ -331,7 +331,7 @@ def _migrate_legacy_keys(state_dir: Path, account_dir: Path, crypto) -> bool:
 
     legacy_root = Path.home() / ".wechat-cli"
     config_path = legacy_root / "config.json"
-    if not config_path.is_file() or config_path.is_symlink():
+    if legacy_root.is_symlink() or not config_path.is_file() or config_path.is_symlink():
         return False
     try:
         raw_config = config_path.read_bytes()
@@ -470,7 +470,7 @@ def _load_legacy_message_key_names(current_db_dir: str | Path) -> dict[str, str]
     """Read only old key-path names so message HMAC identities can survive migration."""
     legacy_root = Path.home() / ".wechat-cli"
     config_path = legacy_root / "config.json"
-    if config_path.is_symlink():
+    if legacy_root.is_symlink() or config_path.is_symlink():
         return {}
     try:
         raw_config = config_path.read_bytes()
@@ -858,7 +858,12 @@ class WeChatReadonlyAdapter:
         _secure_directory(root, recursive=False)
         with exclusive_process_lock(root / ".account-pin.lock"):
             _pin_account(root, account_id)
-        state_dir = root / "accounts" / _account_slug(account_dir.name)
+        accounts_root = root / "accounts"
+        accounts_root.mkdir(parents=True, exist_ok=True)
+        if accounts_root.is_symlink():
+            raise ReaderSetupError("微信账号缓存父目录不能是符号链接。")
+        _secure_directory(accounts_root, recursive=False)
+        state_dir = accounts_root / _account_slug(account_dir.name)
         state_dir.mkdir(parents=True, exist_ok=True)
         if state_dir.is_symlink():
             raise ReaderSetupError("微信账号缓存目录不能是符号链接。")
