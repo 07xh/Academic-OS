@@ -19,6 +19,7 @@ from wechat_readonly_adapter import (
     HardenedPersistentDBCache,
     ReaderSetupError,
     WeChatReadonlyAdapter,
+    _load_legacy_message_key_names,
     _migrate_legacy_keys,
     _pin_account,
     _select_account,
@@ -398,6 +399,31 @@ class LegacyKeyMigrationTests(unittest.TestCase):
 
 
 class LegacyMessageIdentityTests(unittest.TestCase):
+    def test_legacy_key_names_are_loaded_only_for_the_matching_db_root(self):
+        with TemporaryDirectory() as temp:
+            home = Path(temp)
+            legacy = home / ".wechat-cli"
+            legacy.mkdir()
+            db_dir = home / "xwechat_files" / "wxid_a" / "db_storage"
+            db_dir.mkdir(parents=True)
+            keys_path = legacy / "all_keys.json"
+            keys_path.write_text(json.dumps({
+                r"message\message_1.db": {"enc_key": "11" * 32},
+                r"message\message_2.db": {"enc_key": "22" * 32},
+            }), encoding="utf-8")
+            (legacy / "config.json").write_text(
+                json.dumps({"db_dir": str(db_dir), "keys_file": str(keys_path)}),
+                encoding="utf-8",
+            )
+            with patch("pathlib.Path.home", return_value=home):
+                result = _load_legacy_message_key_names(db_dir)
+                rejected = _load_legacy_message_key_names(db_dir.parent / "other")
+            self.assertEqual(result, {
+                "message/message_1.db": r"message\message_1.db",
+                "message/message_2.db": r"message\message_2.db",
+            })
+            self.assertEqual(rejected, {})
+
     def test_message_shard_uses_original_backslash_key_spelling_when_available(self):
         with TemporaryDirectory() as temp:
             adapter = object.__new__(WeChatReadonlyAdapter)
