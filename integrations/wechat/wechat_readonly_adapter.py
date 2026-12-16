@@ -730,7 +730,7 @@ class WeChatReadonlyAdapter:
                 self._secret, "msg", chat_name, shard, int(local_id), int(original_ts)
             ),
             "sentTs": int(original_ts),
-            "quotedTs": int(reply_ts),
+            "quotedTs": int(original_ts),
             "inferred": inferred,
             "senderName": author,
             "text": self.redact_message(text, 2000),
