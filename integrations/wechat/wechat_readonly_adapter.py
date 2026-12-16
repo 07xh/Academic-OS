@@ -220,6 +220,48 @@ def _account_slug(value: str) -> str:
     return slug or "account"
 
 
+def _pin_account(root: Path, account_id: str) -> None:
+    """Bind the existing shared cursor store to one local WeChat account."""
+    pin_path = root / "active_account.json"
+    if pin_path.is_symlink():
+        raise ReaderSetupError("本机微信账号绑定文件不能是符号链接。")
+    if pin_path.exists():
+        try:
+            raw = pin_path.read_bytes()
+            if len(raw) > 4096:
+                raise ValueError("oversized pin")
+            saved = json.loads(raw.decode("utf-8"))
+        except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
+            raise ReaderSetupError("本机微信账号绑定文件损坏；拒绝复用共享任务游标。") from exc
+        if not isinstance(saved, dict) or saved.get("schema") != "academic-os-wechat-account-v1":
+            raise ReaderSetupError("本机微信账号绑定文件格式不兼容；拒绝复用共享任务游标。")
+        if saved.get("account_id") != account_id:
+            raise ReaderSetupError(
+                "当前 Academic-OS 任务游标已绑定另一个微信账号；为防止跨账号漏读或串任务，拒绝切换。"
+            )
+        return
+
+    temporary = pin_path.with_name(pin_path.name + f".{os.getpid()}.tmp")
+    try:
+        with temporary.open("w", encoding="utf-8") as stream:
+            json.dump(
+                {"schema": "academic-os-wechat-account-v1", "account_id": account_id},
+                stream,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, pin_path)
+    except OSError as exc:
+        raise ReaderSetupError("无法固定本机微信账号；拒绝启动采集。") from exc
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 class HardenedPersistentDBCache:
     """Persistent SQLite plaintext cache with atomic WAL patches and source snapshots.
 
@@ -520,6 +562,8 @@ class WeChatReadonlyAdapter:
         account_id, account_dir = _select_account(self.crypto)
         root = _state_root()
         _secure_directory(root, recursive=False)
+        with exclusive_process_lock(root / ".account-pin.lock"):
+            _pin_account(root, account_id)
         state_dir = root / "accounts" / _account_slug(account_dir.name)
         state_dir.mkdir(parents=True, exist_ok=True)
         if state_dir.is_symlink():
@@ -536,8 +580,12 @@ class WeChatReadonlyAdapter:
             )
             state_path = Path(self.store.state_dir).resolve()
             cache_path = Path(self.store.cache_dir).resolve()
-            if not state_path.is_relative_to(root.resolve()) or not cache_path.is_relative_to(state_path):
-                raise ReaderSetupError("上游读取引擎缓存路径超出 Academic-OS 本地隔离目录。")
+            if (
+                state_path != state_dir.resolve()
+                or not state_path.is_relative_to(root.resolve())
+                or not cache_path.is_relative_to(state_path)
+            ):
+                raise ReaderSetupError("上游读取引擎缓存路径与已锁定账号目录不一致。")
             _secure_directory(state_path)
             _secure_directory(cache_path)
             self.store.cache = HardenedPersistentDBCache(
