@@ -137,25 +137,21 @@ def parse_app_message(
         }
 
     if app_type == 6:
-        if not title:
+        filename = appmsg.findtext("title") or ""
+        if not filename.strip() or len(filename) > MAX_FILE_NAME_CHARS or CONTROL_CHARS.search(filename):
             return None
-        local_file = _exact_local_file(db_storage_dir, sent_ts, title)
         if not file_ext:
-            file_ext = Path(title).suffix.lstrip(".").lower()
+            file_ext = Path(filename).suffix.lstrip(".").lower()
         if not re.fullmatch(r"[A-Za-z0-9]{1,12}", file_ext or ""):
             file_ext = ""
-        if size_bytes is None and local_file is not None:
-            try:
-                size_bytes = local_file.stat().st_size
-            except OSError:
-                size_bytes = None
-        return {
+        card = {
             "kind": "file",
-            "name": title,
+            "name": filename,
             "extension": file_ext.lower(),
             "sizeBytes": size_bytes,
-            "localAvailable": local_file is not None,
+            "localAvailable": False,
         }
+        return enrich_local_attachment(card, db_storage_dir, sent_ts) if db_storage_dir else card
 
     if app_type in (5, 33, 36, 44):
         raw_url = _clean(appmsg.findtext("url"), 2048)
@@ -175,3 +171,28 @@ def parse_app_message(
 def resolve_exact_local_file(db_dir: str, sent_ts: int, filename: str) -> Path | None:
     """Expose the same exact-path resolver for local-only text extraction."""
     return _exact_local_file(db_dir, sent_ts, filename)
+
+
+def enrich_local_attachment(attachment: dict, db_dir: str, sent_ts: int, *, preview=None) -> dict:
+    """Fill local-only availability and optional preview without exporting the path."""
+    result = dict(attachment)
+    local_file = resolve_exact_local_file(db_dir, sent_ts, result["name"])
+    result["localAvailable"] = local_file is not None
+    if local_file is not None and result.get("sizeBytes") is None:
+        try:
+            result["sizeBytes"] = local_file.stat().st_size
+        except OSError:
+            pass
+    if preview is not None:
+        result["textStatus"] = "local_missing"
+        if local_file is not None:
+            try:
+                extracted = preview(local_file, result.get("extension", ""))
+            except (OSError, ValueError, RuntimeError):
+                # An optional preview cannot replace or abort the file card.
+                result["textStatus"] = "read_error"
+            else:
+                result["textStatus"] = extracted["status"]
+                if extracted.get("text"):
+                    result["textPreview"] = extracted["text"]
+    return result
