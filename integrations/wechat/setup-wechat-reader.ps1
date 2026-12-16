@@ -15,6 +15,31 @@ $required = @("crypto_engine.py", "wechat_store.py", "file_reader.py", "voice_en
 $requirements = Join-Path $PSScriptRoot "requirements-wechat-readonly.txt"
 $attachmentRequirements = Join-Path $PSScriptRoot "requirements-attachments.txt"
 
+function Get-GitBlobSha1([string]$FilePath) {
+  $bytes = [System.IO.File]::ReadAllBytes($FilePath)
+  $header = [System.Text.Encoding]::ASCII.GetBytes(("blob {0}" -f $bytes.Length) + [char]0)
+  $combined = New-Object byte[] ($header.Length + $bytes.Length)
+  [System.Buffer]::BlockCopy($header, 0, $combined, 0, $header.Length)
+  [System.Buffer]::BlockCopy($bytes, 0, $combined, $header.Length, $bytes.Length)
+  $sha1 = [System.Security.Cryptography.SHA1]::Create()
+  try {
+    return (($sha1.ComputeHash($combined) | ForEach-Object { $_.ToString("x2") }) -join "")
+  } finally {
+    $sha1.Dispose()
+  }
+}
+
+$expectedGitBlobs = @{
+  "server/crypto_engine.py" = "90a5217675de71327c506b5c7082eeae6b37b1e0"
+  "server/wechat_store.py" = "1a572d18cd41f589fa2bc8d5ab448d5b01d9374f"
+  "server/file_reader.py" = "f3c3c11b3426c5277ce57a94f0ba90d4683b1402"
+  "server/voice_engine.py" = "c3286423ed491df2a8eb99695a78dbab4c9291cb"
+  "requirements.txt" = "59e1ba1127fd3181f62f9c93ca3dbdced67a5217"
+  "LICENSE" = "0b9250fc61bef17a3b953eb77940e492c05dadec"
+  "THIRD_PARTY_NOTICES.md" = "6180cc36165ca80aebf3e10bc7cc4386f1880c51"
+}
+
+
 if (!(Test-Path -LiteralPath $Python -PathType Leaf)) {
   throw "未找到 Python 3.12 虚拟环境：$Python"
 }
@@ -37,8 +62,20 @@ if (!(Test-Path -LiteralPath $serverDir -PathType Container) -or !$markerValid -
     Expand-Archive -LiteralPath $archive -DestinationPath $extractRoot -Force
     $sourceRoot = Join-Path $extractRoot "wechat-readonly-mcp-$commit"
     $sourceServer = Join-Path $sourceRoot "server"
-    if (!(Test-Path -LiteralPath $sourceServer -PathType Container) -or
-        @($required | Where-Object { !(Test-Path -LiteralPath (Join-Path $sourceServer $_) -PathType Leaf) }).Count -gt 0) {
+    if (!(Test-Path -LiteralPath $sourceServer -PathType Container)) {
+      throw "下载的固定提交缺少 server 目录；拒绝安装。"
+    }
+    foreach ($relativePath in $expectedGitBlobs.Keys) {
+      $filePath = Join-Path $sourceRoot ($relativePath -replace "/", "\")
+      if (!(Test-Path -LiteralPath $filePath -PathType Leaf)) {
+        throw "固定提交缺少文件：$relativePath"
+      }
+      $actualBlob = Get-GitBlobSha1 $filePath
+      if ($actualBlob -ne $expectedGitBlobs[$relativePath]) {
+        throw "固定提交文件校验失败：$relativePath"
+      }
+    }
+    if (@($required | Where-Object { !(Test-Path -LiteralPath (Join-Path $sourceServer $_) -PathType Leaf) }).Count -gt 0) {
       throw "下载的固定提交缺少必需源码文件；拒绝安装。"
     }
     if (Test-Path -LiteralPath $destination) {
