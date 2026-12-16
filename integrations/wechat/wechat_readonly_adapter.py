@@ -7,8 +7,9 @@ message decoding, contacts, and media/file resolution. This module adds:
 - a narrow event adapter for the existing Academic-OS task pipeline.
 
 This module performs no network I/O. Full chat history, account keys, and
-decrypted databases stay local; the existing collector later sends only its
-filtered task candidates to TickTick, while WeChat Cloud receives status/counts.
+decrypted databases stay local; the existing collector later sends filtered
+task candidates to TickTick. WeChat Cloud receives the existing hashed group
+roster/configuration and status/counts, never message bodies or database files.
 """
 from __future__ import annotations
 
@@ -440,9 +441,11 @@ class HardenedPersistentDBCache:
                     raise CacheSourceChangedError("微信数据库在解密期间持续变化；请稍后重试。")
 
                 try:
-                    with tmp_path.open("rb") as stream:
+                    with tmp_path.open("r+b") as stream:
                         if stream.read(len(SQLITE_HEADER)) != SQLITE_HEADER:
                             raise CacheIntegrityError("解密结果不是有效 SQLite 数据库。")
+                        stream.flush()
+                        os.fsync(stream.fileno())
                     os.replace(tmp_path, out_path)
                 except Exception:
                     try:
