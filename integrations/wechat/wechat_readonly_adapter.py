@@ -6,8 +6,9 @@ message decoding, contacts, and media/file resolution. This module adds:
 - a persistent, atomic, source-snapshot-checked decrypted SQLite cache;
 - a narrow event adapter for the existing Academic-OS task pipeline.
 
-No message body, database path, account identifier, or decrypted database is
-sent to WeChat Cloud or TickTick.
+This module performs no network I/O. Full chat history, account keys, and
+decrypted databases stay local; the existing collector later sends only its
+filtered task candidates to TickTick, while WeChat Cloud receives status/counts.
 """
 from __future__ import annotations
 
