@@ -277,6 +277,52 @@ def _pin_account(root: Path, account_id: str) -> None:
             pass
 
 
+def _load_legacy_message_key_names(current_db_dir: str | Path) -> dict[str, str]:
+    """Read only old key-path names so message HMAC identities can survive migration."""
+    config_path = Path.home() / ".wechat-cli" / "config.json"
+    try:
+        raw_config = config_path.read_bytes()
+        if len(raw_config) > 1024 * 1024:
+            return {}
+        config = json.loads(raw_config.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
+        return {}
+    if not isinstance(config, dict):
+        return {}
+
+    old_db_value = str(config.get("db_dir") or "").strip()
+    if not old_db_value:
+        return {}
+    old_db_dir = Path(old_db_value).expanduser()
+    if not old_db_dir.is_absolute():
+        old_db_dir = config_path.parent / old_db_dir
+    current_key = os.path.normcase(os.path.realpath(os.path.abspath(os.fspath(current_db_dir))))
+    old_key = os.path.normcase(os.path.realpath(os.path.abspath(os.fspath(old_db_dir))))
+    if current_key != old_key:
+        return {}
+
+    keys_value = str(config.get("keys_file") or "all_keys.json").strip()
+    keys_path = Path(keys_value).expanduser()
+    if not keys_path.is_absolute():
+        keys_path = config_path.parent / keys_path
+    try:
+        raw_keys = keys_path.read_bytes()
+        if len(raw_keys) > 32 * 1024 * 1024:
+            return {}
+        keys = json.loads(raw_keys.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
+        return {}
+    if not isinstance(keys, dict):
+        return {}
+
+    result: dict[str, str] = {}
+    for raw_key in sorted(key for key in keys if isinstance(key, str)):
+        normalized = raw_key.replace("\\", "/")
+        if re.fullmatch(r"message/message_\d+\.db", normalized):
+            result.setdefault(normalized, raw_key)
+    return result
+
+
 class HardenedPersistentDBCache:
     """Persistent SQLite plaintext cache with atomic WAL patches and source snapshots.
 
@@ -571,6 +617,8 @@ class WeChatReadonlyAdapter:
         self.store = None
         self._lock_context = None
         self._legacy_cache_dir: Path | None = None
+        self._legacy_raw_key_by_normalized: dict[str, str] = {}
+        self.legacy_identity_exact = False
 
     def __enter__(self):
         self.crypto, self.store_module = _load_reader_modules()
@@ -616,6 +664,8 @@ class WeChatReadonlyAdapter:
             self._legacy_cache_dir = (
                 Path(tempfile.gettempdir()) / "wechat_cli_cache" / "xiaoxu" / digest
             )
+            self._legacy_raw_key_by_normalized = _load_legacy_message_key_names(self.store.db_dir)
+            self.legacy_identity_exact = bool(self._legacy_raw_key_by_normalized)
             return self
         except Exception:
             self._lock_context.__exit__(*sys.exc_info())
@@ -631,9 +681,10 @@ class WeChatReadonlyAdapter:
 
     def _message_shard(self, rel_key: str, table_name: str) -> str:
         normalized = rel_key.replace("\\", "/")
-        digest = hashlib.md5(normalized.encode("utf-8")).hexdigest()[:12]
-        # wechat-cli-plus 0.2.4 used exactly <md5(rel_key)[:12]>.db.
-        # Preserve that identity so existing HMAC message keys and dedupe state remain stable.
+        legacy_rel_key = self._legacy_raw_key_by_normalized.get(normalized, normalized)
+        digest = hashlib.md5(legacy_rel_key.encode("utf-8")).hexdigest()[:12]
+        # wechat-cli-plus 0.2.4 used exactly <md5(raw_rel_key)[:12]>.db.
+        # Prefer the old all_keys spelling; normalized slash form is the first-install fallback.
         cache_name = f"{digest}.db"
         return str(self._legacy_cache_dir / cache_name) + "/" + table_name
 
