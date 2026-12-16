@@ -422,7 +422,21 @@ class HardenedPersistentDBCache:
         digest = hashlib.md5(normalized.encode("utf-8")).hexdigest()[:12]
         return self._cache_dir / f"{Path(normalized).stem}_{digest}.db"
 
+    @staticmethod
+    def _valid_signature(value: Any) -> bool:
+        return (
+            isinstance(value, list)
+            and len(value) == 5
+            and all(type(item) is int and item >= 0 for item in value)
+        )
+
+    @staticmethod
+    def _valid_uint(value: Any, maximum: int = 2**63 - 1) -> bool:
+        return type(value) is int and 0 <= value <= maximum
+
     def _load_meta(self) -> None:
+        if self._meta_file.is_symlink():
+            return
         try:
             raw = self._meta_file.read_bytes()
             if len(raw) > 8 * 1024 * 1024:
@@ -438,18 +452,35 @@ class HardenedPersistentDBCache:
         for key, entry in entries.items():
             if not isinstance(key, str) or not isinstance(entry, dict):
                 continue
-            if not isinstance(entry.get("db_sig"), list) or len(entry["db_sig"]) != 5:
+            if self._source_path(key) is None:
                 continue
-            if not isinstance(entry.get("cache_sig"), list) or len(entry["cache_sig"]) != 5:
+            if not self._valid_signature(entry.get("db_sig")):
                 continue
-            if entry.get("wal_sig") is not None and (
-                not isinstance(entry.get("wal_sig"), list) or len(entry["wal_sig"]) != 5
+            if not self._valid_signature(entry.get("cache_sig")):
+                continue
+            wal_sig = entry.get("wal_sig")
+            if wal_sig is not None and not self._valid_signature(wal_sig):
+                continue
+            if not all(
+                self._valid_uint(entry.get(field), 0xFFFFFFFF)
+                for field in ("wal_s1", "wal_s2")
             ):
+                continue
+            if not self._valid_uint(entry.get("wal_size")):
+                continue
+            if not self._valid_uint(entry.get("wal_end")):
+                continue
+            if entry["wal_end"] < 32 or entry["wal_end"] > max(entry["wal_size"], 32):
+                continue
+            guard = entry.get("wal_guard")
+            if not isinstance(guard, str) or (guard and not re.fullmatch(r"[0-9a-f]{64}", guard)):
                 continue
             if not isinstance(entry.get("path"), str):
                 continue
             expected = self._cache_path(key)
             if os.path.normcase(os.path.abspath(entry["path"])) != os.path.normcase(os.path.abspath(expected)):
+                continue
+            if expected.is_symlink():
                 continue
             self._meta[key] = entry
 
@@ -507,6 +538,8 @@ class HardenedPersistentDBCache:
                 return None
             wal_path = Path(str(db_path) + "-wal")
             out_path = self._cache_path(rel_key)
+            if out_path.is_symlink():
+                raise CacheIntegrityError("微信解密缓存路径被替换为符号链接；拒绝读取。")
             previous = self._meta.get(rel_key)
             try:
                 enc_key = bytes.fromhex(key_info["enc_key"])
