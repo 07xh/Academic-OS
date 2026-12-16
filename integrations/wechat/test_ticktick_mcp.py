@@ -346,6 +346,48 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(client_holder[0].created, [])
 
 
+    def test_duplicate_canonical_projects_fail_closed_without_writing(self):
+        client_holder = []
+
+        def factory(token):
+            client = FakeClient(token)
+            client.projects = [
+                {"id": "project-a", "name": ticktick_mcp.TARGET_PROJECT},
+                {"id": "project-b", "name": ticktick_mcp.TARGET_PROJECT},
+            ]
+            client_holder.append(client)
+            return client
+
+        with self.assertRaisesRegex(ticktick_mcp.TickTickError, "未找到唯一"):
+            ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
+        self.assertEqual(client_holder[0].created_projects, [])
+        self.assertEqual(client_holder[0].created, [])
+
+    def test_missing_target_column_fails_closed_without_writing(self):
+        client_holder = []
+
+        def factory(token):
+            client = FakeClient(token)
+            original_call = client.call
+
+            def call(name, arguments):
+                if name == "list_columns":
+                    return {"result": [
+                        {"id": "column-review", "name": "待确认"},
+                        {"id": "column-homework", "name": "作业学习"},
+                        {"id": "column-activity", "name": "活动通知"},
+                    ]}
+                return original_call(name, arguments)
+
+            client.call = call
+            client_holder.append(client)
+            return client
+
+        with self.assertRaisesRegex(ticktick_mcp.TickTickError, "缺少必要分类"):
+            ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
+        self.assertEqual(client_holder[0].created, [])
+        self.assertFalse(any(name == "create_task" for name, _ in client_holder[0].calls))
+
     def test_duplicate_target_columns_fail_closed_before_writing(self):
         client_holder = []
 
