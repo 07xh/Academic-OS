@@ -37,7 +37,6 @@ const signature = await crypto.subtle.sign(
 const assertion = signingInput + '.' + toBase64Url(new Uint8Array(signature));
 
 const originalFetch = globalThis.fetch;
-const methods = [];
 const toolCalls = [];
 globalThis.fetch = async (url, options = {}) => {
   const target = String(url);
@@ -49,7 +48,6 @@ globalThis.fetch = async (url, options = {}) => {
   assert.equal(target, 'https://mcp.dida365.com');
   assert.equal(options.redirect, 'manual');
   const request = JSON.parse(options.body);
-  methods.push(request.method);
   if (request.method === 'tools/call') toolCalls.push(request.params?.name);
   const response = result => new Response(JSON.stringify({
     jsonrpc: '2.0',
