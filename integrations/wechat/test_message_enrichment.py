@@ -215,5 +215,63 @@ class MessageEnrichmentTests(unittest.TestCase):
                     self.assertNotIn("local detail", str(result))
 
 
+    def _same_name_files(self, root, first, second=None):
+        db_dir = root / "db_storage"
+        db_dir.mkdir()
+        name = "报告.txt"
+        month = datetime.fromtimestamp(self.ts).strftime("%Y-%m")
+        file_root = root / "msg" / "file"
+        older = file_root / month / name
+        newer = file_root / "2026-12" / name
+        older.parent.mkdir(parents=True)
+        older.write_bytes(first)
+        if second is not None:
+            newer.parent.mkdir(parents=True)
+            newer.write_bytes(second)
+        return db_dir, name
+
+    def test_attachment_size_selects_the_matching_download_month(self):
+        from message_enrichment import enrich_local_attachment
+
+        with TemporaryDirectory() as temp:
+            db_dir, name = self._same_name_files(Path(temp), b"old", b"new lab report")
+            card = {"kind": "file", "name": name, "extension": "txt", "sizeBytes": len(b"new lab report")}
+            result = enrich_local_attachment(
+                card, str(db_dir), self.ts,
+                preview=lambda path, _: {"status": "ok", "text": path.read_text(encoding="utf-8")},
+            )
+            self.assertEqual(result["textPreview"], "new lab report")
+
+    def test_attachment_does_not_preview_partial_download(self):
+        from message_enrichment import enrich_local_attachment
+
+        with TemporaryDirectory() as temp:
+            db_dir, name = self._same_name_files(Path(temp), b"incomplete")
+            card = {"kind": "file", "name": name, "extension": "txt", "sizeBytes": 100}
+
+            def preview(*args):
+                self.fail("An incomplete file should not be parsed")
+
+            result = enrich_local_attachment(card, str(db_dir), self.ts, preview=preview)
+            self.assertFalse(result["localAvailable"])
+            self.assertNotIn("textPreview", result)
+
+    def test_attachment_does_not_guess_between_two_eligible_local_files(self):
+        from message_enrichment import enrich_local_attachment
+
+        with TemporaryDirectory() as temp:
+            db_dir, name = self._same_name_files(Path(temp), b"old", b"new")
+            for size in (None, 3):
+                with self.subTest(size=size):
+                    card = {"kind": "file", "name": name, "extension": "txt", "sizeBytes": size}
+
+                    def preview(*args):
+                        self.fail("An ambiguous file should not be parsed")
+
+                    result = enrich_local_attachment(card, str(db_dir), self.ts, preview=preview)
+                    self.assertFalse(result["localAvailable"])
+                    self.assertNotIn("textPreview", result)
+
+
 if __name__ == "__main__":
     unittest.main()
