@@ -632,7 +632,9 @@ class WeChatReadonlyAdapter:
     def _message_shard(self, rel_key: str, table_name: str) -> str:
         normalized = rel_key.replace("\\", "/")
         digest = hashlib.md5(normalized.encode("utf-8")).hexdigest()[:12]
-        cache_name = f"{Path(normalized).stem}_{digest}.db"
+        # wechat-cli-plus 0.2.4 used exactly <md5(rel_key)[:12]>.db.
+        # Preserve that identity so existing HMAC message keys and dedupe state remain stable.
+        cache_name = f"{digest}.db"
         return str(self._legacy_cache_dir / cache_name) + "/" + table_name
 
     @staticmethod
