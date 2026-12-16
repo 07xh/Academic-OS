@@ -147,6 +147,7 @@ class HardenedPersistentDBCacheTests(unittest.TestCase):
     def test_invalid_relative_key_cannot_escape_database_root(self):
         with TemporaryDirectory() as temp:
             cache, crypto, source, wal, cache_dir = self._cache(Path(temp))
+            cache.update_keys({"../outside.db": {"enc_key": "11" * 32}})
             self.assertIsNone(cache.get("../outside.db"))
             self.assertEqual(crypto.full_calls, 0)
 
@@ -177,15 +178,17 @@ class AccountSelectionTests(unittest.TestCase):
                 _select_account(crypto)
 
     def test_explicit_account_pin_is_exact(self):
-        account_dir = Path("/tmp/wxid_b_2222")
-        crypto = SimpleNamespace(discover_all_wechat_account_dirs=lambda: [
-            {"account_id": "wxid_a_1111", "username": "wxid_a", "account_dir": "/tmp/wxid_a_1111"},
-            {"account_id": "wxid_b_2222", "username": "wxid_b", "account_dir": str(account_dir)},
-        ])
-        with patch.dict(os.environ, {"WECHAT_ACCOUNT": "wxid_b_2222"}, clear=False):
-            account_id, selected = _select_account(crypto)
-        self.assertEqual(account_id, "wxid_b_2222")
-        self.assertEqual(selected, account_dir)
+        with TemporaryDirectory() as temp:
+            account_dir = Path(temp) / "wxid_b_2222"
+            (account_dir / "db_storage").mkdir(parents=True)
+            crypto = SimpleNamespace(discover_all_wechat_account_dirs=lambda: [
+                {"account_id": "wxid_a_1111", "username": "wxid_a", "account_dir": str(Path(temp) / "wxid_a_1111")},
+                {"account_id": "wxid_b_2222", "username": "wxid_b", "account_dir": str(account_dir)},
+            ])
+            with patch.dict(os.environ, {"WECHAT_ACCOUNT": "wxid_b_2222"}, clear=False):
+                account_id, selected = _select_account(crypto)
+            self.assertEqual(account_id, "wxid_b_2222")
+            self.assertEqual(selected, account_dir.resolve())
 
 
 class ReaderContractTests(unittest.TestCase):
