@@ -33,6 +33,21 @@ UPSTREAM_COMMIT = "cebb358dd78c089e8a392f449844f28eafcce363"
 LEGACY_CACHE_SCHEMA = "wechat-cli-plus-0.2.4"
 SQLITE_HEADER = b"SQLite format 3\x00"
 SAFE_MSG_TABLE = re.compile(r"^Msg_[0-9a-f]{32}$")
+UPSTREAM_GIT_BLOBS = {
+    "server/crypto_engine.py": "90a5217675de71327c506b5c7082eeae6b37b1e0",
+    "server/wechat_store.py": "1a572d18cd41f589fa2bc8d5ab448d5b01d9374f",
+    "server/file_reader.py": "f3c3c11b3426c5277ce57a94f0ba90d4683b1402",
+    "server/voice_engine.py": "c3286423ed491df2a8eb99695a78dbab4c9291cb",
+    "requirements.txt": "59e1ba1127fd3181f62f9c93ca3dbdced67a5217",
+    "LICENSE": "0b9250fc61bef17a3b953eb77940e492c05dadec",
+    "THIRD_PARTY_NOTICES.md": "6180cc36165ca80aebf3e10bc7cc4386f1880c51",
+}
+
+
+def _git_blob_sha1(path: Path) -> str:
+    data = path.read_bytes()
+    header = f"blob {len(data)}\\0".encode("ascii")
+    return hashlib.sha1(header + data).hexdigest()
 
 
 class ReaderSetupError(RuntimeError):
@@ -139,14 +154,40 @@ def _load_reader_modules():
     required = ("crypto_engine.py", "wechat_store.py", "file_reader.py", "voice_engine.py")
     marker = server_dir.parent / "UPSTREAM_COMMIT.txt"
     expected_dir = f"wechat-readonly-mcp-{UPSTREAM_COMMIT[:12]}"
+    try:
+        marker_valid = (
+            marker.is_file()
+            and not marker.is_symlink()
+            and marker.read_text(encoding="ascii").strip() == UPSTREAM_COMMIT
+        )
+    except (OSError, UnicodeDecodeError):
+        marker_valid = False
     if (
         not server_dir.is_dir()
+        or server_dir.is_symlink()
         or server_dir.parent.name != expected_dir
-        or not marker.is_file()
-        or marker.read_text(encoding="ascii").strip() != UPSTREAM_COMMIT
-        or any(not (server_dir / name).is_file() for name in required)
+        or not marker_valid
+        or any(not (server_dir / name).is_file() or (server_dir / name).is_symlink() for name in required)
     ):
         raise ReaderSetupError("本机 wechat-readonly-mcp 源码版本或文件不匹配；运行 run.ps1 reader-setup 修复。")
+
+    source_root = server_dir.parent.resolve()
+    for relative_path, expected_sha in UPSTREAM_GIT_BLOBS.items():
+        source_file = source_root / Path(relative_path)
+        try:
+            if (
+                source_file.is_symlink()
+                or not source_file.is_file()
+                or not source_file.resolve().is_relative_to(source_root)
+                or _git_blob_sha1(source_file) != expected_sha
+            ):
+                raise ReaderSetupError(
+                    f"固定微信读取引擎文件校验失败：{relative_path}；请重新运行 reader-setup。"
+                )
+        except OSError as exc:
+            raise ReaderSetupError(
+                f"固定微信读取引擎文件不可读取：{relative_path}；请重新运行 reader-setup。"
+            ) from exc
 
     resolved = server_dir.resolve()
     for name in ("crypto_engine", "wechat_store", "file_reader", "voice_engine"):
