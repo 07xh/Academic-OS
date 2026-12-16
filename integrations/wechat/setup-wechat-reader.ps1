@@ -10,6 +10,7 @@ $shortCommit = $commit.Substring(0, 12)
 $vendorRoot = Join-Path $env:LOCALAPPDATA "Academic-OS\vendor"
 $destination = Join-Path $vendorRoot "wechat-readonly-mcp-$shortCommit"
 $serverDir = Join-Path $destination "server"
+$marker = Join-Path $destination "UPSTREAM_COMMIT.txt"
 $required = @("crypto_engine.py", "wechat_store.py", "file_reader.py", "voice_engine.py")
 $requirements = Join-Path $PSScriptRoot "requirements-wechat-readonly.txt"
 $attachmentRequirements = Join-Path $PSScriptRoot "requirements-attachments.txt"
@@ -20,7 +21,9 @@ if (!(Test-Path -LiteralPath $Python -PathType Leaf)) {
 if (!(Test-Path -LiteralPath $requirements -PathType Leaf)) {
   throw "未找到固定读取引擎依赖清单。"
 }
-if (!(Test-Path -LiteralPath $serverDir -PathType Container) -or
+$markerValid = (Test-Path -LiteralPath $marker -PathType Leaf) -and
+    ((Get-Content -LiteralPath $marker -Raw -ErrorAction SilentlyContinue).Trim() -eq $commit)
+if (!(Test-Path -LiteralPath $serverDir -PathType Container) -or !$markerValid -or
     @($required | Where-Object { !(Test-Path -LiteralPath (Join-Path $serverDir $_) -PathType Leaf) }).Count -gt 0) {
   New-Item -ItemType Directory -Path $vendorRoot -Force | Out-Null
   $tempRoot = Join-Path $env:TEMP ("wechat-readonly-" + [guid]::NewGuid().ToString("N"))
