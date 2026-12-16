@@ -55,7 +55,7 @@ Academic-OS 复用 [wechat-readonly-mcp](https://github.com/Sereneoned/wechat-re
 
 1. 每个微信账号独立缓存目录和跨进程锁。
 2. SQLite 解密副本通过临时文件构建，成功后原子替换。
-3. 增量 WAL 仅在基础 DB 快照、WAL salts、已提交 WAL 前缀及缓存文件一致时启用。
+3. 增量 WAL 仅在基础 DB 快照、WAL salts、已提交 WAL 位置的末段校验值及缓存文件一致时启用。
 4. WAL 增量先复制现有解密库到临时文件，再应用新增帧；校验源 DB/WAL 未变化后才提交。
 5. 源文件在构建期间变化时最多重试一次；仍变化则停止，不推进读取游标。
 6. 解密后的 SQLite 使用只读 URI 打开；业务层不写入微信数据库。
