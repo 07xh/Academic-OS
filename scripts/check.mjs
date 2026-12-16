@@ -18,8 +18,8 @@ const deferredScripts = [
   '/xiaoxu-app.js','/xiaoxu-owner-auth-ui.js','/xiaoxu-ui-motion.js'
 ];
 for (const path of deferredScripts) {
-  const tag = [...html.matchAll(/<script\\b[^>]*>/g)].map(match => match[0]).find(value => value.includes('src="' + path + '"'));
-  if (!tag || !/\\bdefer\\b/.test(tag)) throw new Error('Runtime script must be deferred: ' + path);
+  const tag = [...html.matchAll(/<script\b[^>]*>/g)].map(match => match[0]).find(value => value.includes('src="' + path + '"'));
+  if (!tag || !/\bdefer\b/.test(tag)) throw new Error('Runtime script must be deferred: ' + path);
 }
 if (html.indexOf('src="/xiaoxu-web-router.js"') > html.indexOf('src="/xiaoxu-app.js"') ||
     html.indexOf('src="/xiaoxu-app.js"') > html.indexOf('src="/xiaoxu-owner-auth-ui.js"')) {
