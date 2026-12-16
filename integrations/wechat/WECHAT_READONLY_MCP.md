@@ -49,7 +49,7 @@ Academic-OS 复用 [wechat-readonly-mcp](https://github.com/Sereneoned/wechat-re
 - db_cache\_academic_os_mtimes.json：源数据库/WAL 快照和缓存提交状态。
 - voice_cache\：上游引擎的本地语音缓存目录；当前 Academic-OS 任务采集尚未启用语音转写。
 
-**这些文件属于敏感本地数据。** 目录 ACL 仅授予当前 Windows 用户和 SYSTEM；不写入仓库，不上传 Cloudflare、WeChat Cloud 或 TickTick，也不要手动复制到网盘或共享目录。
+**这些文件属于敏感本地数据。** 目录 ACL 仅授予当前 Windows 用户和 SYSTEM；不写入仓库，不上传 Cloudflare、WeChat Cloud 或 TickTick，也不要手动复制到网盘或共享目录。既有云端控制协议仍会同步哈希群标识、配置的群名称/策略及状态统计，但不会上传聊天正文或解密数据库。
 
 ### 缓存一致性
 
@@ -75,7 +75,7 @@ Academic-OS 复用 [wechat-readonly-mcp](https://github.com/Sereneoned/wechat-re
 
 - 附件文本预览仍使用 Academic-OS 当前的受限解析器和 DPAPI 摘要缓存；没有直接开放上游文件解析器的全部 256 MiB 读取范围。
 - 本地语音转写和图像解码尚未接入任务采集流程。
-- 未修改 WeChat Cloud API、TickTick API、生产 D1、真实微信数据库或线上部署。
+- 未修改 WeChat Cloud API、TickTick API、生产 D1、真实微信数据库或线上部署。云端控制协议保持原样：仅同步既有群名/哈希群标识、策略与状态统计；筛选后的任务候选仍按既有流程进入 TickTick。
 
 ## 运行与验收
 
