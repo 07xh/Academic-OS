@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import closing
 import hashlib
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -20,6 +21,7 @@ from wechat_readonly_adapter import (
     WeChatReadonlyAdapter,
     _pin_account,
     _select_account,
+    _validate_legacy_account_binding,
     exclusive_process_lock,
 )
 
@@ -69,6 +71,63 @@ def _write_wal(path: Path, payload: bytes):
     header = bytearray(32)
     struct.pack_into(">II", header, 16, 0x12345678, 0x90ABCDEF)
     path.write_bytes(bytes(header) + payload)
+
+
+class LegacyAccountBindingTests(unittest.TestCase):
+    def test_existing_legacy_config_must_match_selected_account(self):
+        with TemporaryDirectory() as temp:
+            home = Path(temp)
+            legacy = home / ".wechat-cli"
+            legacy.mkdir()
+            account = home / "Documents" / "xwechat_files" / "wxid_a"
+            (account / "db_storage").mkdir(parents=True)
+            (legacy / "config.json").write_text(
+                json.dumps({"db_dir": str(account / "db_storage")}),
+                encoding="utf-8",
+            )
+            with patch("wechat_readonly_adapter.Path.home", return_value=home):
+                _validate_legacy_account_binding(account, 1)
+
+    def test_legacy_cursor_for_another_account_fails_closed(self):
+        with TemporaryDirectory() as temp:
+            home = Path(temp)
+            legacy = home / ".wechat-cli"
+            legacy.mkdir()
+            selected = home / "Documents" / "xwechat_files" / "wxid_new"
+            old = home / "Documents" / "xwechat_files" / "wxid_old"
+            (selected / "db_storage").mkdir(parents=True)
+            (old / "db_storage").mkdir(parents=True)
+            (legacy / "config.json").write_text(
+                json.dumps({"db_dir": str(old / "db_storage")}),
+                encoding="utf-8",
+            )
+            with patch("wechat_readonly_adapter.Path.home", return_value=home):
+                with self.assertRaisesRegex(ReaderSetupError, "另一个账号"):
+                    _validate_legacy_account_binding(selected, 2)
+
+    def test_old_cursor_without_old_config_fails_closed(self):
+        with TemporaryDirectory() as temp:
+            home = Path(temp)
+            legacy = home / ".wechat-cli"
+            legacy.mkdir()
+            (legacy / "xiaoxu-sync-state.json").write_text("{}", encoding="utf-8")
+            account = home / "wxid_a"
+            (account / "db_storage").mkdir(parents=True)
+            with patch("wechat_readonly_adapter.Path.home", return_value=home):
+                with self.assertRaisesRegex(ReaderSetupError, "旧版微信同步游标"):
+                    _validate_legacy_account_binding(account, 1)
+
+    def test_legacy_config_without_db_dir_is_ambiguous_for_multiple_accounts(self):
+        with TemporaryDirectory() as temp:
+            home = Path(temp)
+            legacy = home / ".wechat-cli"
+            legacy.mkdir()
+            (legacy / "config.json").write_text("{}", encoding="utf-8")
+            account = home / "wxid_a"
+            (account / "db_storage").mkdir(parents=True)
+            with patch("wechat_readonly_adapter.Path.home", return_value=home):
+                with self.assertRaisesRegex(ReaderSetupError, "多个微信账号"):
+                    _validate_legacy_account_binding(account, 2)
 
 
 class HardenedPersistentDBCacheTests(unittest.TestCase):
@@ -228,9 +287,10 @@ class AccountSelectionTests(unittest.TestCase):
             with patch.dict(os.environ, {"WECHAT_ACCOUNT": ""}, clear=False), patch(
                 "wechat_readonly_adapter._state_root", return_value=root
             ):
-                account_id, selected = _select_account(crypto)
+                account_id, selected, account_count = _select_account(crypto)
             self.assertEqual(account_id, "wxid_a_1111")
             self.assertEqual(selected, selected_dir.resolve())
+            self.assertEqual(account_count, 2)
 
     def test_account_pin_rejects_switching_the_shared_cursor_store(self):
         with TemporaryDirectory() as temp:
@@ -248,9 +308,10 @@ class AccountSelectionTests(unittest.TestCase):
                 {"account_id": "wxid_b_2222", "username": "wxid_b", "account_dir": str(account_dir)},
             ])
             with patch.dict(os.environ, {"WECHAT_ACCOUNT": "wxid_b_2222"}, clear=False):
-                account_id, selected = _select_account(crypto)
+                account_id, selected, account_count = _select_account(crypto)
             self.assertEqual(account_id, "wxid_b_2222")
             self.assertEqual(selected, account_dir.resolve())
+            self.assertEqual(account_count, 2)
 
 
 class LegacyMessageIdentityTests(unittest.TestCase):
