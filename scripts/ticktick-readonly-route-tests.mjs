@@ -38,6 +38,7 @@ const assertion = signingInput + '.' + toBase64Url(new Uint8Array(signature));
 
 const originalFetch = globalThis.fetch;
 const methods = [];
+const toolCalls = [];
 globalThis.fetch = async (url, options = {}) => {
   const target = String(url);
   if (target === 'https://test.cloudflareaccess.com/cdn-cgi/access/certs') {
@@ -49,6 +50,7 @@ globalThis.fetch = async (url, options = {}) => {
   assert.equal(options.redirect, 'manual');
   const request = JSON.parse(options.body);
   methods.push(request.method);
+  if (request.method === 'tools/call') toolCalls.push(request.params?.name);
   const response = result => new Response(JSON.stringify({
     jsonrpc: '2.0',
     id: request.id,
@@ -103,8 +105,8 @@ try {
   assert.equal(body.readOnly, true);
   assert.equal(body.tasks.length, 1);
   assert.equal(body.tasks[0].title, '只读看板验收任务');
-  assert.equal(methods.filter(method => method === 'tools/call').length, 3);
-  assert.equal(methods.includes('create_task'), false);
+  assert.deepEqual(toolCalls, ['list_projects', 'filter_tasks', 'list_completed_tasks_by_date']);
+  assert.equal(toolCalls.some(name => ['create_task', 'update_task', 'complete_task', 'delete_task'].includes(name)), false);
 
   const denied = await onRequestGet({
     request: new Request('https://dorm.example/api/v1/ticktick/readonly'),
