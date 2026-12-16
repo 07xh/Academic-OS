@@ -340,7 +340,7 @@ class TickTickMcpTests(unittest.TestCase):
             client_holder.append(client)
             return client
 
-        with self.assertRaisesRegex(ticktick_mcp.TickTickError, "未找到唯一"):
+        with self.assertRaisesRegex(ticktick_mcp.TickTickError, "存在多个"):
             ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
         self.assertEqual(client_holder[0].created_projects, [])
         self.assertEqual(client_holder[0].created, [])
