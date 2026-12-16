@@ -225,6 +225,7 @@ class HardenedPersistentDBCache:
     Incremental WAL application is allowed only when the base DB signature,
     WAL salts, previous committed WAL prefix, and cache file all still match.
     The caller must hold the per-account process lock for the lifetime of use.
+    WAL tail guards are combined with SQLite's salts and append-only WAL semantics.
     """
 
     def __init__(self, all_keys: dict[str, Any], db_dir: str | Path,
@@ -660,11 +661,16 @@ class WeChatReadonlyAdapter:
             name = table["table_name"]
             with closing(self.store_module._ro_connect(table["db_path"])) as conn:
                 columns = {column[1] for column in conn.execute(f"PRAGMA table_info([{name}])")}
-                if "server_id" not in columns:
+                server_column = next(
+                    (column for column in ("server_id", "svr_id") if column in columns),
+                    None,
+                )
+                if server_column is None:
                     continue
                 try:
                     found = conn.execute(
-                        f"SELECT {fields} FROM [{name}] WHERE server_id=? AND create_time<=? LIMIT 2",
+                        f"SELECT {fields} FROM [{name}] WHERE [{server_column}]=? "
+                        "AND create_time<=? LIMIT 2",
                         (ref_id, reply_ts),
                     ).fetchall()
                 except sqlite3.Error:
