@@ -235,6 +235,8 @@ def _validate_legacy_account_binding(account_dir: Path, account_count: int) -> N
     legacy_root = Path.home() / ".wechat-cli"
     config_path = legacy_root / "config.json"
     state_path = legacy_root / "xiaoxu-sync-state.json"
+    if config_path.is_symlink() or state_path.is_symlink():
+        raise ReaderSetupError("旧版微信配置或同步游标不能是符号链接；拒绝复用共享状态。")
     if not config_path.is_file():
         if state_path.exists():
             raise ReaderSetupError(
@@ -425,7 +427,10 @@ def _pin_account(root: Path, account_id: str) -> None:
 
 def _load_legacy_message_key_names(current_db_dir: str | Path) -> dict[str, str]:
     """Read only old key-path names so message HMAC identities can survive migration."""
-    config_path = Path.home() / ".wechat-cli" / "config.json"
+    legacy_root = Path.home() / ".wechat-cli"
+    config_path = legacy_root / "config.json"
+    if config_path.is_symlink():
+        return {}
     try:
         raw_config = config_path.read_bytes()
         if len(raw_config) > 1024 * 1024:
@@ -452,6 +457,11 @@ def _load_legacy_message_key_names(current_db_dir: str | Path) -> dict[str, str]
     if not keys_path.is_absolute():
         keys_path = config_path.parent / keys_path
     try:
+        if keys_path.is_symlink():
+            return {}
+        keys_path = keys_path.resolve(strict=True)
+        if not keys_path.is_relative_to(legacy_root.resolve()):
+            return {}
         raw_keys = keys_path.read_bytes()
         if len(raw_keys) > 32 * 1024 * 1024:
             return {}
