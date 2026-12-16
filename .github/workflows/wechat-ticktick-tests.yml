@@ -35,6 +35,19 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run local attachment tests on Windows
+      - name: Validate PowerShell setup scripts
+        shell: pwsh
+        run: |
+          $paths = @("integrations/wechat/run.ps1", "integrations/wechat/setup-wechat-reader.ps1")
+          foreach ($path in $paths) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $path), [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $errors | ForEach-Object { Write-Error $_.Message }
+              exit 1
+            }
+          }
+      - name: Run local attachment and reader tests on Windows
         working-directory: integrations/wechat
         run: python -m unittest test_attachment_text.py test_attachment_cache.py test_message_enrichment.py test_wechat_readonly_adapter.py -v
