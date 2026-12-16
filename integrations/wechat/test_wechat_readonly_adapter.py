@@ -118,6 +118,33 @@ class HardenedPersistentDBCacheTests(unittest.TestCase):
             self.assertEqual(crypto.full_calls, 1)
             self.assertEqual(crypto.wal_offsets, [32, first_end])
 
+    def test_wal_tail_change_forces_full_rebuild(self):
+        with TemporaryDirectory() as temp:
+            cache, crypto, source, wal, cache_dir = self._cache(Path(temp))
+            first = Path(cache.get("message/message_1.db"))
+            before = wal.stat()
+            _write_wal(wal, b"frame-NEW")
+            os.utime(wal, ns=(before.st_atime_ns, before.st_mtime_ns))
+            second = Path(cache.get("message/message_1.db"))
+            self.assertEqual(second, first)
+            self.assertEqual(crypto.full_calls, 2)
+            self.assertTrue(second.read_bytes().endswith(b"frame-NEW"))
+
+    def test_database_replacement_with_same_size_and_mtime_forces_full_rebuild(self):
+        with TemporaryDirectory() as temp:
+            cache, crypto, source, wal, cache_dir = self._cache(Path(temp))
+            first = Path(cache.get("message/message_1.db"))
+            before = source.stat()
+            replacement = source.with_name("replacement.db")
+            replacement.write_bytes(b"encrypted-db-v2")
+            self.assertEqual(replacement.stat().st_size, before.st_size)
+            os.utime(replacement, ns=(before.st_atime_ns, before.st_mtime_ns))
+            os.replace(replacement, source)
+            second = Path(cache.get("message/message_1.db"))
+            self.assertEqual(second, first)
+            self.assertEqual(crypto.full_calls, 2)
+            self.assertTrue(second.read_bytes().startswith(SQLITE_HEADER + b"encrypted-db-v2"))
+
     def test_source_change_during_full_decrypt_retries_before_atomic_commit(self):
         with TemporaryDirectory() as temp:
             crypto = FakeCrypto()
