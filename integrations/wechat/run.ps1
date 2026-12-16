@@ -53,14 +53,14 @@ if($readerRequired -contains $Command){
   }
   $env:WECHAT_READONLY_SOURCE_DIR=$readerServerDir
   # Keep the source tree first; the adapter imports the pinned upstream modules by their module names.
-  $env:PYTHONPATH="$readerServerDir;$PSScriptRoot"
+  $env:PYTHONPATH = ($readerServerDir + ";" + $PSScriptRoot)
 }else{
   $env:PYTHONPATH=$PSScriptRoot
 }
 
 if($Command -eq "scheduled"){
   # 仅后台定时采集降低 Python 进程优先级；手动 preview/sync 保持交互体验。
-  $arguments = '"' + $collector + '" scheduled'
+  $arguments = ('"{0}" scheduled' -f $collector)
   $process = Start-Process -FilePath $python -ArgumentList $arguments -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
   # Windows PowerShell 5.1 needs a retained process handle to read ExitCode.
   $null = $process.Handle
