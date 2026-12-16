@@ -318,10 +318,10 @@ def _migrate_legacy_keys(state_dir: Path, account_dir: Path, crypto) -> bool:
     if not keys_path.is_absolute():
         keys_path = legacy_root / keys_path
     try:
+        if keys_path.is_symlink():
+            return False
         keys_path = keys_path.resolve(strict=True)
         if not keys_path.is_relative_to(legacy_root.resolve()) or not keys_path.is_file():
-            return False
-        if keys_path.is_symlink():
             return False
         raw_keys = keys_path.read_bytes()
         if len(raw_keys) > 32 * 1024 * 1024:
