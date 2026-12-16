@@ -1,0 +1,286 @@
+"""Synthetic tests for the pinned WeChat Readonly MCP adapter and cache."""
+from __future__ import annotations
+
+import hashlib
+import os
+from pathlib import Path
+import sqlite3
+import struct
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+from wechat_readonly_adapter import (
+    CacheBusyError,
+    CacheSourceChangedError,
+    HardenedPersistentDBCache,
+    ReaderSetupError,
+    WeChatReadonlyAdapter,
+    _select_account,
+    exclusive_process_lock,
+)
+
+SQLITE_HEADER = b"SQLite format 3\x00"
+
+
+class FakeCrypto:
+    PAGE_SZ = 4096
+    WAL_HEADER_SZ = 32
+
+    def __init__(self):
+        self.full_calls = 0
+        self.wal_offsets = []
+        self.mutate_source = None
+
+    @staticmethod
+    def normalize_key_lookup(keys, rel_key):
+        return keys.get(rel_key)
+
+    @staticmethod
+    def read_wal_salts(wal_path):
+        path = Path(wal_path)
+        if not path.is_file():
+            return 0, 0, 0
+        data = path.read_bytes()
+        if len(data) < 32:
+            return 0, 0, len(data)
+        salt1, salt2 = struct.unpack(">II", data[16:24])
+        return salt1, salt2, len(data)
+
+    def full_decrypt(self, db_path, out_path, enc_key):
+        self.full_calls += 1
+        source = Path(db_path).read_bytes()
+        Path(out_path).write_bytes(SQLITE_HEADER + source)
+        if self.mutate_source is not None:
+            self.mutate_source(Path(db_path), self.full_calls)
+
+    def decrypt_wal(self, wal_path, out_path, enc_key, start_offset=32):
+        data = Path(wal_path).read_bytes()
+        self.wal_offsets.append(start_offset)
+        with Path(out_path).open("ab") as stream:
+            stream.write(data[max(32, start_offset):])
+        return (1, len(data))
+
+
+def _write_wal(path: Path, payload: bytes):
+    header = bytearray(32)
+    struct.pack_into(">II", header, 16, 0x12345678, 0x90ABCDEF)
+    path.write_bytes(bytes(header) + payload)
+
+
+class HardenedPersistentDBCacheTests(unittest.TestCase):
+    def _cache(self, root: Path, crypto=None):
+        db_dir = root / "db"
+        db_dir.mkdir()
+        cache_dir = root / "cache"
+        cache_dir.mkdir()
+        source = db_dir / "message" / "message_1.db"
+        source.parent.mkdir()
+        source.write_bytes(b"encrypted-db-v1")
+        wal = Path(str(source) + "-wal")
+        _write_wal(wal, b"frame-one")
+        crypto = crypto or FakeCrypto()
+        cache = HardenedPersistentDBCache(
+            {"message/message_1.db": {"enc_key": "11" * 32}},
+            db_dir,
+            cache_dir,
+            crypto,
+        )
+        return cache, crypto, source, wal, cache_dir
+
+    def test_full_build_then_incremental_wal_append(self):
+        with TemporaryDirectory() as temp:
+            cache, crypto, source, wal, cache_dir = self._cache(Path(temp))
+            result = Path(cache.get("message/message_1.db"))
+            self.assertEqual(result.read_bytes(), SQLITE_HEADER + b"encrypted-db-v1" + b"frame-one")
+            self.assertEqual(crypto.full_calls, 1)
+            first_end = wal.stat().st_size
+
+            with wal.open("ab") as stream:
+                stream.write(b"frame-two")
+            second = Path(cache.get("message/message_1.db"))
+
+            self.assertEqual(second, result)
+            self.assertTrue(second.read_bytes().endswith(b"frame-oneframe-two"))
+            self.assertEqual(crypto.full_calls, 1, "WAL growth must not trigger a full DB decrypt")
+            self.assertEqual(crypto.wal_offsets, [32, first_end])
+
+            cache_again = HardenedPersistentDBCache(
+                {"message/message_1.db": {"enc_key": "11" * 32}},
+                source.parent.parent,
+                cache_dir,
+                crypto,
+            )
+            unchanged = cache_again.get("message/message_1.db")
+            self.assertEqual(unchanged, str(result))
+            self.assertEqual(crypto.full_calls, 1)
+            self.assertEqual(crypto.wal_offsets, [32, first_end])
+
+    def test_source_change_during_full_decrypt_retries_before_atomic_commit(self):
+        with TemporaryDirectory() as temp:
+            crypto = FakeCrypto()
+
+            def mutate_once(source, call_number):
+                if call_number == 1:
+                    source.write_bytes(b"encrypted-db-v2")
+
+            crypto.mutate_source = mutate_once
+            cache, crypto, source, wal, cache_dir = self._cache(Path(temp), crypto)
+            result = Path(cache.get("message/message_1.db"))
+            self.assertEqual(crypto.full_calls, 2)
+            self.assertTrue(result.read_bytes().startswith(SQLITE_HEADER + b"encrypted-db-v2"))
+
+    def test_repeated_source_changes_fail_without_publishing_partial_cache(self):
+        with TemporaryDirectory() as temp:
+            crypto = FakeCrypto()
+
+            def mutate_every_time(source, call_number):
+                source.write_bytes(source.read_bytes() + b"x")
+
+            crypto.mutate_source = mutate_every_time
+            cache, crypto, source, wal, cache_dir = self._cache(Path(temp), crypto)
+            with self.assertRaises(CacheSourceChangedError):
+                cache.get("message/message_1.db")
+            self.assertFalse(cache._cache_path("message/message_1.db").exists())
+
+    def test_invalid_relative_key_cannot_escape_database_root(self):
+        with TemporaryDirectory() as temp:
+            cache, crypto, source, wal, cache_dir = self._cache(Path(temp))
+            self.assertIsNone(cache.get("../outside.db"))
+            self.assertEqual(crypto.full_calls, 0)
+
+    def test_missing_key_does_not_create_plaintext_cache(self):
+        with TemporaryDirectory() as temp:
+            cache, crypto, source, wal, cache_dir = self._cache(Path(temp))
+            cache.update_keys({})
+            self.assertIsNone(cache.get("message/message_1.db"))
+            self.assertEqual(crypto.full_calls, 0)
+
+    def test_process_lock_rejects_second_collector(self):
+        with TemporaryDirectory() as temp:
+            lock = Path(temp) / "account" / ".reader.lock"
+            with exclusive_process_lock(lock):
+                with self.assertRaises(CacheBusyError):
+                    with exclusive_process_lock(lock):
+                        self.fail("second process lock must not be acquired")
+
+
+class AccountSelectionTests(unittest.TestCase):
+    def test_multiple_accounts_require_explicit_pin(self):
+        crypto = SimpleNamespace(discover_all_wechat_account_dirs=lambda: [
+            {"account_id": "wxid_a_1111", "username": "wxid_a", "account_dir": "/tmp/a"},
+            {"account_id": "wxid_b_2222", "username": "wxid_b", "account_dir": "/tmp/b"},
+        ])
+        with patch.dict(os.environ, {"WECHAT_ACCOUNT": ""}, clear=False):
+            with self.assertRaisesRegex(ReaderSetupError, "多个微信账号"):
+                _select_account(crypto)
+
+    def test_explicit_account_pin_is_exact(self):
+        account_dir = Path("/tmp/wxid_b_2222")
+        crypto = SimpleNamespace(discover_all_wechat_account_dirs=lambda: [
+            {"account_id": "wxid_a_1111", "username": "wxid_a", "account_dir": "/tmp/wxid_a_1111"},
+            {"account_id": "wxid_b_2222", "username": "wxid_b", "account_dir": str(account_dir)},
+        ])
+        with patch.dict(os.environ, {"WECHAT_ACCOUNT": "wxid_b_2222"}, clear=False):
+            account_id, selected = _select_account(crypto)
+        self.assertEqual(account_id, "wxid_b_2222")
+        self.assertEqual(selected, account_dir)
+
+
+class ReaderContractTests(unittest.TestCase):
+    def test_reader_emits_stable_task_event_from_readonly_sqlite(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            db_path = root / "message_1.db"
+            chat_name = "电气工程课程群"
+            chat_id = "course@chatroom"
+            table = "Msg_" + hashlib.md5(chat_id.encode("utf-8")).hexdigest()
+            sent = 1_798_000_000
+            with sqlite3.connect(db_path) as conn:
+                conn.execute("CREATE TABLE Name2Id (user_name TEXT)")
+                conn.execute(
+                    "INSERT INTO Name2Id(rowid, user_name) VALUES (1, ?)",
+                    ("wxid_teacher",),
+                )
+                conn.execute(
+                    f"CREATE TABLE [{table}] (local_id INTEGER, local_type INTEGER, "
+                    "create_time INTEGER, real_sender_id INTEGER, message_content TEXT, "
+                    "WCDB_CT_message_content INTEGER)"
+                )
+                conn.execute(
+                    f"INSERT INTO [{table}] VALUES (?, ?, ?, ?, ?, ?)",
+                    (1, 1, sent, 1, "wxid_teacher:\n请于12月5日前提交电气实验报告", 0),
+                )
+
+            class SyntheticCache:
+                def get(self, relative_path):
+                    return str(db_path) if relative_path == "message/message_1.db" else None
+
+            class SyntheticStore:
+                db_dir = str(root / "account" / "db_storage")
+                cache = SyntheticCache()
+
+                def resolve_chat(self, query, limit=30):
+                    return [{
+                        "chat_id": chat_id,
+                        "display_name": chat_name,
+                        "is_group": True,
+                    }]
+
+                def _find_tables_for_chat(self, selected_chat_id):
+                    return [(str(db_path), table)] if selected_chat_id == chat_id else []
+
+                def _msg_db_keys(self):
+                    return ["message/message_1.db"]
+
+                def _load_contacts(self):
+                    return {"wxid_teacher": "张老师"}, []
+
+                def _parse_single_message(
+                    self, local_id, local_type, create_time, sender_id,
+                    raw_content, ct, selected_chat_id, selected_chat_name,
+                    is_group, names, id_to_user, include_media=False,
+                ):
+                    body = str(raw_content).split(":\n", 1)[-1]
+                    return {"sender": names.get("wxid_teacher", ""), "text": body}
+
+            store_module = SimpleNamespace(
+                _decompress=lambda content, ct: str(content),
+                _ro_connect=lambda path: sqlite3.connect(
+                    Path(path).resolve().as_uri() + "?mode=ro", uri=True
+                ),
+            )
+            adapter = object.__new__(WeChatReadonlyAdapter)
+            adapter.store = SyntheticStore()
+            adapter.store_module = store_module
+            adapter.parse_app_message = lambda *args, **kwargs: None
+            adapter.enrich_local_attachment = lambda *args, **kwargs: args[0]
+            adapter.attachment_preview = lambda *args, **kwargs: {"status": "ok", "text": ""}
+            adapter.extract_https_links = lambda text: []
+            adapter.classify_message = lambda *args, **kwargs: None
+            adapter.fingerprint = lambda *args: "fingerprint"
+            adapter.redact_message = lambda value, limit: str(value)[:limit]
+            adapter.public_sender_name = lambda value: value
+            adapter.bridge_error = RuntimeError
+            adapter.config_rules = {}
+            adapter.max_rows = 1500
+            adapter.page_size = 10
+            adapter._legacy_cache_dir = root / "legacy-cache"
+            adapter._secret = b"test-secret"
+
+            before = db_path.stat()
+            events = list(adapter.reader(chat_name, sent - 1))
+            after = db_path.stat()
+
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0]["kind"], "text")
+            self.assertEqual(events[0]["senderName"], "张老师")
+            self.assertEqual(events[0]["senderIdentity"], "wxid_teacher")
+            self.assertEqual(events[0]["text"], "请于12月5日前提交电气实验报告")
+            self.assertTrue(events[0]["shard"].endswith("/" + table))
+            self.assertEqual((before.st_size, before.st_mtime_ns), (after.st_size, after.st_mtime_ns))
+
+
+if __name__ == "__main__":
+    unittest.main()
