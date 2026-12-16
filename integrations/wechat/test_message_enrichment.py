@@ -230,6 +230,18 @@ class MessageEnrichmentTests(unittest.TestCase):
             newer.write_bytes(second)
         return db_dir, name
 
+    def test_zero_reported_attachment_size_is_treated_as_unknown(self):
+        with TemporaryDirectory() as temp:
+            db_dir, name = self._same_name_files(Path(temp), b"actual local attachment")
+            xml = (
+                f"<msg><appmsg><title>{name}</title><type>6</type>"
+                "<appattach><fileext>txt</fileext><totallen>0</totallen>"
+                "</appattach></appmsg></msg>"
+            )
+            result = parse_app_message(xml, 49, self.ts, str(db_dir))
+            self.assertTrue(result["localAvailable"])
+            self.assertEqual(result["sizeBytes"], len(b"actual local attachment"))
+
     def test_attachment_size_selects_the_matching_download_month(self):
         from message_enrichment import enrich_local_attachment
 
