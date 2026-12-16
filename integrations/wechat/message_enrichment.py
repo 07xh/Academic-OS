@@ -110,7 +110,9 @@ def parse_app_message(
     raw_size = _clean(attach.findtext("totallen") if attach is not None else "", 24)
     try:
         size_bytes = int(raw_size) if raw_size else None
-        if size_bytes is not None and not 0 <= size_bytes <= 2**53:
+        # WeChat may report totallen=0 when the attachment size is unknown.
+        # Do not let that placeholder reject an otherwise exact local file.
+        if size_bytes is not None and not 0 < size_bytes <= 2**53:
             size_bytes = None
     except ValueError:
         size_bytes = None
