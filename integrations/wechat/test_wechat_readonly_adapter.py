@@ -19,6 +19,7 @@ from wechat_readonly_adapter import (
     HardenedPersistentDBCache,
     ReaderSetupError,
     WeChatReadonlyAdapter,
+    _git_blob_sha1,
     _load_legacy_message_key_names,
     _migrate_legacy_keys,
     _pin_account,
@@ -130,6 +131,17 @@ class LegacyAccountBindingTests(unittest.TestCase):
             with patch("wechat_readonly_adapter.Path.home", return_value=home):
                 with self.assertRaisesRegex(ReaderSetupError, "多个微信账号"):
                     _validate_legacy_account_binding(account, 2)
+
+
+class UpstreamPinTests(unittest.TestCase):
+    def test_git_blob_sha1_uses_git_object_header(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "empty"
+            path.write_bytes(b"")
+            self.assertEqual(
+                _git_blob_sha1(path),
+                "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+            )
 
 
 class HardenedPersistentDBCacheTests(unittest.TestCase):
