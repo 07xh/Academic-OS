@@ -17,7 +17,7 @@ Academic-OS 复用 [wechat-readonly-mcp](https://github.com/Sereneoned/wechat-re
 
     .\run.ps1 reader-setup
 
-该命令只下载固定源码并安装核心依赖及现有附件解析依赖。它不会扫描微信账号、提取密钥或读取聊天内容。
+该命令只下载固定源码、逐个校验上游 Git blob SHA-1 并安装核心依赖及现有附件解析依赖。它不会扫描微信账号、提取密钥或读取聊天内容。
 
 仍复用现有 Python 3.12 虚拟环境：
 
@@ -68,7 +68,7 @@ Academic-OS 复用 [wechat-readonly-mcp](https://github.com/Sereneoned/wechat-re
 已经切换的部分：
 
 - 微信账号发现与明确账号固定。
-- SQLCipher 数据库密钥发现由上游引擎负责。
+- SQLCipher 数据库密钥发现由上游引擎负责；若旧版配置明确指向当前账号且密钥文件格式有效，会先将旧密钥安全迁移到账号隔离目录，避免不必要地重新扫描微信进程内存。
 - 解密数据库缓存及 WAL 增量由本地适配器负责。
 - 联系人、Name2Id、消息表和消息内容解析复用上游 WeChatReadonlyStore。
 - Academic-OS 原有群白名单、任务规则、引用关联、游标、附件摘要缓存和滴答同步继续保留。
