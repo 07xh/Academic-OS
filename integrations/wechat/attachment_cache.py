@@ -12,11 +12,12 @@ import json
 import os
 import time
 from pathlib import Path
+from stat import S_ISREG
 from tempfile import NamedTemporaryFile
 from typing import Callable
 
 CACHE_SCHEMA = "xiaoxu-attachment-preview-cache-v1"
-EXTRACTOR_REVISION = "attachment-text-v4"
+EXTRACTOR_REVISION = "attachment-text-v5"
 CACHE_TTL_SECONDS = 90 * 24 * 60 * 60
 CACHE_MAX_ENTRIES = 2048
 CACHE_MAX_FILE_BYTES = 16 * 1024 * 1024
@@ -50,26 +51,26 @@ class AttachmentPreviewCache:
         self.parses = 0
         self._load()
 
-    def _identity(self, path: str | Path, extension: str) -> tuple[str, tuple]:
+    def _identity(self, path: str | Path, extension: str) -> str:
         file_path = Path(path)
-        stat = file_path.stat()
-        if not file_path.is_file():
-            raise FileNotFoundError(str(file_path))
-        mtime_ns = int(getattr(stat, "st_mtime_ns", int(stat.st_mtime * 1_000_000_000)))
-        size = int(stat.st_size)
-        ext = str(extension or file_path.suffix.lstrip(".")).lower().lstrip(".")
         canonical_path = os.path.normcase(os.path.realpath(os.fspath(file_path)))
+        details = os.stat(canonical_path)
+        if not S_ISREG(details.st_mode):
+            raise FileNotFoundError(str(file_path))
+        ext = str(extension or file_path.suffix.lstrip(".")).lower().lstrip(".")
         identity = (
             EXTRACTOR_REVISION,
             canonical_path,
-            str(mtime_ns),
-            str(size),
+            str(details.st_dev),
+            str(details.st_ino),
+            str(details.st_ctime_ns),
+            str(details.st_mtime_ns),
+            str(details.st_size),
             ext,
         )
         payload = "\x1f".join(identity).encode("utf-8")
         digest = hmac.new(self.secret, payload, hashlib.sha256).digest()
-        key = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
-        return key, (mtime_ns, size, ext)
+        return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
     def _load(self) -> None:
         try:
@@ -81,6 +82,9 @@ class AttachmentPreviewCache:
         except (OSError, ValueError, RecursionError):
             return
         if not isinstance(payload, dict) or payload.get("schema") != CACHE_SCHEMA:
+            return
+        if payload.get("extractorRevision") != EXTRACTOR_REVISION:
+            self.dirty = True
             return
         raw_entries = payload.get("entries")
         if not isinstance(raw_entries, dict):
@@ -139,7 +143,7 @@ class AttachmentPreviewCache:
         sanitizer: Callable[[str], str],
     ) -> dict:
         try:
-            key, _ = self._identity(path, extension)
+            key = self._identity(path, extension)
         except OSError:
             self.parses += 1
             return self._normalise_result(extractor(path, extension), sanitizer)
@@ -153,7 +157,7 @@ class AttachmentPreviewCache:
             try:
                 encrypted = entry.get("previewDpapi", "")
                 preview = self.unseal(encrypted).decode("utf-8") if encrypted else ""
-                current_key, _ = self._identity(path, extension)
+                current_key = self._identity(path, extension)
                 if current_key == key:
                     self.hits += 1
                     return {"status": entry["status"], "text": preview}
@@ -170,16 +174,21 @@ class AttachmentPreviewCache:
             return result
 
         try:
-            current_key, _ = self._identity(path, extension)
-            if current_key == key:
-                preview_dpapi = self.seal(result["text"].encode("utf-8")) if result["text"] else ""
-                self.entries[key] = {
-                    "status": result["status"],
-                    "previewDpapi": preview_dpapi,
-                    "cachedAt": int(self.clock()),
-                }
-                self.dirty = True
-                self._trim()
+            current_key = self._identity(path, extension)
+        except OSError:
+            return {"status": "read_error", "text": ""}
+        if current_key != key:
+            return {"status": "read_error", "text": ""}
+
+        try:
+            preview_dpapi = self.seal(result["text"].encode("utf-8")) if result["text"] else ""
+            self.entries[key] = {
+                "status": result["status"],
+                "previewDpapi": preview_dpapi,
+                "cachedAt": int(self.clock()),
+            }
+            self.dirty = True
+            self._trim()
         except Exception:
             # Caching is an optimization. DPAPI or filesystem failures must
             # not turn a successful read into a failed collection.
@@ -209,7 +218,7 @@ class AttachmentPreviewCache:
             ) as stream:
                 temporary = Path(stream.name)
                 json.dump(
-                    {"schema": CACHE_SCHEMA, "entries": self.entries},
+                    {"schema": CACHE_SCHEMA, "extractorRevision": EXTRACTOR_REVISION, "entries": self.entries},
                     stream,
                     ensure_ascii=False,
                     separators=(",", ":"),
