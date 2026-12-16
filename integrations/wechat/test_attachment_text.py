@@ -125,6 +125,43 @@ class AttachmentTextTests(unittest.TestCase):
             self.assertEqual(extract_attachment_text(path, "docx")["status"], "unsafe_archive_path")
             self.assertEqual(extract_attachment_text(path, "exe")["status"], "unsupported")
 
+    def test_archive_read_errors_return_stable_status_without_exception_details(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "sample.docx"
+            self._zip(path, {"word/document.xml": "<document/>"})
+            for error in (RuntimeError("private error detail"),
+                          NotImplementedError("private error detail"),
+                          ValueError("private error detail")):
+                with self.subTest(error=type(error).__name__), patch(
+                    "attachment_text._zip_read", side_effect=error,
+                ):
+                    result = extract_attachment_text(path, "docx")
+                    self.assertEqual(result, {"status": "invalid_archive", "text": "", "charCount": 0})
+
+    def test_text_read_enforces_size_at_read_time(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "sample.txt"
+            path.write_bytes(b"small")
+            with patch("attachment_text.MAX_FILE_BYTES", 4):
+                from attachment_text import _extract_txt
+                self.assertEqual(_extract_txt(path)["status"], "too_large")
+
+    def test_disallowed_xml_declaration_is_rejected_in_utf16(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "sample.docx"
+            xml = '<!DOCTYPE document><document><p><t>sample</t></p></document>'
+            self._zip(path, {"word/document.xml": xml.encode("utf-16")})
+            self.assertEqual(extract_attachment_text(path, "docx")["status"], "no_text")
+
+    def test_negative_shared_string_index_is_not_valid(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "sample.xlsx"
+            self._zip(path, {
+                "xl/sharedStrings.xml": "<sst><si><t>unrelated value</t></si></sst>",
+                "xl/worksheets/sheet1.xml": '<worksheet><sheetData><row><c t="s"><v>-1</v></c></row></sheetData></worksheet>',
+            })
+            self.assertEqual(extract_attachment_text(path, "xlsx")["status"], "no_text")
+
 
 if __name__ == "__main__":
     unittest.main()
