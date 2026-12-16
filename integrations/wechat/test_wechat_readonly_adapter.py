@@ -172,6 +172,15 @@ class HardenedPersistentDBCacheTests(unittest.TestCase):
                 cache.get("message/message_1.db")
             self.assertFalse(cache._cache_path("message/message_1.db").exists())
 
+    def test_modified_plaintext_cache_is_rebuilt_before_reuse(self):
+        with TemporaryDirectory() as temp:
+            cache, crypto, source, wal, cache_dir = self._cache(Path(temp))
+            result = Path(cache.get("message/message_1.db"))
+            result.write_bytes(b"tampered plaintext cache")
+            rebuilt = Path(cache.get("message/message_1.db"))
+            self.assertEqual(crypto.full_calls, 2)
+            self.assertTrue(rebuilt.read_bytes().startswith(SQLITE_HEADER + b"encrypted-db-v1"))
+
     def test_invalid_relative_key_cannot_escape_database_root(self):
         with TemporaryDirectory() as temp:
             cache, crypto, source, wal, cache_dir = self._cache(Path(temp))
