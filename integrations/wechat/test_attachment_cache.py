@@ -15,6 +15,7 @@ from attachment_cache import (
     CACHE_MAX_ENTRIES,
     CACHE_SCHEMA,
     CACHE_TTL_SECONDS,
+    EXTRACTOR_REVISION,
 )
 
 
@@ -151,7 +152,7 @@ class AttachmentPreviewCacheTests(TestCase):
             self.assertTrue(cache.save())
             self.assertEqual(json.loads(cache_path.read_text())["schema"], CACHE_SCHEMA)
 
-    def test_file_changed_during_extraction_is_not_cached_under_old_identity(self):
+    def test_file_changed_during_extraction_does_not_return_old_preview(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
             source = root / "assignment.txt"
@@ -175,7 +176,7 @@ class AttachmentPreviewCacheTests(TestCase):
             )
             first = cache.get(source, "txt", extract, _sanitise)
             second = cache.get(source, "txt", extract, _sanitise)
-            self.assertEqual(first["text"], "first")
+            self.assertEqual(first, {"status": "read_error", "text": ""})
             self.assertEqual(second["text"], "changed while reading")
             self.assertEqual(len(calls), 2)
 
@@ -193,7 +194,7 @@ class AttachmentPreviewCacheTests(TestCase):
                 for index in range(CACHE_MAX_ENTRIES + 10)
             }
             cache_path.write_text(
-                json.dumps({"schema": CACHE_SCHEMA, "entries": entries}),
+                json.dumps({"schema": CACHE_SCHEMA, "extractorRevision": EXTRACTOR_REVISION, "entries": entries}),
                 encoding="utf-8",
             )
             cache = AttachmentPreviewCache(
@@ -225,7 +226,7 @@ class AttachmentPreviewCacheTests(TestCase):
     def test_nonfinite_cache_timestamp_is_discarded(self):
         with TemporaryDirectory() as temp:
             path = Path(temp) / "cache.json"
-            path.write_text(json.dumps({"schema": CACHE_SCHEMA, "entries": {
+            path.write_text(json.dumps({"schema": CACHE_SCHEMA, "extractorRevision": EXTRACTOR_REVISION, "entries": {
                 "x" * 43: {"status": "ok", "previewDpapi": "", "cachedAt": float("inf")}
             }}), encoding="utf-8")
             cache = AttachmentPreviewCache(path, b"test-secret", seal=_seal, unseal=_unseal)
@@ -266,6 +267,54 @@ class AttachmentPreviewCacheTests(TestCase):
             self.assertTrue(cache.save())
             self.assertEqual(unrelated.read_text(encoding="utf-8"), "其他操作留下的文件")
             self.assertEqual(set(root.iterdir()), {source, path, unrelated})
+
+
+    def test_replaced_file_with_same_size_and_mtime_rebuilds_preview(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            original = root / "notice.txt"
+            original.write_text("old", encoding="utf-8")
+            cache = AttachmentPreviewCache(root / "cache.json", b"test-secret", seal=_seal, unseal=_unseal)
+
+            def extract(path, extension):
+                return {"status": "ok", "text": path.read_text(encoding="utf-8")}
+
+            self.assertEqual(cache.get(original, "txt", extract, _sanitise)["text"], "old")
+            before = original.stat()
+            replacement = root / "new-download.txt"
+            replacement.write_text("new", encoding="utf-8")
+            os.utime(replacement, ns=(before.st_atime_ns, before.st_mtime_ns))
+            replacement.replace(original)
+            self.assertEqual(original.stat().st_size, before.st_size)
+            self.assertEqual(original.stat().st_mtime_ns, before.st_mtime_ns)
+            self.assertEqual(cache.get(original, "txt", extract, _sanitise)["text"], "new")
+            self.assertEqual(cache.hits, 0)
+
+    def test_previous_parser_revision_is_not_retained_on_save(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root / "cache.json"
+            source = root / "notice.txt"
+            source.write_text("摘要", encoding="utf-8")
+            cache = AttachmentPreviewCache(path, b"test-secret", seal=_seal, unseal=_unseal)
+            cache.get(source, "txt", lambda *_: {"status": "ok", "text": "旧摘要"}, _sanitise)
+            self.assertTrue(cache.save())
+            previous = json.loads(path.read_text(encoding="utf-8"))
+            for old_revision in (None, "previous-parser"):
+                with self.subTest(revision=old_revision):
+                    payload = dict(previous)
+                    if old_revision is None:
+                        payload.pop("extractorRevision", None)
+                    else:
+                        payload["extractorRevision"] = old_revision
+                    path.write_text(json.dumps(payload), encoding="utf-8")
+
+                    cache = AttachmentPreviewCache(path, b"test-secret", seal=_seal, unseal=_unseal)
+                    self.assertFalse(cache.entries)
+                    self.assertTrue(cache.save())
+                    saved = json.loads(path.read_text(encoding="utf-8"))
+                    self.assertEqual(saved["extractorRevision"], EXTRACTOR_REVISION)
+                    self.assertEqual(saved["entries"], {})
 
 
 if __name__ == "__main__":
