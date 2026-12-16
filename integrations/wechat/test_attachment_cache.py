@@ -8,6 +8,7 @@ import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 from attachment_cache import (
     AttachmentPreviewCache,
@@ -230,6 +231,41 @@ class AttachmentPreviewCacheTests(TestCase):
             cache = AttachmentPreviewCache(path, b"test-secret", seal=_seal, unseal=_unseal)
             self.assertFalse(cache.entries)
             self.assertTrue(cache.dirty)
+
+
+    def test_large_cache_file_is_ignored_and_can_be_rebuilt(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root / "cache.json"
+            source = root / "sample.txt"
+            source.write_text("当前摘要", encoding="utf-8")
+            cache = AttachmentPreviewCache(path, b"test-secret", seal=_seal, unseal=_unseal)
+            cache.get(source, "txt", lambda *_: {"status": "ok", "text": "旧摘要"}, _sanitise)
+            self.assertTrue(cache.save())
+
+            with patch("attachment_cache.CACHE_MAX_FILE_BYTES", path.stat().st_size - 1):
+                rebuilt = AttachmentPreviewCache(path, b"test-secret", seal=_seal, unseal=_unseal)
+                result = rebuilt.get(
+                    source, "txt", lambda *_: {"status": "ok", "text": "当前摘要"}, _sanitise
+                )
+            self.assertEqual(result["text"], "当前摘要")
+            self.assertEqual(rebuilt.hits, 0)
+            self.assertTrue(rebuilt.save())
+
+    def test_save_leaves_unrelated_temporary_file_alone(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            path = root / "cache.json"
+            unrelated = root / f"cache.json.{os.getpid()}.tmp"
+            unrelated.write_text("其他操作留下的文件", encoding="utf-8")
+            source = root / "sample.txt"
+            source.write_text("摘要", encoding="utf-8")
+            cache = AttachmentPreviewCache(path, b"test-secret", seal=_seal, unseal=_unseal)
+            cache.get(source, "txt", lambda *_: {"status": "ok", "text": "摘要"}, _sanitise)
+
+            self.assertTrue(cache.save())
+            self.assertEqual(unrelated.read_text(encoding="utf-8"), "其他操作留下的文件")
+            self.assertEqual(set(root.iterdir()), {source, path, unrelated})
 
 
 if __name__ == "__main__":
