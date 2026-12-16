@@ -466,6 +466,7 @@ class WeChatReadonlyAdapter:
         redact_message: Callable,
         public_sender_name: Callable,
         bridge_error: type[Exception],
+        secret: bytes,
         config_rules: dict,
         max_rows: int = 1500,
         page_size: int = 250,
@@ -479,6 +480,7 @@ class WeChatReadonlyAdapter:
         self.redact_message = redact_message
         self.public_sender_name = public_sender_name
         self.bridge_error = bridge_error
+        self._secret = bytes(secret)
         self.config_rules = config_rules
         self.max_rows = max(1, int(max_rows))
         self.page_size = max(1, min(int(page_size), 500))
