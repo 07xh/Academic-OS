@@ -18,6 +18,7 @@ from wechat_readonly_adapter import (
     HardenedPersistentDBCache,
     ReaderSetupError,
     WeChatReadonlyAdapter,
+    _pin_account,
     _select_account,
     exclusive_process_lock,
 )
@@ -213,6 +214,30 @@ class AccountSelectionTests(unittest.TestCase):
         with patch.dict(os.environ, {"WECHAT_ACCOUNT": ""}, clear=False):
             with self.assertRaisesRegex(ReaderSetupError, "多个微信账号"):
                 _select_account(crypto)
+
+    def test_saved_account_pin_is_reused_when_a_second_account_appears(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            _pin_account(root, "wxid_a_1111")
+            crypto = SimpleNamespace(discover_all_wechat_account_dirs=lambda: [
+                {"account_id": "wxid_a_1111", "username": "wxid_a", "account_dir": str(root / "wxid_a_1111")},
+                {"account_id": "wxid_b_2222", "username": "wxid_b", "account_dir": str(root / "wxid_b_2222")},
+            ])
+            selected_dir = root / "wxid_a_1111"
+            (selected_dir / "db_storage").mkdir(parents=True)
+            with patch.dict(os.environ, {"WECHAT_ACCOUNT": ""}, clear=False), patch(
+                "wechat_readonly_adapter._state_root", return_value=root
+            ):
+                account_id, selected = _select_account(crypto)
+            self.assertEqual(account_id, "wxid_a_1111")
+            self.assertEqual(selected, selected_dir.resolve())
+
+    def test_account_pin_rejects_switching_the_shared_cursor_store(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            _pin_account(root, "wxid_a_1111")
+            with self.assertRaisesRegex(ReaderSetupError, "已绑定另一个微信账号"):
+                _pin_account(root, "wxid_b_2222")
 
     def test_explicit_account_pin_is_exact(self):
         with TemporaryDirectory() as temp:
