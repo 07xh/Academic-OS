@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from stat import S_ISREG
 import re
 import xml.etree.ElementTree as ET
 
@@ -46,8 +47,9 @@ def _xml_root(content: str):
         return None
 
 
-def _exact_local_file(db_storage_dir: str, sent_ts: int, filename: str) -> Path | None:
-    """只按 YYYY-MM/精确文件名定位，不模糊匹配其他文件。"""
+def _exact_local_file(db_storage_dir: str, sent_ts: int, filename: str, *,
+                      expected_size: int | None = None) -> Path | None:
+    """只在发送月和次月查找文件名精确匹配且大小相符的唯一文件。"""
     if not db_storage_dir or not filename or len(filename) > MAX_FILE_NAME_CHARS:
         return None
     if filename in (".", "..") or "/" in filename or "\\" in filename:
@@ -56,15 +58,20 @@ def _exact_local_file(db_storage_dir: str, sent_ts: int, filename: str) -> Path 
         sent_date = datetime.fromtimestamp(int(sent_ts))
         year, month = sent_date.year, sent_date.month
         next_month = f"{year + 1:04d}-01" if month == 12 else f"{year:04d}-{month + 1:02d}"
+        matches = set()
         for month_name in (sent_date.strftime("%Y-%m"), next_month):
             base = (Path(db_storage_dir).parent / "msg" / "file" / month_name).resolve()
             try:
                 candidate = (base / filename).resolve(strict=True)
+                if candidate.parent != base:
+                    continue
+                info = candidate.stat()
             except FileNotFoundError:
                 continue
-            if candidate.parent == base and candidate.is_file():
-                return candidate
-        return None
+            if not S_ISREG(info.st_mode) or (expected_size is not None and info.st_size != expected_size):
+                continue
+            matches.add(candidate)
+        return matches.pop() if len(matches) == 1 else None
     except (OSError, ValueError, TypeError):
         return None
 
@@ -168,15 +175,16 @@ def parse_app_message(
         }
     return None
 
-def resolve_exact_local_file(db_dir: str, sent_ts: int, filename: str) -> Path | None:
-    """Expose the same exact-path resolver for local-only text extraction."""
-    return _exact_local_file(db_dir, sent_ts, filename)
+def resolve_exact_local_file(db_dir: str, sent_ts: int, filename: str, *,
+                             expected_size: int | None = None) -> Path | None:
+    """Resolve a unique local attachment without downloading the file."""
+    return _exact_local_file(db_dir, sent_ts, filename, expected_size=expected_size)
 
 
 def enrich_local_attachment(attachment: dict, db_dir: str, sent_ts: int, *, preview=None) -> dict:
     """Fill local-only availability and optional preview without exporting the path."""
     result = dict(attachment)
-    local_file = resolve_exact_local_file(db_dir, sent_ts, result["name"])
+    local_file = resolve_exact_local_file(db_dir, sent_ts, result["name"], expected_size=result.get("sizeBytes"))
     result["localAvailable"] = local_file is not None
     if local_file is not None and result.get("sizeBytes") is None:
         try:
