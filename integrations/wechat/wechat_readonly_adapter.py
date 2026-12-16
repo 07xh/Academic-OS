@@ -223,7 +223,7 @@ class HardenedPersistentDBCache:
     """Persistent SQLite plaintext cache with atomic WAL patches and source snapshots.
 
     Incremental WAL application is allowed only when the base DB signature,
-    WAL salts, previous committed WAL prefix, and cache file all still match.
+    WAL salts, previous committed WAL tail guard, and cache file signature all still match.
     The caller must hold the per-account process lock for the lifetime of use.
     WAL tail guards are combined with SQLite's salts and append-only WAL semantics.
     """
@@ -292,6 +292,8 @@ class HardenedPersistentDBCache:
             if not isinstance(key, str) or not isinstance(entry, dict):
                 continue
             if not isinstance(entry.get("db_sig"), list) or len(entry["db_sig"]) != 5:
+                continue
+            if not isinstance(entry.get("cache_sig"), list) or len(entry["cache_sig"]) != 5:
                 continue
             if entry.get("wal_sig") is not None and (
                 not isinstance(entry.get("wal_sig"), list) or len(entry["wal_sig"]) != 5
@@ -378,6 +380,9 @@ class HardenedPersistentDBCache:
                     and int(previous.get("wal_s1", 0)) == wal_s1
                     and int(previous.get("wal_s2", 0)) == wal_s2
                     and int(previous.get("wal_size", 0)) == wal_size
+                    and tuple(previous.get("cache_sig", ())) == self._signature(out_path)
+                    and self._wal_guard(wal_path, int(previous.get("wal_end", 32)))
+                        == str(previous.get("wal_guard") or "")
                 ):
                     return str(out_path)
 
@@ -385,6 +390,7 @@ class HardenedPersistentDBCache:
                     previous
                     and out_path.is_file()
                     and tuple(previous.get("db_sig", ())) == db_sig
+                    and tuple(previous.get("cache_sig", ())) == self._signature(out_path)
                     and wal_s1 != 0
                     and int(previous.get("wal_s1", 0)) == wal_s1
                     and int(previous.get("wal_s2", 0)) == wal_s2
@@ -422,6 +428,7 @@ class HardenedPersistentDBCache:
                         raise CacheSourceChangedError("微信数据库在解密期间持续变化；请稍后重试。") from exc
                     raise CacheIntegrityError("微信解密缓存构建失败；未推进同步游标。") from exc
 
+                wal_guard = self._wal_guard(wal_path, int(wal_end))
                 if self._snapshot(db_path, wal_path) != before:
                     try:
                         tmp_path.unlink(missing_ok=True)
@@ -444,14 +451,18 @@ class HardenedPersistentDBCache:
                         pass
                     raise
 
+                cache_sig = self._signature(out_path)
+                if cache_sig is None:
+                    raise CacheIntegrityError("解密缓存文件在提交后不可用。")
                 self._meta[rel_key] = {
                     "db_sig": list(db_sig),
                     "wal_sig": list(wal_sig) if wal_sig is not None else None,
+                    "cache_sig": list(cache_sig),
                     "wal_s1": wal_s1,
                     "wal_s2": wal_s2,
                     "wal_size": wal_size,
                     "wal_end": int(wal_end),
-                    "wal_guard": self._wal_guard(wal_path, int(wal_end)),
+                    "wal_guard": wal_guard,
                     "path": str(out_path),
                 }
                 try:
