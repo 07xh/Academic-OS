@@ -373,6 +373,32 @@ class TickTickMcpTests(unittest.TestCase):
         self.assertEqual(client_holder[0].created, [])
         self.assertFalse(any(name == "create_task" for name, _ in client_holder[0].calls))
 
+    def test_target_column_without_id_fails_closed_before_writing(self):
+        client_holder = []
+
+        def factory(token):
+            client = FakeClient(token)
+            original_call = client.call
+
+            def call(name, arguments):
+                if name == "list_columns":
+                    return {"result": [
+                        {"id": "column-review", "name": "待确认"},
+                        {"name": "作业学习"},
+                        {"id": "column-activity", "name": "活动通知"},
+                        {"id": "column-exam", "name": "考试安排"},
+                    ]}
+                return original_call(name, arguments)
+
+            client.call = call
+            client_holder.append(client)
+            return client
+
+        with self.assertRaisesRegex(ticktick_mcp.TickTickError, "缺少有效 ID"):
+            ticktick_mcp.sync_records("x" * 32, [self.record], client_factory=factory)
+        self.assertEqual(client_holder[0].created, [])
+        self.assertFalse(any(name == "create_task" for name, _ in client_holder[0].calls))
+
     def test_duplicate_in_active_completed_or_abandoned_task_is_not_created(self):
         marker = ticktick_mcp._marker(self.record["messageKey"])
         cases = (("open_tasks", 0), ("completed_tasks", 2), ("open_tasks", -1))
