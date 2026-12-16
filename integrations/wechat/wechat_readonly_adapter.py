@@ -59,7 +59,7 @@ def _state_root() -> Path:
     return Path.home() / ".local" / "share" / "academic-os" / "wechat-readonly"
 
 
-def _secure_directory(path: Path) -> None:
+def _secure_directory(path: Path, *, recursive: bool = True) -> None:
     path.mkdir(parents=True, exist_ok=True)
     if path.is_symlink():
         raise ReaderSetupError("微信本地缓存目录不能是符号链接。")
@@ -70,14 +70,14 @@ def _secure_directory(path: Path) -> None:
             ).stdout.strip()
             if not identity:
                 raise RuntimeError("Windows 当前用户身份不可用")
+            command = [
+                "icacls", str(path), "/inheritance:r", "/grant:r",
+                f"{identity}:(OI)(CI)F", "SYSTEM:(OI)(CI)F",
+            ]
+            if recursive:
+                command.extend(["/T", "/C"])
             result = subprocess.run(
-                [
-                    "icacls", str(path), "/inheritance:r", "/grant:r",
-                    f"{identity}:(OI)(CI)F", "SYSTEM:(OI)(CI)F", "/T", "/C",
-                ],
-                capture_output=True,
-                text=True,
-                timeout=30,
+                command, capture_output=True, text=True, timeout=30
             )
             if result.returncode != 0:
                 raise RuntimeError(result.stderr.strip() or result.stdout.strip())
@@ -495,20 +495,27 @@ class WeChatReadonlyAdapter:
         self.crypto, self.store_module = _load_reader_modules()
         account_id, account_dir = _select_account(self.crypto)
         root = _state_root()
-        _secure_directory(root)
+        _secure_directory(root, recursive=False)
         state_dir = root / "accounts" / _account_slug(account_dir.name)
-        _secure_directory(state_dir)
+        state_dir.mkdir(parents=True, exist_ok=True)
+        if state_dir.is_symlink():
+            raise ReaderSetupError("微信账号缓存目录不能是符号链接。")
 
         self._lock_context = exclusive_process_lock(state_dir / ".reader.lock")
         self._lock_context.__enter__()
         try:
+            _secure_directory(state_dir)
             self.store = self.store_module.WeChatReadonlyStore(
                 data_dir=root,
                 account_dir=str(account_dir),
                 account=account_id,
             )
-            _secure_directory(self.store.state_dir)
-            _secure_directory(self.store.cache_dir)
+            state_path = Path(self.store.state_dir).resolve()
+            cache_path = Path(self.store.cache_dir).resolve()
+            if not state_path.is_relative_to(root.resolve()) or not cache_path.is_relative_to(state_path):
+                raise ReaderSetupError("上游读取引擎缓存路径超出 Academic-OS 本地隔离目录。")
+            _secure_directory(state_path)
+            _secure_directory(cache_path)
             self.store.cache = HardenedPersistentDBCache(
                 self.store.all_keys, self.store.db_dir, self.store.cache_dir, self.crypto
             )
