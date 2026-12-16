@@ -232,6 +232,24 @@ class HardenedPersistentDBCacheTests(unittest.TestCase):
                 cache.get("message/message_1.db")
             self.assertFalse(cache._cache_path("message/message_1.db").exists())
 
+    def test_corrupt_metadata_values_are_ignored_and_cache_is_rebuilt(self):
+        with TemporaryDirectory() as temp:
+            cache, crypto, source, wal, cache_dir = self._cache(Path(temp))
+            cache.get("message/message_1.db")
+            metadata = json.loads(cache._meta_file.read_text(encoding="utf-8"))
+            metadata["entries"]["message/message_1.db"]["wal_s1"] = "not-an-integer"
+            cache._meta_file.write_text(json.dumps(metadata), encoding="utf-8")
+
+            reopened = HardenedPersistentDBCache(
+                {"message/message_1.db": {"enc_key": "11" * 32}},
+                source.parent.parent,
+                cache_dir,
+                crypto,
+            )
+            rebuilt = Path(reopened.get("message/message_1.db"))
+            self.assertEqual(crypto.full_calls, 2)
+            self.assertTrue(rebuilt.read_bytes().startswith(SQLITE_HEADER))
+
     def test_modified_plaintext_cache_is_rebuilt_before_reuse(self):
         with TemporaryDirectory() as temp:
             cache, crypto, source, wal, cache_dir = self._cache(Path(temp))
