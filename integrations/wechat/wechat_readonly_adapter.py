@@ -186,6 +186,21 @@ def _select_account(crypto) -> tuple[str, Path]:
         raise ReaderSetupError("未发现微信 4.x 账号目录；请确认电脑版微信已登录。")
 
     requested = os.environ.get("WECHAT_ACCOUNT", "").strip().casefold()
+    if not requested and len(accounts) > 1:
+        pin_path = _state_root() / "active_account.json"
+        if pin_path.is_symlink():
+            raise ReaderSetupError("本机微信账号绑定文件不能是符号链接。")
+        if pin_path.is_file():
+            try:
+                raw = pin_path.read_bytes()
+                if len(raw) > 4096:
+                    raise ValueError("oversized pin")
+                saved = json.loads(raw.decode("utf-8"))
+            except (OSError, UnicodeDecodeError, ValueError, RecursionError) as exc:
+                raise ReaderSetupError("本机微信账号绑定文件损坏；拒绝自动选择账号。") from exc
+            if not isinstance(saved, dict) or saved.get("schema") != "academic-os-wechat-account-v1":
+                raise ReaderSetupError("本机微信账号绑定文件格式不兼容；拒绝自动选择账号。")
+            requested = str(saved.get("account_id") or "").casefold()
     if requested:
         matches = [
             item for item in accounts
@@ -196,7 +211,7 @@ def _select_account(crypto) -> tuple[str, Path]:
         ]
         if len(matches) != 1:
             raise ReaderSetupError(
-                "WECHAT_ACCOUNT 未能唯一匹配本机微信账号；请使用完整 account_id。"
+                "WECHAT_ACCOUNT 或本机账号绑定未能唯一匹配；请核对账号目录，不会自动切换。"
             )
         selected = matches[0]
     else:
