@@ -1,0 +1,4 @@
+# Pinned WeChat Readonly MCP runtime dependencies.
+# Optional document extraction remains in requirements-attachments.txt.
+pycryptodome>=3.20.0
+zstandard>=0.22.0
