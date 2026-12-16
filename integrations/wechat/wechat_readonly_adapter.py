@@ -275,7 +275,110 @@ def _validate_legacy_account_binding(account_dir: Path, account_count: int) -> N
 
 def _account_slug(value: str) -> str:
     slug = re.sub(r"[^0-9A-Za-z._-]+", "_", value.strip()).strip("._-")
-    return slug or "account"
+    return slug or "default"
+
+
+def _migrate_legacy_keys(state_dir: Path, account_dir: Path, crypto) -> bool:
+    """Copy an existing legacy key map only when its configured DB path matches this account."""
+    destination = state_dir / "all_keys.json"
+    if destination.is_symlink():
+        raise ReaderSetupError("新微信账号密钥文件不能是符号链接。")
+    if destination.exists():
+        return False
+
+    legacy_root = Path.home() / ".wechat-cli"
+    config_path = legacy_root / "config.json"
+    if not config_path.is_file() or config_path.is_symlink():
+        return False
+    try:
+        raw_config = config_path.read_bytes()
+        if len(raw_config) > 1024 * 1024:
+            return False
+        config = json.loads(raw_config.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
+        return False
+    if not isinstance(config, dict):
+        return False
+
+    old_db_value = str(config.get("db_dir") or "").strip()
+    if not old_db_value:
+        return False
+    old_db_dir = Path(old_db_value).expanduser()
+    if not old_db_dir.is_absolute():
+        old_db_dir = legacy_root / old_db_dir
+    old_key = os.path.normcase(os.path.realpath(os.path.abspath(os.fspath(old_db_dir))))
+    selected_key = os.path.normcase(
+        os.path.realpath(os.path.abspath(os.fspath(account_dir / "db_storage")))
+    )
+    if old_key != selected_key:
+        return False
+
+    keys_value = str(config.get("keys_file") or "all_keys.json").strip()
+    keys_path = Path(keys_value).expanduser()
+    if not keys_path.is_absolute():
+        keys_path = legacy_root / keys_path
+    try:
+        keys_path = keys_path.resolve(strict=True)
+        if not keys_path.is_relative_to(legacy_root.resolve()) or not keys_path.is_file():
+            return False
+        if keys_path.is_symlink():
+            return False
+        raw_keys = keys_path.read_bytes()
+        if len(raw_keys) > 32 * 1024 * 1024:
+            return False
+        loaded = json.loads(raw_keys.decode("utf-8"))
+    except (OSError, UnicodeDecodeError, ValueError, RecursionError):
+        return False
+    if not isinstance(loaded, dict):
+        return False
+
+    try:
+        filtered = crypto.strip_key_metadata(loaded)
+    except Exception:
+        return False
+    if not isinstance(filtered, dict):
+        return False
+
+    safe_keys = {}
+    has_message = False
+    has_contact = False
+    for raw_key, info in filtered.items():
+        if not isinstance(raw_key, str) or not isinstance(info, dict):
+            continue
+        enc_key = info.get("enc_key")
+        if not isinstance(enc_key, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", enc_key):
+            continue
+        normalized = raw_key.replace("\\", "/")
+        if re.fullmatch(r"message/message_\d+\.db", normalized):
+            has_message = True
+        elif normalized == "contact/contact.db":
+            has_contact = True
+        else:
+            # Keep other valid database keys too; the store may need them later.
+            pass
+        safe_keys[raw_key] = info
+    if not (has_message and has_contact):
+        return False
+
+    temporary = state_dir / f".all_keys.{os.getpid()}.tmp"
+    try:
+        with temporary.open("x", encoding="utf-8") as stream:
+            json.dump(safe_keys, stream, ensure_ascii=False, separators=(",", ":"))
+            stream.flush()
+            os.fsync(stream.fileno())
+        if os.name != "nt":
+            temporary.chmod(0o600)
+        os.replace(temporary, destination)
+    except FileExistsError:
+        return False
+    except OSError as exc:
+        raise ReaderSetupError("无法安全迁移本机旧版微信数据库密钥。") from exc
+    finally:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+    return True
 
 
 def _pin_account(root: Path, account_id: str) -> None:
@@ -713,6 +816,7 @@ class WeChatReadonlyAdapter:
         self._lock_context.__enter__()
         try:
             _secure_directory(state_dir)
+            _migrate_legacy_keys(state_dir, account_dir, self.crypto)
             self.store = self.store_module.WeChatReadonlyStore(
                 data_dir=root,
                 account_dir=str(account_dir),
