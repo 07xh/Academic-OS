@@ -1,6 +1,7 @@
 """Synthetic tests for the pinned WeChat Readonly MCP adapter and cache."""
 from __future__ import annotations
 
+from contextlib import closing
 import hashlib
 import os
 from pathlib import Path
@@ -200,7 +201,7 @@ class ReaderContractTests(unittest.TestCase):
             chat_id = "course@chatroom"
             table = "Msg_" + hashlib.md5(chat_id.encode("utf-8")).hexdigest()
             sent = 1_798_000_000
-            with sqlite3.connect(db_path) as conn:
+            with closing(sqlite3.connect(db_path)) as conn, conn:
                 conn.execute("CREATE TABLE Name2Id (user_name TEXT)")
                 conn.execute(
                     "INSERT INTO Name2Id(rowid, user_name) VALUES (1, ?)",
