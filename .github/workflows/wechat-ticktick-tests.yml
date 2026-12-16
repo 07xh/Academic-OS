@@ -22,6 +22,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run TickTick MCP tests
+      - name: Run TickTick MCP and attachment tests
         working-directory: integrations/wechat
-        run: python -m unittest test_ticktick_mcp.py -v
+        run: python -m unittest test_ticktick_mcp.py test_attachment_text.py test_attachment_cache.py -v
