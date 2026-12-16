@@ -28,10 +28,14 @@ class ArchivePolicyError(ValueError):
     """A stable, public status for a rejected archive."""
 
 
-def _result(status: str, text: str = "") -> dict:
-    clean = CONTROL_CHARS.sub(" ", text or "")
+def _clean_preview(text: str) -> str:
+    clean = CONTROL_CHARS.sub(" ", text)
     clean = re.sub(r"[ \t]+", " ", clean)
-    clean = re.sub(r"\n{3,}", "\n\n", clean).strip()[:MAX_TEXT_CHARS]
+    return re.sub(r"\n{3,}", "\n\n", clean).strip()
+
+
+def _result(status: str, text: str = "") -> dict:
+    clean = _clean_preview(text or "")[:MAX_TEXT_CHARS]
     return {"status": status if clean else ("no_text" if status == "ok" else status),
             "text": clean, "charCount": len(clean)}
 
@@ -47,10 +51,6 @@ def _parse_xml(data: bytes):
 
 def _local_name(tag: str) -> str:
     return tag.rsplit("}", 1)[-1]
-
-
-def _xml_text(node) -> str:
-    return "".join(item.text or "" for item in node.iter() if _local_name(item.tag) == "t")
 
 
 def _paragraphs(root):
@@ -132,61 +132,78 @@ def _extract_pptx(archive: ZipFile) -> str:
     return "\n".join(slides)
 
 
+def _xlsx_rich_text(node) -> str:
+    pieces = []
+    for child in node:
+        kind = _local_name(child.tag)
+        if kind == "t":
+            pieces.append(child.text or "")
+        elif kind == "r":
+            pieces.extend(text.text or "" for text in child if _local_name(text.tag) == "t")
+    return _clean_preview("".join(pieces))
+
+
+def _xlsx_value(cell, shared: list[str]) -> str:
+    cell_type = cell.get("t")
+    if cell_type == "inlineStr":
+        inline = next((node for node in cell if _local_name(node.tag) == "is"), None)
+        return _xlsx_rich_text(inline) if inline is not None else ""
+    value_node = next((node for node in cell if _local_name(node.tag) == "v"), None)
+    value = (value_node.text or "") if value_node is not None else ""
+    if cell_type == "s":
+        try:
+            index = int(value)
+        except ValueError:
+            return ""
+        return shared[index] if 0 <= index < len(shared) else ""
+    return _clean_preview(value)
+
+
 def _extract_xlsx(archive: ZipFile) -> str:
-    shared = []
-    raw_shared = _zip_read(archive, "xl/sharedStrings.xml")
-    if raw_shared:
-        root = _parse_xml(raw_shared)
-        if root is not None:
-            for item in root.iter():
-                if _local_name(item.tag) == "si":
-                    shared.append(_xml_text(item))
+    root = _parse_xml(_zip_read(archive, "xl/sharedStrings.xml"))
+    shared = [
+        _xlsx_rich_text(item)[:MAX_TEXT_CHARS]
+        for item in root.iter() if _local_name(item.tag) == "si"
+    ] if root is not None else []
 
     sheet_names = []
     for name in archive.namelist():
         match = re.fullmatch(r"xl/worksheets/sheet(\d+)\.xml", name)
         if match:
             sheet_names.append((int(match.group(1)), name))
-    sheet_names.sort()
+
     output = []
-    total_cells = 0
-    for sheet_no, name in sheet_names[:MAX_XLSX_SHEETS]:
+    chars_left = MAX_TEXT_CHARS
+    cells_left = MAX_XLSX_CELLS
+    for sheet_no, name in sorted(sheet_names)[:MAX_XLSX_SHEETS]:
+        if cells_left <= 0:
+            break
         root = _parse_xml(_zip_read(archive, name))
         if root is None:
             continue
-        rows = []
+        first_in_sheet = True
         for row in root.iter():
             if _local_name(row.tag) != "row":
                 continue
-            values = []
+            first_in_row = True
             for cell in row:
                 if _local_name(cell.tag) != "c":
                     continue
-                total_cells += 1
-                if total_cells > MAX_XLSX_CELLS:
-                    break
-                cell_type = cell.attrib.get("t", "")
-                value_node = next((child for child in cell if _local_name(child.tag) == "v"), None)
-                value = value_node.text if value_node is not None and value_node.text else ""
-                if cell_type == "s" and value:
-                    try:
-                        index = int(value)
-                        value = shared[index] if 0 <= index < len(shared) else ""
-                    except ValueError:
-                        value = ""
-                elif cell_type == "inlineStr":
-                    value = _xml_text(cell)
+                cells_left -= 1
+                value = _xlsx_value(cell, shared)
                 if value:
-                    values.append(str(value).strip())
-            if values:
-                rows.append(" | ".join(values))
-            if total_cells > MAX_XLSX_CELLS:
-                break
-        if rows:
-            output.append(f"工作表 {sheet_no}：\n" + "\n".join(rows))
-        if total_cells > MAX_XLSX_CELLS:
-            break
-    return "\n\n".join(output)
+                    if first_in_sheet:
+                        separator = ("\n\n" if output else "") + f"工作表 {sheet_no}：\n"
+                    else:
+                        separator = "\n" if first_in_row else " | "
+                    prefix = separator[:chars_left]
+                    excerpt = value[:chars_left - len(prefix)]
+                    output.extend((prefix, excerpt))
+                    chars_left -= len(prefix) + len(excerpt)
+                    first_in_sheet = first_in_row = False
+                if chars_left <= 0 or cells_left <= 0:
+                    return "".join(output)
+    return "".join(output)
 
 
 def _read_preview_bytes(path: Path) -> bytes:
