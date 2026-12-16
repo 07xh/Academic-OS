@@ -163,5 +163,68 @@ class AttachmentTextTests(unittest.TestCase):
             self.assertEqual(extract_attachment_text(path, "xlsx")["status"], "no_text")
 
 
+    def test_docx_textbox_paragraph_appears_once(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "notice.docx"
+            xml = (
+                '<w:document xmlns:w="urn:w"><w:body><w:p>'
+                '<w:r><w:t>实验通知</w:t><w:drawing><w:txbxContent>'
+                '<w:p><w:r><w:t>周五提交</w:t></w:r></w:p>'
+                '</w:txbxContent></w:drawing></w:r></w:p></w:body></w:document>'
+            )
+            self._zip(path, {"word/document.xml": xml})
+            self.assertEqual(extract_attachment_text(path, "docx")["text"], "实验通知\n周五提交")
+
+    def test_pdf_page_iterator_stops_at_preview_limit(self):
+        visited = []
+
+        class Page:
+            def __init__(self, number):
+                self.number = number
+
+            def extract_text(self):
+                return f"page {self.number}"
+
+        def pages():
+            for number in range(1, 5):
+                visited.append(number)
+                yield Page(number)
+
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "notice.pdf"
+            path.write_bytes(b"%PDF synthetic fixture")
+            reader = SimpleNamespace(is_encrypted=False, pages=pages())
+            with patch.dict(sys.modules, {"pypdf": SimpleNamespace(PdfReader=lambda *a, **k: reader)}), patch(
+                "attachment_text.MAX_PDF_PAGES", 2,
+            ):
+                result = extract_attachment_text(path, "pdf")
+            self.assertEqual(result["text"], "page 1\npage 2")
+            self.assertEqual(visited, [1, 2])
+
+    def test_pdf_failed_extraction_is_distinct_from_blank_page(self):
+        class Page:
+            def __init__(self, value):
+                self.value = value
+
+            def extract_text(self):
+                if self.value is None:
+                    raise ValueError("page not readable")
+                return self.value
+
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "notice.pdf"
+            path.write_bytes(b"%PDF synthetic fixture")
+            for values, status, text in [
+                ([""], "no_text", ""),
+                ([None, ""], "read_error", ""),
+                ([None, "第二页正文"], "ok", "第二页正文"),
+            ]:
+                with self.subTest(values=values):
+                    reader = SimpleNamespace(is_encrypted=False, pages=[Page(value) for value in values])
+                    with patch.dict(sys.modules, {"pypdf": SimpleNamespace(PdfReader=lambda *a, **k: reader)}):
+                        result = extract_attachment_text(path, "pdf")
+                    self.assertEqual((result["status"], result["text"]), (status, text))
+
+
 if __name__ == "__main__":
     unittest.main()
