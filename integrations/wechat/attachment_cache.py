@@ -12,12 +12,14 @@ import json
 import os
 import time
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import Callable
 
 CACHE_SCHEMA = "xiaoxu-attachment-preview-cache-v1"
 EXTRACTOR_REVISION = "attachment-text-v2"
 CACHE_TTL_SECONDS = 90 * 24 * 60 * 60
 CACHE_MAX_ENTRIES = 2048
+CACHE_MAX_FILE_BYTES = 16 * 1024 * 1024
 TRANSIENT_STATUSES = frozenset({
     "dependency_missing",
     "read_error",
@@ -71,8 +73,12 @@ class AttachmentPreviewCache:
 
     def _load(self) -> None:
         try:
-            payload = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError):
+            with self.path.open("rb") as stream:
+                raw = stream.read(CACHE_MAX_FILE_BYTES + 1)
+            if len(raw) > CACHE_MAX_FILE_BYTES:
+                return
+            payload = json.loads(raw.decode("utf-8"))
+        except (OSError, ValueError, RecursionError):
             return
         if not isinstance(payload, dict) or payload.get("schema") != CACHE_SCHEMA:
             return
@@ -194,16 +200,22 @@ class AttachmentPreviewCache:
     def save(self) -> bool:
         if not self.dirty:
             return True
-        temporary = self.path.with_name(self.path.name + f".{os.getpid()}.tmp")
+        temporary = None
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
-            with temporary.open("w", encoding="utf-8") as stream:
+            with NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=self.path.parent,
+                prefix=f"{self.path.name}.", suffix=".tmp", delete=False,
+            ) as stream:
+                temporary = Path(stream.name)
                 json.dump(
                     {"schema": CACHE_SCHEMA, "entries": self.entries},
                     stream,
                     ensure_ascii=False,
                     separators=(",", ":"),
                 )
+                if stream.tell() > CACHE_MAX_FILE_BYTES:
+                    return False
             os.replace(temporary, self.path)
             self.dirty = False
             return True
@@ -211,6 +223,7 @@ class AttachmentPreviewCache:
             return False
         finally:
             try:
-                temporary.unlink(missing_ok=True)
+                if temporary is not None:
+                    temporary.unlink(missing_ok=True)
             except OSError:
                 pass
