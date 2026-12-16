@@ -58,10 +58,11 @@ if($readerRequired -contains $Command){
   $env:PYTHONPATH=$PSScriptRoot
 }
 
-if($Command -eq "scheduled"){
+$scheduledCommand = $readerRequired[3]
+if ($Command -eq $scheduledCommand) {
   # 仅后台定时采集降低 Python 进程优先级；手动 preview/sync 保持交互体验。
   $quote = [string][char]34
-  $arguments = $quote + $collector + $quote + " scheduled"
+  $arguments = $quote + $collector + $quote + " " + $scheduledCommand
   $process = Start-Process -FilePath $python -ArgumentList $arguments -WorkingDirectory $PSScriptRoot -NoNewWindow -PassThru
   # Windows PowerShell 5.1 needs a retained process handle to read ExitCode.
   $null = $process.Handle
