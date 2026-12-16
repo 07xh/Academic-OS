@@ -408,6 +408,7 @@ class ReaderContractTests(unittest.TestCase):
             adapter.max_rows = 1500
             adapter.page_size = 10
             adapter._legacy_cache_dir = root / "legacy-cache"
+            adapter._legacy_raw_key_by_normalized = {}
             adapter._secret = b"test-secret"
 
             before = db_path.stat()
