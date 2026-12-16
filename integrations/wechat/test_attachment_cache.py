@@ -13,6 +13,7 @@ from attachment_cache import (
     AttachmentPreviewCache,
     CACHE_MAX_ENTRIES,
     CACHE_SCHEMA,
+    CACHE_TTL_SECONDS,
 )
 
 
@@ -198,6 +199,36 @@ class AttachmentPreviewCacheTests(TestCase):
                 cache_path, b"test-secret", seal=_seal, unseal=_unseal
             )
             self.assertEqual(len(cache.entries), CACHE_MAX_ENTRIES)
+            self.assertTrue(cache.dirty)
+
+    def test_expired_entry_is_ignored_in_long_running_instance(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            source = root / "sample.txt"
+            source.write_text("sample", encoding="utf-8")
+            now = [10000000]
+            calls = []
+
+            def extract(path, extension):
+                calls.append(1)
+                return {"status": "ok", "text": "sample"}
+
+            cache = AttachmentPreviewCache(root / "cache.json", b"test-secret",
+                seal=_seal, unseal=_unseal, clock=lambda: now[0])
+            cache.get(source, "txt", extract, _sanitise)
+            now[0] += CACHE_TTL_SECONDS + 1
+            cache.get(source, "txt", extract, _sanitise)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(cache.hits, 0)
+
+    def test_nonfinite_cache_timestamp_is_discarded(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "cache.json"
+            path.write_text(json.dumps({"schema": CACHE_SCHEMA, "entries": {
+                "x" * 43: {"status": "ok", "previewDpapi": "", "cachedAt": float("inf")}
+            }}), encoding="utf-8")
+            cache = AttachmentPreviewCache(path, b"test-secret", seal=_seal, unseal=_unseal)
+            self.assertFalse(cache.entries)
             self.assertTrue(cache.dirty)
 
 
