@@ -34,7 +34,9 @@ class PinnedUpstreamContractTests(unittest.TestCase):
         source_dir = os.environ.get("WECHAT_READONLY_SOURCE_DIR", "").strip()
         if not source_dir:
             self.skipTest("pinned upstream source is prepared only in the dedicated CI job")
-        self.assertTrue((Path(source_dir).parent / "UPSTREAM_COMMIT.txt").is_file())
+        marker = Path(source_dir).parent / "UPSTREAM_COMMIT.txt"
+        self.assertTrue(marker.is_file())
+        self.assertEqual(marker.read_text(encoding="ascii").strip(), UPSTREAM_COMMIT)
 
         crypto, store_module = _load_reader_modules()
         with TemporaryDirectory() as temp:
@@ -58,8 +60,10 @@ class PinnedUpstreamContractTests(unittest.TestCase):
             chat_name = "合成读取验收群"
             table = "Msg_" + hashlib.md5(chat_id.encode("utf-8")).hexdigest()
             sent = 1_798_000_000
-            contact_db = home / "synthetic-contact.db"
-            message_db = home / "synthetic-message.db"
+            synthetic_cache_dir = state_dir / "db_cache"
+            synthetic_cache_dir.mkdir()
+            contact_db = synthetic_cache_dir / "synthetic-contact.db"
+            message_db = synthetic_cache_dir / "synthetic-message.db"
 
             with closing(sqlite3.connect(contact_db)) as conn, closing(sqlite3.connect(message_db)) as msg_conn:
                 conn.execute(
