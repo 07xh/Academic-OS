@@ -3,6 +3,7 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from message_enrichment import parse_app_message, redact_media_markup
 
@@ -169,6 +170,49 @@ class MessageEnrichmentTests(unittest.TestCase):
             "<msg><appmsg><title>x</title><type>5</type></appmsg></msg>",
             1, self.ts, link_extractor=self.safe_links
         ))
+
+
+    def test_attachment_filename_keeps_consecutive_spaces_for_exact_lookup(self):
+        with TemporaryDirectory() as temp:
+            db_dir = Path(temp) / "db_storage"
+            folder = Path(temp) / "msg" / "file" / datetime.fromtimestamp(self.ts).strftime("%Y-%m")
+            folder.mkdir(parents=True)
+            (folder / "实验  报告.txt").write_text("正确的附件", encoding="utf-8")
+            (folder / "实验 报告.txt").write_text("另一个附件", encoding="utf-8")
+            xml = "<msg><appmsg><title>实验  报告.txt</title><type>6</type></appmsg></msg>"
+            result = parse_app_message(xml, 49, self.ts, str(db_dir))
+            self.assertEqual(result["name"], "实验  报告.txt")
+            self.assertEqual(result["sizeBytes"], len("正确的附件".encode("utf-8")))
+            self.assertTrue(result["localAvailable"])
+
+    def test_local_attachment_preview_preserves_card_on_error(self):
+        from message_enrichment import enrich_local_attachment, resolve_exact_local_file
+
+        with TemporaryDirectory() as temp:
+            db_dir = Path(temp) / "db_storage"
+            folder = Path(temp) / "msg" / "file" / datetime.fromtimestamp(self.ts).strftime("%Y-%m")
+            folder.mkdir(parents=True)
+            path = folder / "报告.txt"
+            path.write_text("实验通知", encoding="utf-8")
+            card = {"kind": "file", "name": "报告.txt", "extension": "txt", "sizeBytes": None}
+            for fail in (False, True):
+                with self.subTest(fail=fail):
+                    def preview(file, extension):
+                        self.assertEqual(file, path.resolve())
+                        self.assertEqual(extension, "txt")
+                        if fail:
+                            raise OSError("local detail")
+                        return {"status": "ok", "text": "实验通知"}
+
+                    with patch("message_enrichment.resolve_exact_local_file", wraps=resolve_exact_local_file) as lookup:
+                        result = enrich_local_attachment(card, str(db_dir), self.ts, preview=preview)
+                    lookup.assert_called_once()
+                    self.assertTrue(result["localAvailable"])
+                    self.assertEqual(result["sizeBytes"], path.stat().st_size)
+                    self.assertEqual(result["textStatus"], "read_error" if fail else "ok")
+                    self.assertEqual(result.get("textPreview"), None if fail else "实验通知")
+                    self.assertNotIn(str(path), str(result))
+                    self.assertNotIn("local detail", str(result))
 
 
 if __name__ == "__main__":
