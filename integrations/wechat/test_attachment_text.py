@@ -226,5 +226,51 @@ class AttachmentTextTests(unittest.TestCase):
                     self.assertEqual((result["status"], result["text"]), (status, text))
 
 
+    def test_xlsx_stops_reading_sheets_once_preview_is_full(self):
+        from attachment_text import _zip_read
+
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "schedule.xlsx"
+            row = (
+                '<worksheet><sheetData><row><c t="inlineStr"><is>'
+                '<t>Monday laboratory session</t></is></c></row></sheetData></worksheet>'
+            )
+            self._zip(path, {"xl/worksheets/sheet1.xml": row, "xl/worksheets/sheet2.xml": row})
+            with patch("attachment_text.MAX_TEXT_CHARS", 13), patch(
+                "attachment_text._zip_read", wraps=_zip_read,
+            ) as reads:
+                result = extract_attachment_text(path, "xlsx")
+            self.assertEqual(result["text"], "工作表 1：\nMonday")
+            self.assertNotIn("xl/worksheets/sheet2.xml", [call.args[1] for call in reads.call_args_list])
+
+    def test_xlsx_does_not_read_extra_sheet_after_exact_cell_budget(self):
+        from attachment_text import _zip_read
+
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "marks.xlsx"
+            row = "<worksheet><row><c><v>71</v></c><c><v>83</v></c></row></worksheet>"
+            self._zip(path, {"xl/worksheets/sheet1.xml": row, "xl/worksheets/sheet2.xml": row})
+            with patch("attachment_text.MAX_XLSX_CELLS", 2), patch(
+                "attachment_text._zip_read", wraps=_zip_read,
+            ) as reads:
+                result = extract_attachment_text(path, "xlsx")
+            self.assertEqual(result["text"], "工作表 1：\n71 | 83")
+            self.assertNotIn("xl/worksheets/sheet2.xml", [call.args[1] for call in reads.call_args_list])
+
+    def test_xlsx_rich_cell_keeps_display_text_without_phonetics(self):
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "notice.xlsx"
+            rich = '<r><t>实验</t></r><r><t>报告</t></r><rPh sb="0" eb="2"><t>shi yan</t></rPh>'
+            self._zip(path, {
+                "xl/sharedStrings.xml": "<sst><si>" + rich + "</si></sst>",
+                "xl/worksheets/sheet1.xml": (
+                    '<worksheet><row><c t="s"><v>0</v></c><c t="inlineStr"><is>'
+                    + rich + "</is></c></row></worksheet>"
+                ),
+            })
+            result = extract_attachment_text(path, "xlsx")
+            self.assertEqual(result["text"], "工作表 1：\n实验报告 | 实验报告")
+
+
 if __name__ == "__main__":
     unittest.main()
