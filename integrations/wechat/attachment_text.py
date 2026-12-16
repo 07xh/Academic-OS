@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from io import BytesIO
+from itertools import islice
 from pathlib import Path, PurePosixPath
 from zipfile import BadZipFile, ZipFile
 import lzma
@@ -51,6 +53,27 @@ def _xml_text(node) -> str:
     return "".join(item.text or "" for item in node.iter() if _local_name(item.tag) == "t")
 
 
+def _paragraphs(root):
+    for paragraph in root.iter():
+        if _local_name(paragraph.tag) != "p":
+            continue
+        # Nested paragraphs (for example, Word text boxes) get their own
+        # turn in the outer traversal; don't count them in the parent.
+        stack = list(reversed(paragraph))
+        pieces = []
+        while stack:
+            node = stack.pop()
+            name = _local_name(node.tag)
+            if name == "p":
+                continue
+            if name == "t" and node.text:
+                pieces.append(node.text)
+            stack.extend(reversed(node))
+        value = "".join(pieces).strip()
+        if value:
+            yield value
+
+
 @contextmanager
 def _zip_open(path: Path):
     with ZipFile(path, "r") as archive:
@@ -88,13 +111,7 @@ def _extract_docx(archive: ZipFile) -> str:
     root = _parse_xml(_zip_read(archive, "word/document.xml"))
     if root is None:
         return ""
-    paragraphs = []
-    for node in root.iter():
-        if _local_name(node.tag) == "p":
-            value = _xml_text(node).strip()
-            if value:
-                paragraphs.append(value)
-    return "\n".join(paragraphs)
+    return "\n".join(_paragraphs(root))
 
 
 def _extract_pptx(archive: ZipFile) -> str:
@@ -109,14 +126,9 @@ def _extract_pptx(archive: ZipFile) -> str:
         root = _parse_xml(_zip_read(archive, name))
         if root is None:
             continue
-        paragraphs = []
-        for node in root.iter():
-            if _local_name(node.tag) == "p":
-                value = _xml_text(node).strip()
-                if value:
-                    paragraphs.append(value)
-        if paragraphs:
-            slides.append(f"第{number}页：" + "；".join(paragraphs))
+        text = "；".join(_paragraphs(root))
+        if text:
+            slides.append(f"第{number}页：" + text)
     return "\n".join(slides)
 
 
@@ -177,9 +189,13 @@ def _extract_xlsx(archive: ZipFile) -> str:
     return "\n\n".join(output)
 
 
-def _extract_txt(path: Path) -> dict:
+def _read_preview_bytes(path: Path) -> bytes:
     with path.open("rb") as stream:
-        raw = stream.read(MAX_FILE_BYTES + 1)
+        return stream.read(MAX_FILE_BYTES + 1)
+
+
+def _extract_txt(path: Path) -> dict:
+    raw = _read_preview_bytes(path)
     if len(raw) > MAX_FILE_BYTES:
         return _result("too_large")
     # UTF-16 needs its BOM to be identified before trying legacy Chinese
@@ -202,22 +218,30 @@ def _extract_pdf(path: Path) -> dict:
     except ImportError:
         return _result("dependency_missing")
     try:
-        reader = PdfReader(str(path), strict=False)
-        if reader.is_encrypted:
-            try:
-                if not reader.decrypt(""):
+        raw = _read_preview_bytes(path)
+        if len(raw) > MAX_FILE_BYTES:
+            return _result("too_large")
+        with BytesIO(raw) as stream:
+            reader = PdfReader(stream, strict=False)
+            if reader.is_encrypted:
+                try:
+                    if not reader.decrypt(""):
+                        return _result("encrypted")
+                except Exception:
                     return _result("encrypted")
-            except Exception:
-                return _result("encrypted")
-        pieces = []
-        for page in reader.pages[:MAX_PDF_PAGES]:
-            try:
-                value = page.extract_text() or ""
-            except Exception:
-                value = ""
-            if value.strip():
-                pieces.append(value)
-        return _result("ok", "\n".join(pieces))
+            pieces = []
+            page_failed = False
+            for page in islice(reader.pages, MAX_PDF_PAGES):
+                try:
+                    value = page.extract_text() or ""
+                except Exception:
+                    page_failed = True
+                    continue
+                if value.strip():
+                    pieces.append(value)
+            if page_failed and not pieces:
+                return _result("read_error")
+            return _result("ok", "\n".join(pieces))
     except Exception:
         return _result("read_error")
 
