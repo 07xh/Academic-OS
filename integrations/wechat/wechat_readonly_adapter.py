@@ -136,11 +136,19 @@ def _load_reader_modules():
         raise ReaderSetupError("尚未安装固定版本的 wechat-readonly-mcp；运行 run.ps1 reader-setup。")
     server_dir = Path(raw_dir).expanduser()
     required = ("crypto_engine.py", "wechat_store.py", "file_reader.py", "voice_engine.py")
-    if not server_dir.is_dir() or any(not (server_dir / name).is_file() for name in required):
-        raise ReaderSetupError("本机 wechat-readonly-mcp 源码不完整；运行 run.ps1 reader-setup 修复。")
+    marker = server_dir.parent / "UPSTREAM_COMMIT.txt"
+    expected_dir = f"wechat-readonly-mcp-{UPSTREAM_COMMIT[:12]}"
+    if (
+        not server_dir.is_dir()
+        or server_dir.parent.name != expected_dir
+        or not marker.is_file()
+        or marker.read_text(encoding="ascii").strip() != UPSTREAM_COMMIT
+        or any(not (server_dir / name).is_file() for name in required)
+    ):
+        raise ReaderSetupError("本机 wechat-readonly-mcp 源码版本或文件不匹配；运行 run.ps1 reader-setup 修复。")
 
     resolved = server_dir.resolve()
-    for name in ("crypto_engine", "wechat_store"):
+    for name in ("crypto_engine", "wechat_store", "file_reader", "voice_engine"):
         loaded = sys.modules.get(name)
         loaded_path = getattr(loaded, "__file__", None) if loaded is not None else None
         if loaded_path:
@@ -160,9 +168,10 @@ def _load_reader_modules():
         raise ReaderSetupError(
             "固定版本的微信读取引擎无法加载；请运行 reader-setup 检查依赖。"
         ) from exc
-    for module in (crypto, store_module):
-        module_path = Path(module.__file__).resolve()
-        if not module_path.is_relative_to(resolved):
+    for name in ("crypto_engine", "wechat_store", "file_reader", "voice_engine"):
+        module = sys.modules.get(name)
+        module_path = Path(module.__file__).resolve() if module and getattr(module, "__file__", None) else None
+        if module_path is None or not module_path.is_relative_to(resolved):
             raise ReaderSetupError("微信读取引擎模块路径不属于已固定的本地源码目录。")
     return crypto, store_module
 
