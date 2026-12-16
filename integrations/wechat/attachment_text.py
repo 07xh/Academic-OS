@@ -1,10 +1,13 @@
 """本机附件文本提取。只读文件，不解压到磁盘、不执行宏或嵌入对象。"""
 from __future__ import annotations
 
+from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from zipfile import BadZipFile, ZipFile
+import lzma
 import re
 import xml.etree.ElementTree as ET
+import zlib
 
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
@@ -19,6 +22,10 @@ CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 UNSAFE_XML = re.compile(br"<!DOCTYPE|<!ENTITY", re.I)
 
 
+class ArchivePolicyError(ValueError):
+    """A stable, public status for a rejected archive."""
+
+
 def _result(status: str, text: str = "") -> dict:
     clean = CONTROL_CHARS.sub(" ", text or "")
     clean = re.sub(r"[ \t]+", " ", clean)
@@ -28,11 +35,11 @@ def _result(status: str, text: str = "") -> dict:
 
 
 def _parse_xml(data: bytes):
-    if not data or len(data) > MAX_XML_BYTES or UNSAFE_XML.search(data):
+    if not data or len(data) > MAX_XML_BYTES or UNSAFE_XML.search(data.replace(b"\x00", b"")):
         return None
     try:
         return ET.fromstring(data)
-    except ET.ParseError:
+    except (ET.ParseError, LookupError, ValueError):
         return None
 
 
@@ -44,23 +51,21 @@ def _xml_text(node) -> str:
     return "".join(item.text or "" for item in node.iter() if _local_name(item.tag) == "t")
 
 
+@contextmanager
 def _zip_open(path: Path):
-    archive = ZipFile(path, "r")
-    infos = archive.infolist()
-    if len(infos) > MAX_ARCHIVE_ENTRIES:
-        archive.close()
-        raise ValueError("too_many_entries")
-    total = 0
-    for info in infos:
-        name = PurePosixPath(info.filename)
-        if name.is_absolute() or ".." in name.parts:
-            archive.close()
-            raise ValueError("unsafe_archive_path")
-        total += max(0, int(info.file_size))
-        if total > MAX_ARCHIVE_BYTES:
-            archive.close()
-            raise ValueError("archive_too_large")
-    return archive
+    with ZipFile(path, "r") as archive:
+        infos = archive.infolist()
+        if len(infos) > MAX_ARCHIVE_ENTRIES:
+            raise ArchivePolicyError("too_many_entries")
+        total = 0
+        for info in infos:
+            name = PurePosixPath(info.filename)
+            if name.is_absolute() or ".." in name.parts:
+                raise ArchivePolicyError("unsafe_archive_path")
+            total += max(0, int(info.file_size))
+            if total > MAX_ARCHIVE_BYTES:
+                raise ArchivePolicyError("archive_too_large")
+        yield archive
 
 
 def _zip_read(archive: ZipFile, name: str) -> bytes:
@@ -69,10 +74,13 @@ def _zip_read(archive: ZipFile, name: str) -> bytes:
     except KeyError:
         return b""
     if info.file_size < 0 or info.file_size > MAX_XML_BYTES:
-        raise ValueError("xml_too_large")
-    data = archive.read(name)
+        raise ArchivePolicyError("xml_too_large")
+    if info.flag_bits & 1:
+        raise ArchivePolicyError("encrypted")
+    with archive.open(info) as stream:
+        data = stream.read(MAX_XML_BYTES + 1)
     if len(data) > MAX_XML_BYTES:
-        raise ValueError("xml_too_large")
+        raise ArchivePolicyError("xml_too_large")
     return data
 
 
@@ -150,8 +158,9 @@ def _extract_xlsx(archive: ZipFile) -> str:
                 value = value_node.text if value_node is not None and value_node.text else ""
                 if cell_type == "s" and value:
                     try:
-                        value = shared[int(value)]
-                    except (ValueError, IndexError):
+                        index = int(value)
+                        value = shared[index] if 0 <= index < len(shared) else ""
+                    except ValueError:
                         value = ""
                 elif cell_type == "inlineStr":
                     value = _xml_text(cell)
@@ -169,7 +178,10 @@ def _extract_xlsx(archive: ZipFile) -> str:
 
 
 def _extract_txt(path: Path) -> dict:
-    raw = path.read_bytes()
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_FILE_BYTES + 1)
+    if len(raw) > MAX_FILE_BYTES:
+        return _result("too_large")
     # UTF-16 needs its BOM to be identified before trying legacy Chinese
     # encodings; otherwise arbitrary GB18030 bytes may decode as mojibake.
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
@@ -235,9 +247,9 @@ def extract_attachment_text(path: str | Path, extension: str) -> dict:
                 else:
                     text = _extract_xlsx(archive)
             return _result("ok", text)
-        except ValueError as exc:
+        except ArchivePolicyError as exc:
             return _result(str(exc))
-        except BadZipFile:
+        except (BadZipFile, RuntimeError, ValueError, EOFError, zlib.error, lzma.LZMAError):
             return _result("invalid_archive")
     except OSError:
         return _result("read_error")
