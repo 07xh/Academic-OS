@@ -113,6 +113,8 @@ def exclusive_process_lock(path: str | Path):
     """Cross-process, non-blocking account lock; the lock file is never deleted."""
     lock_path = Path(path)
     lock_path.parent.mkdir(parents=True, exist_ok=True)
+    if lock_path.is_symlink() or (lock_path.exists() and not lock_path.is_file()):
+        raise ReaderSetupError("微信读取进程锁路径无效；拒绝绕过并发保护。")
     with lock_path.open("a+b") as stream:
         if os.name == "nt":
             import msvcrt
@@ -266,7 +268,14 @@ def _select_account(crypto) -> tuple[str, Path, int]:
 
     account_id = str(selected.get("account_id") or "").strip()
     account_dir = Path(str(selected.get("account_dir") or "")).expanduser()
-    if not account_id or not account_dir.is_dir() or not (account_dir / "db_storage").is_dir():
+    db_storage = account_dir / "db_storage"
+    if (
+        not account_id
+        or account_dir.is_symlink()
+        or not account_dir.is_dir()
+        or db_storage.is_symlink()
+        or not db_storage.is_dir()
+    ):
         raise ReaderSetupError("选定的微信账号目录不完整；未读取任何消息。")
     return account_id, account_dir.resolve(), len(accounts)
 
@@ -427,8 +436,8 @@ def _migrate_legacy_keys(state_dir: Path, account_dir: Path, crypto) -> bool:
 def _pin_account(root: Path, account_id: str) -> None:
     """Bind the existing shared cursor store to one local WeChat account."""
     pin_path = root / "active_account.json"
-    if pin_path.is_symlink():
-        raise ReaderSetupError("本机微信账号绑定文件不能是符号链接。")
+    if pin_path.is_symlink() or (pin_path.exists() and not pin_path.is_file()):
+        raise ReaderSetupError("本机微信账号绑定文件必须是普通文件。")
     if pin_path.exists():
         try:
             raw = pin_path.read_bytes()
@@ -447,7 +456,7 @@ def _pin_account(root: Path, account_id: str) -> None:
 
     temporary = pin_path.with_name(pin_path.name + f".{os.getpid()}.tmp")
     try:
-        with temporary.open("w", encoding="utf-8") as stream:
+        with temporary.open("x", encoding="utf-8") as stream:
             json.dump(
                 {"schema": "academic-os-wechat-account-v1", "account_id": account_id},
                 stream,
@@ -589,7 +598,9 @@ class HardenedPersistentDBCache:
         return type(value) is int and 0 <= value <= maximum
 
     def _load_meta(self) -> None:
-        if self._meta_file.is_symlink():
+        if self._meta_file.is_symlink() or (
+            self._meta_file.exists() and not self._meta_file.is_file()
+        ):
             return
         try:
             raw = self._meta_file.read_bytes()
@@ -691,6 +702,8 @@ class HardenedPersistentDBCache:
             if db_path is None or not db_path.is_file():
                 return None
             wal_path = Path(str(db_path) + "-wal")
+            if wal_path.is_symlink():
+                raise CacheIntegrityError("微信 WAL 路径不能是符号链接；拒绝读取。")
             out_path = self._cache_path(rel_key)
             if out_path.is_symlink():
                 raise CacheIntegrityError("微信解密缓存路径被替换为符号链接；拒绝读取。")
