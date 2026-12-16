@@ -37,4 +37,4 @@ jobs:
           python-version: "3.12"
       - name: Run local attachment tests on Windows
         working-directory: integrations/wechat
-        run: python -m unittest test_attachment_text.py test_attachment_cache.py test_message_enrichment.py -v
+        run: python -m unittest test_attachment_text.py test_attachment_cache.py test_message_enrichment.py test_wechat_readonly_adapter.py -v
