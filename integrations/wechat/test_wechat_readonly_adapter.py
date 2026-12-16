@@ -19,6 +19,7 @@ from wechat_readonly_adapter import (
     HardenedPersistentDBCache,
     ReaderSetupError,
     WeChatReadonlyAdapter,
+    _migrate_legacy_keys,
     _pin_account,
     _select_account,
     _validate_legacy_account_binding,
@@ -330,6 +331,70 @@ class AccountSelectionTests(unittest.TestCase):
             self.assertEqual(account_id, "wxid_b_2222")
             self.assertEqual(selected, account_dir.resolve())
             self.assertEqual(account_count, 2)
+
+
+class LegacyKeyMigrationTests(unittest.TestCase):
+    def test_migrate_keys_only_when_legacy_db_path_matches_selected_account(self):
+        with TemporaryDirectory() as temp:
+            home = Path(temp)
+            legacy = home / ".wechat-cli"
+            legacy.mkdir()
+            account_dir = home / "xwechat_files" / "wxid_a"
+            db_dir = account_dir / "db_storage"
+            db_dir.mkdir(parents=True)
+            state_dir = home / "new-state"
+            state_dir.mkdir()
+            keys_path = legacy / "all_keys.json"
+            keys = {
+                r"message\message_1.db": {"enc_key": "11" * 32},
+                r"contact\contact.db": {"enc_key": "22" * 32},
+                "_db_dir": str(db_dir),
+            }
+            keys_path.write_text(json.dumps(keys), encoding="utf-8")
+            (legacy / "config.json").write_text(
+                json.dumps({"db_dir": str(db_dir), "keys_file": str(keys_path)}),
+                encoding="utf-8",
+            )
+            crypto = SimpleNamespace(
+                strip_key_metadata=lambda value: {
+                    key: item for key, item in value.items()
+                    if not key.startswith("_") and isinstance(item, dict) and item.get("enc_key")
+                }
+            )
+            with patch("pathlib.Path.home", return_value=home):
+                migrated = _migrate_legacy_keys(state_dir, account_dir, crypto)
+            self.assertTrue(migrated)
+            copied = json.loads((state_dir / "all_keys.json").read_text(encoding="utf-8"))
+            self.assertEqual(copied, {
+                r"message\message_1.db": {"enc_key": "11" * 32},
+                r"contact\contact.db": {"enc_key": "22" * 32},
+            })
+
+    def test_do_not_migrate_legacy_keys_for_another_account(self):
+        with TemporaryDirectory() as temp:
+            home = Path(temp)
+            legacy = home / ".wechat-cli"
+            legacy.mkdir()
+            selected = home / "xwechat_files" / "wxid_b"
+            (selected / "db_storage").mkdir(parents=True)
+            other_db = home / "xwechat_files" / "wxid_a" / "db_storage"
+            other_db.mkdir(parents=True)
+            state_dir = home / "new-state"
+            state_dir.mkdir()
+            keys_path = legacy / "all_keys.json"
+            keys_path.write_text(json.dumps({
+                r"message\message_1.db": {"enc_key": "11" * 32},
+                r"contact\contact.db": {"enc_key": "22" * 32},
+            }), encoding="utf-8")
+            (legacy / "config.json").write_text(
+                json.dumps({"db_dir": str(other_db), "keys_file": str(keys_path)}),
+                encoding="utf-8",
+            )
+            crypto = SimpleNamespace(strip_key_metadata=lambda value: value)
+            with patch("pathlib.Path.home", return_value=home):
+                migrated = _migrate_legacy_keys(state_dir, selected, crypto)
+            self.assertFalse(migrated)
+            self.assertFalse((state_dir / "all_keys.json").exists())
 
 
 class LegacyMessageIdentityTests(unittest.TestCase):
