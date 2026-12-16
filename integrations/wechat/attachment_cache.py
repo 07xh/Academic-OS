@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable
 
 CACHE_SCHEMA = "xiaoxu-attachment-preview-cache-v1"
-EXTRACTOR_REVISION = "attachment-text-v1"
+EXTRACTOR_REVISION = "attachment-text-v2"
 CACHE_TTL_SECONDS = 90 * 24 * 60 * 60
 CACHE_MAX_ENTRIES = 2048
 TRANSIENT_STATUSES = frozenset({
@@ -72,7 +72,7 @@ class AttachmentPreviewCache:
     def _load(self) -> None:
         try:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, RecursionError):
             return
         if not isinstance(payload, dict) or payload.get("schema") != CACHE_SCHEMA:
             return
@@ -94,10 +94,10 @@ class AttachmentPreviewCache:
                 continue
             try:
                 cached_at = int(entry.get("cachedAt", 0))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 self.dirty = True
                 continue
-            if cached_at <= 0 or cached_at > now + 300 or now - cached_at > CACHE_TTL_SECONDS:
+            if not self._is_fresh(cached_at, now):
                 self.dirty = True
                 continue
             if entry["status"] in TRANSIENT_STATUSES:
@@ -111,6 +111,10 @@ class AttachmentPreviewCache:
 
         if len(self.entries) > CACHE_MAX_ENTRIES:
             self._trim()
+
+    @staticmethod
+    def _is_fresh(cached_at: int, now: int) -> bool:
+        return 0 < cached_at <= now + 300 and now - cached_at <= CACHE_TTL_SECONDS
 
     @staticmethod
     def _normalise_result(result: dict, sanitizer: Callable[[str], str]) -> dict:
@@ -135,6 +139,10 @@ class AttachmentPreviewCache:
             return self._normalise_result(extractor(path, extension), sanitizer)
 
         entry = self.entries.get(key)
+        if entry is not None and not self._is_fresh(entry["cachedAt"], int(self.clock())):
+            self.entries.pop(key, None)
+            self.dirty = True
+            entry = None
         if entry is not None:
             try:
                 encrypted = entry.get("previewDpapi", "")
