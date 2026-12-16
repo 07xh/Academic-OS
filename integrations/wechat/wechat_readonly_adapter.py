@@ -809,7 +809,9 @@ class WeChatReadonlyAdapter:
         sender_name = self.public_sender_name(
             record.get("sender") or sender_from_content
         )
-        sender_identity = id_to_user.get(sender_row_id, "") or sender_from_content or sender_name
+        # Match the previous collector exactly: never substitute a display name
+        # for a missing sender identity, which could merge distinct senders.
+        sender_identity = id_to_user.get(sender_row_id, "") or sender_from_content
         return {
             "localId": int(local_id),
             "localType": int(local_type),
