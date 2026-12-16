@@ -293,12 +293,34 @@ def _ensure_target_project(client):
 
 def _ensure_target_columns(client, project_id):
     columns = _items(client.call("list_columns", {"project_id": project_id}))
-    by_name = {
-        row.get("name"): str(row.get("id"))
-        for row in columns
-        if isinstance(row, dict) and row.get("name") in COLUMN_NAMES
-        and isinstance(row.get("id"), (str, int)) and str(row.get("id")).strip()
-    }
+    by_name = {}
+    duplicate_names = set()
+    invalid_names = set()
+    for row in columns:
+        if not isinstance(row, dict) or row.get("name") not in COLUMN_NAMES:
+            continue
+        name = row["name"]
+        raw_id = row.get("id")
+        if not isinstance(raw_id, (str, int)) or not str(raw_id).strip():
+            invalid_names.add(name)
+            continue
+        column_id = str(raw_id).strip()
+        previous = by_name.get(name)
+        if previous is not None and previous != column_id:
+            duplicate_names.add(name)
+        else:
+            by_name[name] = column_id
+
+    ambiguous = [name for name in COLUMN_NAMES if name in duplicate_names]
+    if ambiguous:
+        raise TickTickError(
+            "「微信读取」看板存在多个同名分类：" + "、".join(ambiguous) + "；本轮未写入任务"
+        )
+    invalid = [name for name in COLUMN_NAMES if name in invalid_names]
+    if invalid:
+        raise TickTickError(
+            "「微信读取」看板分类缺少有效 ID：" + "、".join(invalid) + "；本轮未写入任务"
+        )
     missing = [name for name in COLUMN_NAMES if name not in by_name]
     if missing:
         raise TickTickError("「微信读取」看板缺少必要分类：" + "、".join(missing) + "；本轮未写入任务")
