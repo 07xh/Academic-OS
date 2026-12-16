@@ -16,7 +16,7 @@ from tempfile import NamedTemporaryFile
 from typing import Callable
 
 CACHE_SCHEMA = "xiaoxu-attachment-preview-cache-v1"
-EXTRACTOR_REVISION = "attachment-text-v3"
+EXTRACTOR_REVISION = "attachment-text-v4"
 CACHE_TTL_SECONDS = 90 * 24 * 60 * 60
 CACHE_MAX_ENTRIES = 2048
 CACHE_MAX_FILE_BYTES = 16 * 1024 * 1024
