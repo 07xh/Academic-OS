@@ -595,7 +595,12 @@ class HardenedPersistentDBCache:
             return None
         normalized = rel_key.replace("\\", "/")
         parts = normalized.split("/")
-        if normalized.startswith("/") or any(part in ("", ".", "..") for part in parts):
+        if normalized.startswith("/") or any(
+            part in ("", ".", "..")
+            or ":" in part
+            or any(ord(char) < 32 for char in part)
+            for part in parts
+        ):
             return None
         candidate_path = self._db_dir
         for part in parts:
