@@ -25,6 +25,7 @@ from wechat_readonly_adapter import (
     _migrate_legacy_keys,
     _pin_account,
     _select_account,
+    _secure_directory,
     _validate_legacy_account_binding,
     exclusive_process_lock,
 )
@@ -150,6 +151,30 @@ class LegacyAccountBindingTests(unittest.TestCase):
             )
             with patch("wechat_readonly_adapter.Path.home", return_value=home):
                 _validate_legacy_account_binding(selected, 2)
+
+
+class DirectorySecurityTests(unittest.TestCase):
+    def test_existing_sensitive_file_remains_readable_after_directory_hardening(self):
+        with TemporaryDirectory() as temp:
+            directory = Path(temp) / "account-state"
+            directory.mkdir()
+            secret_file = directory / "all_keys.json"
+            secret_file.write_text('{"synthetic":"value"}', encoding="utf-8")
+
+            _secure_directory(directory)
+
+            self.assertEqual(secret_file.read_text(encoding="utf-8"), '{"synthetic":"value"}')
+
+    def test_new_sensitive_file_inherits_hardened_directory_access(self):
+        with TemporaryDirectory() as temp:
+            directory = Path(temp) / "account-state"
+            directory.mkdir()
+
+            _secure_directory(directory)
+
+            secret_file = directory / "all_keys.json"
+            secret_file.write_text('{"synthetic":"value"}', encoding="utf-8")
+            self.assertEqual(secret_file.read_text(encoding="utf-8"), '{"synthetic":"value"}')
 
 
 class UpstreamPinTests(unittest.TestCase):
