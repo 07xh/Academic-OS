@@ -16,6 +16,7 @@ from unittest.mock import patch
 
 from wechat_readonly_adapter import (
     UPSTREAM_COMMIT,
+    UPSTREAM_GIT_BLOBS,
     WeChatReadonlyAdapter,
     _load_reader_modules,
 )
@@ -30,11 +31,45 @@ class SyntheticCache:
 
 
 class PinnedUpstreamContractTests(unittest.TestCase):
-    def test_real_store_and_adapter_read_a_synthetic_group_message(self):
+    def _source_dir(self):
         source_dir = os.environ.get("WECHAT_READONLY_SOURCE_DIR", "").strip()
         if not source_dir:
             self.skipTest("pinned upstream source is prepared only in the dedicated CI job")
-        marker = Path(source_dir).parent / "UPSTREAM_COMMIT.txt"
+        return Path(source_dir)
+
+    def test_windows_key_discovery_uses_read_only_process_access(self):
+        source = (self._source_dir() / "crypto_engine.py").read_text(encoding="utf-8")
+        self.assertIn("_kernel32.OpenProcess(0x0410", source)
+        self.assertIn("_kernel32.VirtualQueryEx", source)
+        self.assertIn("_kernel32.ReadProcessMemory", source)
+        for forbidden in (
+            "WriteProcessMemory",
+            "CreateRemoteThread",
+            "VirtualAllocEx",
+            "NtWriteVirtualMemory",
+        ):
+            self.assertNotIn(forbidden, source)
+
+    def test_setup_script_hash_lock_matches_runtime_adapter(self):
+        repo_root = Path(__file__).resolve().parents[2]
+        setup_script = (repo_root / "integrations" / "wechat" / "setup-wechat-reader.ps1").read_text(
+            encoding="utf-8-sig"
+        )
+        for relative_path, expected_sha in UPSTREAM_GIT_BLOBS.items():
+            self.assertIn(f'"{relative_path}" = "{expected_sha}"', setup_script)
+
+    def test_core_runtime_dependencies_are_exactly_pinned(self):
+        repo_root = Path(__file__).resolve().parents[2]
+        requirements = (repo_root / "integrations" / "wechat" / "requirements-wechat-readonly.txt").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("pycryptodome==4.8.0", requirements)
+        self.assertIn("zstandard==0.26.0", requirements)
+        self.assertNotRegex(requirements, r"(?m)^(?:pycryptodome|zstandard)>=")
+
+    def test_real_store_and_adapter_read_a_synthetic_group_message(self):
+        source_dir = self._source_dir()
+        marker = source_dir.parent / "UPSTREAM_COMMIT.txt"
         self.assertTrue(marker.is_file())
         self.assertEqual(marker.read_text(encoding="ascii").strip(), UPSTREAM_COMMIT)
 
