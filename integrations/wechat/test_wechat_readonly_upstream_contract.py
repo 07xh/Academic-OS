@@ -81,15 +81,18 @@ class PinnedUpstreamContractTests(unittest.TestCase):
             db_storage = account_dir / "db_storage"
             db_storage.mkdir(parents=True)
 
-            state_dir = root / "accounts" / account_dir.name
-            state_dir.mkdir(parents=True)
             all_keys = {
                 "message/message_1.db": {"enc_key": "11" * 32},
                 "contact/contact.db": {"enc_key": "22" * 32},
             }
-            (state_dir / "all_keys.json").write_text(
-                json.dumps(all_keys), encoding="utf-8"
-            )
+
+            def seed_synthetic_keys(state_dir, _account_dir, _crypto):
+                # Simulate a verified legacy-key migration after the adapter
+                # has secured the account directory, without touching a live process.
+                (state_dir / "all_keys.json").write_text(
+                    json.dumps(all_keys), encoding="utf-8"
+                )
+                return True
 
             chat_id = "contract@chatroom"
             chat_name = "合成读取验收群"
@@ -155,6 +158,7 @@ class PinnedUpstreamContractTests(unittest.TestCase):
                 ),
                 patch("wechat_readonly_adapter._state_root", return_value=root),
                 patch("wechat_readonly_adapter.Path.home", return_value=home),
+                patch("wechat_readonly_adapter._migrate_legacy_keys", side_effect=seed_synthetic_keys),
                 patch.object(
                     crypto,
                     "discover_all_wechat_account_dirs",
