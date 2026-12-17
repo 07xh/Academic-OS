@@ -9,22 +9,50 @@ param(
   [string]$Command="status"
 )
 $ErrorActionPreference="Stop"
+
+# Read-only classification. Inspect the executable, the exact script path and the
+# mode together; a task can keep the same Windows name after moving repositories.
+function Get-WeChatScheduleActionKind {
+  param([string]$Execute,[string]$Arguments,[string]$PowerShellPath,[string]$Runner,[string]$WindowRunner)
+  if ($Execute -ne $PowerShellPath) { return "Unknown" }
+  $action=[regex]::Match($Arguments,'(?i)(?:^|\s)-File\s+(?:"(?<script>[^"]+)"|(?<script>\S+))\s+(?<mode>run|scheduled|sync)\s*$')
+  if (-not $action.Success) { return "Unknown" }
+  $scriptPath=$action.Groups["script"].Value
+  $mode=$action.Groups["mode"].Value
+  if ($scriptPath -eq $WindowRunner -and $mode -eq "run") { return "Windowed" }
+  if ($scriptPath -eq $Runner -and $mode -eq "scheduled") { return "DirectScheduled" }
+  if ($scriptPath -eq $Runner -and $mode -eq "sync") { return "LegacySync" }
+  return "Unknown"
+}
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
   throw "此脚本仅支持 Windows 任务计划程序。"
 }
 Import-Module ScheduledTasks -ErrorAction Stop
 $taskName="Xiaoxu WeChat Personal Tasks"
+$runner=Join-Path $PSScriptRoot "run.ps1"
+$windowRunner=Join-Path $PSScriptRoot "scheduled-run.ps1"
+$exe=Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
 $existing=Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
 if ($Command -eq "status") {
   if ($null -eq $existing) {
     Write-Output "未启用自动同步；现有手动同步功能不受影响。"
   } else {
-    $actionText=($existing.Actions | Select-Object -First 1).Arguments
-    $scope=if ($actionText -like "*scheduled-run.ps1*") { "默认 07:00–23:00；启用网页管理后由电脑执行网页设置" } else { "旧版全天时段或外部任务（需要核对）" }
-    Write-Output ("定时任务状态：" + $existing.State + "。每 15 分钟触发；采集时段：" + $scope + "。仅本人登录且电脑运行时生效。")
+    $actionKind="Unknown"
+    if (@($existing.Actions).Count -eq 1) {
+      $action=$existing.Actions | Select-Object -First 1
+      $actionKind=Get-WeChatScheduleActionKind $action.Execute $action.Arguments $exe $runner $windowRunner
+    }
+    $entry=switch ($actionKind) {
+      "Windowed" { "当前仓库 scheduled-run.ps1 run；默认北京时间 07:00–23:00，启用云端管理后按其策略判断" }
+      "DirectScheduled" { "当前仓库 run.ps1 scheduled；不经过外层时段脚本，不在此推断实际采集时段" }
+      "LegacySync" { "当前仓库 run.ps1 sync（旧式入口）；需核对时段设置" }
+      default { "非标准入口；需核对任务执行路径和参数" }
+    }
+    Write-Output ("定时任务状态：" + $existing.State + "。执行入口：" + $entry + "。")
     $info=Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction SilentlyContinue
     if ($null -ne $info) {
-      Write-Output ("最近计划任务结果：" + $info.LastTaskResult + "；上次运行：" + $info.LastRunTime + "；下次触发：" + $info.NextRunTime)
+      $next=if ($existing.State -eq "Disabled") { "已禁用，不会自动触发" } else { $info.NextRunTime }
+      Write-Output ("最近计划任务结果：" + $info.LastTaskResult + "；上次运行：" + $info.LastRunTime + "；下次触发：" + $next)
     }
   }
   exit 0
@@ -39,8 +67,6 @@ if ($Command -eq "remove") {
   exit 0
 }
 
-$runner=Join-Path $PSScriptRoot "run.ps1"
-$windowRunner=Join-Path $PSScriptRoot "scheduled-run.ps1"
 $config=Join-Path $env:USERPROFILE ".wechat-cli\xiaoxu-bridge.json"
 $state=Join-Path $env:USERPROFILE ".wechat-cli\xiaoxu-sync-state.json"
 if (-not (Test-Path -LiteralPath $runner -PathType Leaf) -or
@@ -55,7 +81,6 @@ if ($runner.Contains('"') -or $windowRunner.Contains('"')) {
   throw "工作目录包含不受支持的引号字符。"
 }
 # 此命令只包含脚本路径，设备凭据使用现有 Python 采集器的 Windows DPAPI。
-$exe=Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
 $argsLine='-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "' + $windowRunner + '" run'
 $legacyArgsLine='-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -File "' + $runner + '" sync'
 $action=New-ScheduledTaskAction -Execute $exe -Argument $argsLine -WorkingDirectory $PSScriptRoot
