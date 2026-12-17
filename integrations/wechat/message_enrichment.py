@@ -47,22 +47,51 @@ def _xml_root(content: str):
         return None
 
 
+def _is_reparse_point(path: Path) -> bool:
+    try:
+        if path.is_symlink():
+            return True
+        is_junction = getattr(path, "is_junction", None)
+        return bool(is_junction and is_junction())
+    except OSError:
+        return True
+
+
 def _exact_local_file(db_storage_dir: str, sent_ts: int, filename: str, *,
                       expected_size: int | None = None) -> Path | None:
     """只在发送月和次月查找文件名精确匹配且大小相符的唯一文件。"""
     if not db_storage_dir or not filename or len(filename) > MAX_FILE_NAME_CHARS:
         return None
-    if filename in (".", "..") or "/" in filename or "\\" in filename:
+    if (
+        filename in (".", "..")
+        or "/" in filename
+        or "\\" in filename
+        or ":" in filename
+        or CONTROL_CHARS.search(filename)
+    ):
         return None
     try:
+        db_storage = Path(db_storage_dir).expanduser()
+        account_root = db_storage.parent
+        if _is_reparse_point(db_storage) or _is_reparse_point(account_root):
+            return None
         sent_date = datetime.fromtimestamp(int(sent_ts))
         year, month = sent_date.year, sent_date.month
         next_month = f"{year + 1:04d}-01" if month == 12 else f"{year:04d}-{month + 1:02d}"
         matches = set()
         for month_name in (sent_date.strftime("%Y-%m"), next_month):
-            base = (Path(db_storage_dir).parent / "msg" / "file" / month_name).resolve()
+            base_path = account_root / "msg" / "file" / month_name
+            if any(
+                _is_reparse_point(part)
+                for part in (account_root / "msg", account_root / "msg" / "file", base_path)
+            ):
+                continue
+            candidate_path = base_path / filename
+            if _is_reparse_point(candidate_path):
+                continue
             try:
-                candidate = (base / filename).resolve(strict=True)
+                base = base_path.resolve(strict=True)
+                candidate = candidate_path.resolve(strict=True)
                 if candidate.parent != base:
                     continue
                 info = candidate.stat()
