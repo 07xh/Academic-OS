@@ -80,6 +80,7 @@ class PinnedUpstreamContractTests(unittest.TestCase):
             account_dir = home / "xwechat_files" / "wxid_contract"
             db_storage = account_dir / "db_storage"
             db_storage.mkdir(parents=True)
+            state_dir = root / "accounts" / account_dir.name
 
             all_keys = {
                 "message/message_1.db": {"enc_key": "11" * 32},
