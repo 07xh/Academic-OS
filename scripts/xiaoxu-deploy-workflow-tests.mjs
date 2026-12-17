@@ -29,24 +29,48 @@ assert.match(yaml,/if \[ "\$GITHUB_EVENT_NAME" = "workflow_dispatch" \]; then\s*
  'manual dispatch still needs full E2E before deploying');
 assert.ok(yaml.indexOf('needs: verify')>yaml.indexOf('jobs:\n  verify:'));
 assert.ok(!/^on:\s*\n\s*push:/m.test(yaml),'must not run duplicate E2E suite directly on push');
-assert.match(yaml,/Verify and safely migrate WeChat device\/control metadata/);
-assert.match(yaml,/node scripts\/ensure-wechat-device-control-schema[.]mjs/);
+assert.doesNotMatch(yaml,
+ /ensure-school-session-key|ensure-second-class-session-schema|ensure-wechat-device-control-schema|deploy-chaoxing-hourly-cron/,
+ 'routine Pages deployment must not mutate frozen campus/legacy WeChat D1 schemas or deploy the old hourly Worker');
+const legacyCronConfig=readFileSync(new URL('../workers/academic-cron/wrangler.jsonc',import.meta.url),'utf8');
+assert.match(legacyCronConfig,/"crons":\s*\[\s*\]/,
+ 'the frozen legacy Worker config must clear all Cron Triggers on its next explicit deployment');
+const legacyCronDeploy=readFileSync(new URL('./deploy-chaoxing-hourly-cron.mjs',import.meta.url),'utf8');
+assert.match(legacyCronDeploy,/XIAOXU_ENABLE_LEGACY_CHAOXING_CRON_DEPLOY/,
+ 'direct legacy Worker deployment must require explicit opt-in');
 assert.doesNotMatch(yaml,/ensure-wechat-candidates-schema|academic_wechat_candidates/,
  'routine deployment must not provision the retired D1 task inbox');
+for(const [script,guard] of [
+ ['ensure-school-session-key.mjs','XIAOXU_ENABLE_LEGACY_SECOND_CLASS_SECRET_PROVISION'],
+ ['ensure-second-class-session-schema.mjs','XIAOXU_ENABLE_LEGACY_SECOND_CLASS_SCHEMA_MIGRATION'],
+ ['ensure-wechat-device-control-schema.mjs','XIAOXU_ENABLE_LEGACY_WECHAT_D1_CONTROL_MIGRATION']
+]){
+ const source=readFileSync(new URL('./'+script,import.meta.url),'utf8');
+ assert.ok(source.includes(guard),script+' must require explicit opt-in outside the Pages release');
+}
 
-// GitHub Actions `GITHUB_TOKEN` pushes do NOT trigger another push workflow.
-// The notice collector therefore MUST explicitly workflow_dispatch the trusted
-// Pages release after a verified archive commit. Manual Pages dispatch runs its
-// own npm check + E2E before publishing, while ordinary pushes use main CI.
+// The campus-notice collector is frozen: no source-push or scheduled runs.
+// Manual dispatch defaults to a preview artifact; publishing requires an explicit
+// boolean confirmation and only changed verified data may trigger Pages deploy.
 const notices=readFileSync(new URL('../.github/workflows/collect-ncwu-notices.yml',import.meta.url),'utf8');
+assert.match(notices,/^on:\s*\n\s{2}workflow_dispatch:/m,
+ 'the frozen notice collector must remain manually invokable');
+assert.doesNotMatch(notices,/^\s{2}(?:push|schedule):/m,
+ 'the frozen notice collector must not run automatically');
+assert.match(notices,/publish:\s*\n\s*description:[^\n]+\n\s*required: true\n\s*type: boolean\n\s*default: false/,
+ 'manual publishing must be an explicit opt-in and default to dry-run');
+assert.match(notices,/if: inputs\.publish != true/,
+ 'a dry-run must upload a preview without publishing');
+assert.match(notices,/if: inputs\.publish == true/,
+ 'the commit step must require explicit publish confirmation');
 assert.match(notices,/git push origin HEAD:main/,
- 'verified notice archive must remain committed to main');
+ 'explicit publishing must commit the verified archive to main');
 assert.match(notices,/gh workflow run deploy-cloudflare\.yml --ref main/,
- 'bot-authored archive pushes need explicit workflow_dispatch to become visible');
-assert.match(notices,/if: steps\.archive\.outputs\.changed == 'true'/,
- 'only actual notice changes should trigger a Pages deploy');
+ 'explicit publishing must dispatch the Pages release');
+assert.match(notices,/if: inputs\.publish == true && steps\.archive\.outputs\.changed == 'true'/,
+ 'only explicit publish runs with actual data changes may trigger a Pages deploy');
 assert.match(notices,/actions:\s*write/,
- 'the collector needs Actions write to dispatch the Pages workflow');
+ 'the publish path needs Actions write to dispatch the Pages workflow');
 for(const [name,path] of [
  ['one-time D1 bootstrap','../.github/workflows/bootstrap-academic-d1.yml'],
  ['legacy owner auth upgrade','../.github/workflows/upgrade-owner-auth-d1.yml']
@@ -110,5 +134,18 @@ assert.ok(androidBuild.includes(dexCommand),
 
 assert.match(regularCI,/node scripts\/xiaoxu-android-bootstrap-tests\.mjs/,
  'Every PR still validates Android security and contract boundaries');
+
+// Repository hygiene rules must protect local runtime secrets and databases
+// without excluding the tracked public release certificates.
+const ignore=readFileSync(new URL('../.gitignore',import.meta.url),'utf8');
+for(const pattern of [
+ '__pycache__/', '*.py[cod]', '.venv/', '.pytest_cache/',
+ '*.sqlite', '*.db', '**/all_keys.json', '**/active_account.json',
+ '.dev.vars', '*.p12', '*.pfx', '*.mobileprovision'
+]){
+ assert.ok(ignore.includes(pattern), 'missing .gitignore rule: '+pattern);
+}
+assert.doesNotMatch(ignore,/^\\*\\.pem$/m,
+ 'public X.509 certificate files must not be blanket-ignored');
 
 console.log('Deploy workflow: trusted main CI success, exact SHA, manual fallback E2E and fail-closed gating passed');

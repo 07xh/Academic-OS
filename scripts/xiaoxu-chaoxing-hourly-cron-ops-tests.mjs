@@ -14,20 +14,20 @@ const file=path=>readFileSync(new URL(path,root),'utf8');
 const config=JSON.parse(file('workers/academic-cron/wrangler.jsonc'));
 assert.equal(config.name,'dorm-os-chaoxing-cron');
 assert.equal(config.workers_dev,false);
-assert.deepEqual(config.triggers.crons,['17 * * * *']);
+assert.deepEqual(config.triggers.crons,[],
+ 'the frozen Worker must have no scheduled invocations in its next explicit deployment');
 const worker=file('workers/academic-cron/src/index.mjs');
 assert.match(worker,/async scheduled\(/);
 assert.match(worker,/x-xu-cron-key/);
 assert.match(worker,/async fetch\(\)\{return new Response\('Not found'/);
 assert.ok(!worker.includes('SCHOOL_SESSION_KEY'));
 const workflow=file('.github/workflows/deploy-cloudflare.yml');
-assert.ok(workflow.indexOf('Verify deployed HTML, PWA, and exact revision over HTTPS')<
- workflow.indexOf('Deploy authenticated hourly Chaoxing Cron Worker'),
- 'The site must deploy before its hourly trigger');
-assert.match(workflow,/node scripts\/deploy-chaoxing-hourly-cron\.mjs/);
-assert.match(workflow,/id: chaoxing_cron/);
-assert.match(workflow,/steps\.chaoxing_cron\.outcome/);
-assert.match(workflow,/hourly school sync is NOT confirmed/);
+assert.doesNotMatch(workflow,/Deploy authenticated hourly Chaoxing Cron Worker/);
+assert.doesNotMatch(workflow,/node scripts\/deploy-chaoxing-hourly-cron\.mjs/);
+assert.doesNotMatch(workflow,/chaoxing_cron|steps\.chaoxing_cron\.outcome/);
+assert.match(file('scripts/deploy-chaoxing-hourly-cron.mjs'),
+ /XIAOXU_ENABLE_LEGACY_CHAOXING_CRON_DEPLOY/,
+ 'manual legacy Worker deployment must require explicit opt-in');
 const script=file('scripts/deploy-chaoxing-hourly-cron.mjs');
 assert.match(script,/findPagesBoundD1/);
 assert.match(script,/0016_academic_chaoxing_cron\.sql/);
@@ -62,4 +62,4 @@ assert.match(ui,/data-xu-chaoxing-auto-switch/);
 assert.match(ui,/\/api\/v1\/connections\/chaoxing\/auto-sync/);
 assert.match(ui,/autoSyncWorkerReady/);
 assert.match(ui,/云端 Worker 尚无近期运行证明/);
-console.log('Hourly Chaoxing Worker: scheduled-only private endpoint, account-level D1 binding, cryptographic token and opt-in UI contract passed');
+console.log('Hourly Chaoxing Worker: legacy source retained, routine deployment retired, and future schedule removal guarded');

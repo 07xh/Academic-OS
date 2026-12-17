@@ -61,6 +61,8 @@ function integrity(db){
   throw Error('sqlite_integrity_check_failed');
 }
 export async function ensureWechatDeviceControlSchema(){
+ if(process.env.XIAOXU_ENABLE_LEGACY_WECHAT_D1_CONTROL_MIGRATION!=='true')
+  throw Error('legacy_wechat_d1_control_migration_disabled');
  if(process.env.GITHUB_REPOSITORY_ID!=='1440849305'||
     process.env.GITHUB_REPOSITORY_OWNER_ID!=='313783339'||
     process.env.GITHUB_REF!=='refs/heads/main')throw Error('production_only');

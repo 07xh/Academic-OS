@@ -10,10 +10,14 @@ const releaseEnv={
  GITHUB_REPOSITORY_OWNER_ID:'313783339',
  GITHUB_REF:'refs/heads/main',
  CLOUDFLARE_ACCOUNT_ID:'',
- CLOUDFLARE_API_TOKEN:''
+ CLOUDFLARE_API_TOKEN:'',
+ XIAOXU_ENABLE_LEGACY_SECOND_CLASS_SECRET_PROVISION:'true'
 };
 const previousEnv=Object.fromEntries(Object.keys(releaseEnv).map(name=>[name,process.env[name]]));
 try{
+ delete process.env.XIAOXU_ENABLE_LEGACY_SECOND_CLASS_SECRET_PROVISION;
+ await assert.rejects(ensureSchoolSessionKey(),/legacy_second_class_secret_provision_disabled/,
+  'legacy production secret provisioning must be opt-in');
  Object.assign(process.env,releaseEnv);
  await assert.rejects(ensureSchoolSessionKey(),/cloudflare_credentials_unavailable/,
   'the renamed production repo reaches the credential check without making a request');
@@ -57,10 +61,14 @@ for(let i=0;i<4;i++){
 const workflow=readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml',import.meta.url),'utf8');
 const setup=workflow.indexOf('node scripts/ensure-school-session-key.mjs');
 const deploy=workflow.indexOf('npx --yes wrangler@4 pages deploy public');
-assert.ok(setup>0&&deploy>setup,'provision before publishing the Pages Function');
-assert.ok(workflow.includes('CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}'));
+assert.equal(setup,-1,'routine Pages deployment must not provision the frozen second-class session secret');
+assert.ok(deploy>=0,'the active Pages website must remain deployable');
+assert.doesNotMatch(workflow,/node scripts\/ensure-school-session-key[.]mjs/,
+ 'routine Pages deployment must not provision the frozen second-class session secret');
 const implementation=readFileSync(new URL('./ensure-school-session-key.mjs',import.meta.url),'utf8');
+assert.match(implementation,/XIAOXU_ENABLE_LEGACY_SECOND_CLASS_SECRET_PROVISION/,
+ 'manual legacy secret provisioning must require explicit opt-in');
 assert.ok(implementation.includes("'--env=production'"));
 assert.ok(implementation.includes('input:value+'), 'secret must be passed only through stdin');
 assert.ok(!implementation.includes('console.log(value)'));
-console.log('Second-class production vault setup: idempotence, no-rotation, cryptographic key format and deploy order passed');
+console.log('Second-class production vault setup: idempotence, no-rotation, cryptographic key format and manual opt-in gate passed');

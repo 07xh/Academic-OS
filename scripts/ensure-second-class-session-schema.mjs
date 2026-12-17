@@ -67,6 +67,8 @@ function migrate(name,file){
 }
 
 export async function ensureSecondClassSessionSchema(){
+ if(process.env.XIAOXU_ENABLE_LEGACY_SECOND_CLASS_SCHEMA_MIGRATION!=='true')
+  throw Error('legacy_second_class_schema_migration_disabled');
  if(process.env.GITHUB_REPOSITORY_ID!=='1440849305'||
     process.env.GITHUB_REPOSITORY_OWNER_ID!=='313783339'||
     process.env.GITHUB_REF!=='refs/heads/main')throw Error('production_only');
