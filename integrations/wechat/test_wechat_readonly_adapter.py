@@ -179,19 +179,20 @@ class DirectorySecurityTests(unittest.TestCase):
                 raise
             self.assertEqual(actual, '{"synthetic":"value"}')
             if os.name == "nt":
-                acl = subprocess.run(
-                    ["icacls", str(directory)], capture_output=True, text=True, check=True
-                ).stdout
-                self.assertIn("SYSTEM:", acl)
-                for broad_principal in (
-                    "BUILTIN\\\\Administrators",
-                    "BUILTIN\\\\Users",
-                    "Authenticated Users",
-                    "Everyone",
-                    "CREATOR OWNER",
-                    "OWNER RIGHTS",
-                ):
-                    self.assertNotIn(broad_principal, acl)
+                for target in (directory, secret_file):
+                    acl = subprocess.run(
+                        ["icacls", str(target)], capture_output=True, text=True, check=True
+                    ).stdout
+                    self.assertIn("SYSTEM:", acl)
+                    for broad_principal in (
+                        "BUILTIN\\\\Administrators",
+                        "BUILTIN\\\\Users",
+                        "Authenticated Users",
+                        "Everyone",
+                        "CREATOR OWNER",
+                        "OWNER RIGHTS",
+                    ):
+                        self.assertNotIn(broad_principal, acl)
 
     def test_new_sensitive_file_inherits_hardened_directory_access(self):
         with TemporaryDirectory() as temp:
