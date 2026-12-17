@@ -1,4 +1,4 @@
-# Windows 本机微信读取：使用固定 Python 3.12 虚拟环境。
+﻿# Windows 本机微信读取：使用固定 Python 3.12 虚拟环境。
 # 微信数据库解密、WAL 和消息解析由固定提交的 wechat-readonly-mcp 负责。
 param(
   [Parameter(Position=0)]
