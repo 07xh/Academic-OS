@@ -302,6 +302,19 @@ class HardenedPersistentDBCacheTests(unittest.TestCase):
             self.assertIsNone(cache.get("../outside.db"))
             self.assertEqual(crypto.full_calls, 0)
 
+    def test_database_path_rejects_symlinked_db_shards(self):
+        with TemporaryDirectory() as temp:
+            cache, crypto, source, wal, cache_dir = self._cache(Path(temp))
+            outside = Path(temp) / "outside.db"
+            outside.write_bytes(b"not a WeChat database")
+            link = source.parent / "message_2.db"
+            try:
+                link.symlink_to(outside)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlink creation is unavailable")
+            self.assertIsNone(cache._source_path("message/message_2.db"))
+            self.assertEqual(crypto.full_calls, 0)
+
     def test_database_path_rejects_windows_ads_and_control_characters(self):
         with TemporaryDirectory() as temp:
             cache, crypto, source, wal, cache_dir = self._cache(Path(temp))
