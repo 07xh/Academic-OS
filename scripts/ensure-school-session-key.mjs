@@ -34,6 +34,8 @@ async function readPagesProject(account,token){
 }
 
 export async function ensureSchoolSessionKey(){
+ if(process.env.XIAOXU_ENABLE_LEGACY_SECOND_CLASS_SECRET_PROVISION!=='true')
+  throw Error('legacy_second_class_secret_provision_disabled');
  if(process.env.GITHUB_REPOSITORY_ID!=='1440849305'||
     process.env.GITHUB_REPOSITORY_OWNER_ID!=='313783339'||
     process.env.GITHUB_REF!=='refs/heads/main')

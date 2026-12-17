@@ -35,3 +35,41 @@ captures/
 # OS files
 .DS_Store
 Thumbs.db
+
+# Python local environments, bytecode and test artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+.tox/
+.nox/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local runtime databases and decrypted WeChat material
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+**/all_keys.json
+**/active_account.json
+
+# Cloudflare local development secrets
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+
+# Additional signing containers (public .pem certificates remain tracked)
+*.p12
+*.pfx
+*.mobileprovision
+

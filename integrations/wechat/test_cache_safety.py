@@ -139,7 +139,16 @@ class CacheSafetyTests(unittest.TestCase):
             calls.append(Path(source).read_bytes())
             self.fake_decrypt(source, destination, key)
             if len(calls) == 1:
-                Path(source).write_bytes(b"encrypted-db-v2")
+                source_path = Path(source)
+                source_path.write_bytes(b"encrypted-db-v2")
+                # Windows filesystems/runners can expose coarse timestamp
+                # granularity; make the same-size rewrite observable to the
+                # stat-based source signature used by this compatibility adapter.
+                stat = source_path.stat()
+                os.utime(
+                    source_path,
+                    ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000),
+                )
 
         with patch.object(db_cache, "get_key_info", return_value={"enc_key": "00" * 32}), \
              patch.object(db_cache, "full_decrypt", side_effect=changing_decrypt), \

@@ -64,6 +64,10 @@ export function cronHash(token){
  return createHash('sha256').update(token,'utf8').digest('hex');
 }
 export async function deployHourlyChaoxingCron(){
+ // Retired from routine Pages deployments. A manual legacy deployment must
+ // opt in explicitly; this does not authorize production use by itself.
+ if(process.env.XIAOXU_ENABLE_LEGACY_CHAOXING_CRON_DEPLOY!=='true')
+  throw Error('legacy_cron_deployment_disabled');
  if(process.env.GITHUB_REPOSITORY_ID!=='1440849305'||
     process.env.GITHUB_REPOSITORY_OWNER_ID!=='313783339'||
     process.env.GITHUB_REF!=='refs/heads/main')throw Error('production_only');

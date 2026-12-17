@@ -2,7 +2,14 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
-import {classifySecondClassVault} from './ensure-second-class-session-schema.mjs';
+import {classifySecondClassVault,ensureSecondClassSessionSchema} from './ensure-second-class-session-schema.mjs';
+
+const previousOptIn=process.env.XIAOXU_ENABLE_LEGACY_SECOND_CLASS_SCHEMA_MIGRATION;
+delete process.env.XIAOXU_ENABLE_LEGACY_SECOND_CLASS_SCHEMA_MIGRATION;
+await assert.rejects(ensureSecondClassSessionSchema(),/legacy_second_class_schema_migration_disabled/,
+ 'legacy second-class D1 migration must fail closed without explicit opt-in');
+if(previousOptIn===undefined)delete process.env.XIAOXU_ENABLE_LEGACY_SECOND_CLASS_SCHEMA_MIGRATION;
+else process.env.XIAOXU_ENABLE_LEGACY_SECOND_CLASS_SCHEMA_MIGRATION=previousOptIn;
 
 const sql1=readFileSync(new URL('../migrations/0011_academic_provider_sessions.sql',import.meta.url),'utf8');
 const sql2=readFileSync(new URL('../migrations/0012_academic_second_class_sessions.sql',import.meta.url),'utf8');
@@ -34,10 +41,9 @@ assert.equal(classifySecondClassVault({tableSql:code(),columns:col(),
  nextTableExists:true}),'unsafe_partial_migration');
 assert.equal(classifySecondClassVault({tableSql:'CREATE TABLE academic_provider_sessions (bad TEXT)',columns:[{name:'bad'}]}),'unexpected_schema');
 const workflow=readFileSync(new URL('../.github/workflows/deploy-cloudflare.yml',import.meta.url),'utf8');
-const key=workflow.indexOf('node scripts/ensure-school-session-key.mjs');
-const schema=workflow.indexOf('node scripts/ensure-second-class-session-schema.mjs');
 const deploy=workflow.indexOf('npx --yes wrangler@4 pages deploy public');
-assert.ok(key>=0&&schema>key&&deploy>schema,
- 'A production release must provision session key and D1 schema before publishing');
+assert.ok(deploy>=0,'the active Pages website must remain deployable');
+assert.doesNotMatch(workflow,/ensure-school-session-key[.]mjs|ensure-second-class-session-schema[.]mjs/,
+ 'routine Pages releases must not provision frozen second-class secrets or D1 schemas');
 db.close();
-console.log('Second-class production D1: missing/legacy/ready gates, lossless session upgrade, foreign keys, deployment order passed');
+console.log('Second-class production D1: synthetic lossless upgrade and manual opt-in gate passed');

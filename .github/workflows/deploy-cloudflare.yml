@@ -95,24 +95,8 @@ jobs:
       - name: Stamp immutable release into HTML, PWA cache and revision
         if: steps.publish_guard.outputs.fresh == 'true'
         run: node scripts/stamp-release.mjs
-      - name: Ensure second-class session key exists without rotating it
-        if: steps.publish_guard.outputs.fresh == 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: node scripts/ensure-school-session-key.mjs
-      - name: Verify and safely upgrade second-class encrypted session table
-        if: steps.publish_guard.outputs.fresh == 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: node scripts/ensure-second-class-session-schema.mjs
-      - name: Verify and safely migrate WeChat device/control metadata
-        if: steps.publish_guard.outputs.fresh == 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: node scripts/ensure-wechat-device-control-schema.mjs
+      # Frozen campus services and the legacy Academic-OS WeChat control plane
+      # are not provisioned by the active TickTick/WeChat Pages release.
       - name: Publish verified static website
         if: steps.publish_guard.outputs.fresh == 'true'
         env:
@@ -132,27 +116,6 @@ jobs:
           fi
           node scripts/verify-release.mjs "$site"
           echo "Verified deployment URL and canonical https://dorm-os-dk9.pages.dev for commit $RELEASE_SHA" >> "$GITHUB_STEP_SUMMARY"
-      - name: Deploy authenticated hourly Chaoxing Cron Worker
-        id: chaoxing_cron
-        if: steps.publish_guard.outputs.fresh == 'true'
-        # An unrelated optional Cron outage must not mark an already verified
-        # Pages release as failed. CI still logs this failure.
-        continue-on-error: true
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: node scripts/deploy-chaoxing-hourly-cron.mjs
-      - name: Report exact optional Chaoxing Cron deployment outcome
-        if: always() && steps.publish_guard.outputs.fresh == 'true'
-        env:
-          XU_CRON_OUTCOME: ${{ steps.chaoxing_cron.outcome }}
-        run: |
-          if [ "$XU_CRON_OUTCOME" = "success" ]; then
-            echo "✅ Learning platform hourly Worker deployment completed (does not prove personal account sync)." >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "::warning::Chaoxing hourly Worker deployment failed; Pages is deployed, but hourly school sync is NOT confirmed."
-            echo "⚠️ Learning platform hourly Worker deployment FAILED; examine the sanitized failure category above. Do not claim auto-sync is available." >> "$GITHUB_STEP_SUMMARY"
-          fi
       - name: Read-only audit of Academic OS D1 and Access binding names
         if: steps.publish_guard.outputs.fresh == 'true'
         continue-on-error: true

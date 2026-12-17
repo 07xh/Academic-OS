@@ -35,6 +35,12 @@ Android 客户端、校园数据连接、课表、成绩、考试、第二课堂
 
 这些内容暂时不新增、不主动重构、不批量删除。旧路由保留用于兼容，但网站默认入口和主导航只展示滴答看板。
 
+公告归档工作流 `.github/workflows/collect-ncwu-notices.yml` 保留为手动工具，不再定时采集或因源码推送自动运行。手动触发默认只生成预览 artifact；只有用户明确要求发布并设置 `publish=true`，才会提交核验后的公告数据并触发 Cloudflare 部署。
+
+常规 `.github/workflows/deploy-cloudflare.yml` 只发布当前 Pages 网站，不再自动迁移第二课堂会话密钥/Schema、旧 WeChat D1 控制面 Schema，也不再部署学习通 hourly Cron Worker。旧 Worker 的 Wrangler 配置保留 `crons: []`，仅用于下一次经明确批准的显式部署清除旧调度；本次不执行生产部署。
+
+冻结的生产脚本均有显式 opt-in 门禁：第二课堂密钥、第二课堂 D1 Schema、旧 WeChat D1 控制面、学习通 hourly Worker 分别要求 `XIAOXU_ENABLE_LEGACY_SECOND_CLASS_SECRET_PROVISION`、`XIAOXU_ENABLE_LEGACY_SECOND_CLASS_SCHEMA_MIGRATION`、`XIAOXU_ENABLE_LEGACY_WECHAT_D1_CONTROL_MIGRATION`、`XIAOXU_ENABLE_LEGACY_CHAOXING_CRON_DEPLOY` 设置为 `true`。这只是技术门禁，不替代用户明确批准。
+
 ## 源码副本
 
 - 精简前快照分支：`archive/pre-trim-2026-12-14`

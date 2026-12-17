@@ -3,5 +3,5 @@
   "main": "src/index.mjs",
   "compatibility_date": "2026-10-01",
   "workers_dev": false,
-  "triggers": { "crons": ["17 * * * *"] }
+  "triggers": { "crons": [] }
 }

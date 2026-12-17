@@ -23,6 +23,10 @@ Android 原生客户端、课表、成绩、考试、学习通、第二课堂、
 
 冻结意味着不新增功能、不主动重构、不扩大维护范围；**不代表可以删除源码、数据库迁移、Room schema、用户数据、备份格式、兼容路由或历史工作流**。如果保留功能发生安全或数据完整性问题，先单独说明影响，再决定是否修复。
 
+- `collect-ncwu-notices.yml` 仅允许手动触发，不得恢复 push/schedule 自动运行。手动触发默认只生成预览 artifact；只有用户明确要求发布并将 `publish=true` 时，才允许提交公告数据到 main 和触发 Cloudflare 部署。
+- `deploy-cloudflare.yml` 只负责当前网站 Pages 发布与只读核验；不得重新加入第二课堂会话密钥/Schema 迁移、旧 WeChat D1 控制面迁移或 Chaoxing hourly Cron Worker 部署。旧 Worker 的 `crons` 必须保持空数组。
+- 冻结的生产脚本必须显式 opt-in 且先获得用户批准才可运行：`ensure-school-session-key.mjs` 使用 `XIAOXU_ENABLE_LEGACY_SECOND_CLASS_SECRET_PROVISION=true`；`ensure-second-class-session-schema.mjs` 使用 `XIAOXU_ENABLE_LEGACY_SECOND_CLASS_SCHEMA_MIGRATION=true`；`ensure-wechat-device-control-schema.mjs` 使用 `XIAOXU_ENABLE_LEGACY_WECHAT_D1_CONTROL_MIGRATION=true`；`deploy-chaoxing-hourly-cron.mjs` 使用 `XIAOXU_ENABLE_LEGACY_CHAOXING_CRON_DEPLOY=true`。
+
 旧网页路由暂时保留以兼容历史链接，但主导航和默认入口只展示滴答看板。不要把隐藏入口误当作重新开放的开发方向。
 
 ## 四、备份与变更纪律
