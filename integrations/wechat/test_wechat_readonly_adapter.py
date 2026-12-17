@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import sqlite3
 import struct
+import threading
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -285,6 +286,35 @@ class HardenedPersistentDBCacheTests(unittest.TestCase):
             rebuilt = Path(reopened.get("message/message_1.db"))
             self.assertEqual(crypto.full_calls, 2)
             self.assertTrue(rebuilt.read_bytes().startswith(SQLITE_HEADER))
+
+    def test_predictable_temp_symlinks_are_never_followed(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            cache, crypto, source, wal, cache_dir = self._cache(root)
+            outside_cache_target = root / "outside-cache-target"
+            outside_meta_target = root / "outside-meta-target"
+            outside_cache_target.write_text("must remain unchanged", encoding="utf-8")
+            outside_meta_target.write_text("must also remain unchanged", encoding="utf-8")
+
+            out_path = cache._cache_path("message/message_1.db")
+            stale_building = out_path.with_name(
+                out_path.name + f".building.{os.getpid()}.{threading.get_ident()}"
+            )
+            stale_meta = cache._meta_file.with_name(
+                cache._meta_file.name + f".{os.getpid()}.{threading.get_ident()}.tmp"
+            )
+            try:
+                stale_building.symlink_to(outside_cache_target)
+                stale_meta.symlink_to(outside_meta_target)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlink creation is unavailable")
+
+            result = Path(cache.get("message/message_1.db"))
+            self.assertTrue(result.read_bytes().startswith(SQLITE_HEADER))
+            self.assertEqual(outside_cache_target.read_text(encoding="utf-8"), "must remain unchanged")
+            self.assertEqual(outside_meta_target.read_text(encoding="utf-8"), "must also remain unchanged")
+            self.assertTrue(stale_building.is_symlink())
+            self.assertTrue(stale_meta.is_symlink())
 
     def test_modified_plaintext_cache_is_rebuilt_before_reuse(self):
         with TemporaryDirectory() as temp:
