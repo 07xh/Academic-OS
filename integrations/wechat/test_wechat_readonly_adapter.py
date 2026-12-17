@@ -302,6 +302,13 @@ class HardenedPersistentDBCacheTests(unittest.TestCase):
             self.assertIsNone(cache.get("../outside.db"))
             self.assertEqual(crypto.full_calls, 0)
 
+    def test_database_path_rejects_windows_ads_and_control_characters(self):
+        with TemporaryDirectory() as temp:
+            cache, crypto, source, wal, cache_dir = self._cache(Path(temp))
+            self.assertIsNone(cache._source_path("message/message_1.db:secret"))
+            self.assertIsNone(cache._source_path("message/message_1.db\x00"))
+            self.assertEqual(crypto.full_calls, 0)
+
     def test_missing_key_does_not_create_plaintext_cache(self):
         with TemporaryDirectory() as temp:
             cache, crypto, source, wal, cache_dir = self._cache(Path(temp))
