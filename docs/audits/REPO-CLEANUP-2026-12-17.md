@@ -71,7 +71,7 @@ GitHub 仓库页面报告的仓库大小约 45.7 MB，明显高于当前跟踪�
 3. #528 固定上游提交 `cebb358dd78c089e8a392f449844f28eafcce363`，核心依赖固定为 `pycryptodome==4.8.0`、`zstandard==0.26.0`；Linux 与 Windows CI 均使用合成 SQLite 数据库运行真实上游 Store 集成测试，不访问真实微信账号、进程或用户数据库。
 4. Windows 首次密钥发现路径使用 `OpenProcess(0x0410)`、`VirtualQueryEx`、`ReadProcessMemory` 只读访问进程内存；合成测试静态核验固定源码不含常见进程写入/远程线程 API。有效本地密钥存在时直接复用，不需重新扫描。
 5. Windows ACL 回归测试发现并修复了递归 `icacls /T` 对文件应用目录继承标志、导致既有缓存文件失去有效读取权限的问题。现在逐级加固目录并清除宽泛用户组授权；测试覆盖已有文件、新文件及其 ACL。
-6. #528 的 WeChat/TickTick Linux + Windows 专项测试已通过；完整 DORM OS CI 在本审计快照时仍在运行。#527、#529 的 DORM OS CI 已通过。
+6. #528 的 WeChat/TickTick Linux + Windows 专项测试及完整 DORM OS CI 均已通过（head `3cd8b7fa755adf144f4bf1102033e8553eb5b337`）。#527 的 WeChat/TickTick 专项测试与 DORM OS CI 均已通过；#529 的上一轮完整 DORM OS CI 已通过，最新审计文档提交触发的新一轮 CI 尚待结束。
 7. 数据边界保持：聊天正文、密钥与解密数据库留在本机；WeChat Cloud 接收现有群标识/配置及状态统计；筛选后的任务候选仍按原流程进入 TickTick。没有执行生产部署或访问真实微信数据。
 
 以上 PR 均未合并到 `main`；#526、#527、#528、#529 仍须按各自审查结果决定集成时机。
