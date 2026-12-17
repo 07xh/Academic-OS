@@ -1,6 +1,5 @@
 """纯合成数据测试微信链接卡片和文件元数据解析。"""
 from datetime import datetime
-import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
