@@ -58,11 +58,12 @@ GitHub 仓库页面报告的仓库大小约 45.7 MB，明显高于当前跟踪�
 
 ## 分支与 PR 清理边界
 
-- 至少 400 个分支 ref 出现在前四页分支清单中。
-- 当前有 46 个开放 PR，其中 36 个为 Draft、10 个为 Ready。
-- 大量分支不再是开放 PR 的 head；但其中包含已合并工作、历史实验、归档和备份。
-- PR #528 的 head 是 PR #526 head 的后代，#528 已包含 #526 的提交和改动；后续集成时应明确合并顺序，避免重复合并或遗留内容已集成但 PR 仍开放的情况。
-- 不自动关闭、合并或重定向任何 PR；不批量删除分支。后续如需清理，必须先逐一核对 open PR head、归档/备份用途、是否已合并及是否仍有独有提交，再形成明确删除清单。
+- 完整分支分页盘点共发现 559 个 refs；当前 47 个开放 PR（37 Draft、10 Ready），467 个已关闭 PR（396 merged、71 closed-unmerged）。
+- 29 个分支名带 backup/archive/old/temp 等特征；3 组重复 HEAD SHA 均与 main diverged，不能按重复 SHA 删除。
+- 321 个分支满足“当前 HEAD 与已合并到 main 的 PR head SHA 完全相同、不是开放 PR head/base、名称无明显归档提示”的 Git 层面删除候选，其中 38 个名称含 TickTick/WeChat，先保留审查。完整清单见 [分支盘点报告](./BRANCH-INVENTORY-2026-12-17.md) 与 [候选 CSV](./BRANCH-DELETE-CANDIDATES-2026-12-17.csv)。
+- 所有分支 refs 的 `protected` 均为 false，包括 `main`；建议单独评估 main branch protection，但本轮未修改。
+- PR #528 的 head 是 PR #526 head 的后代，#528 已包含 #526 的提交和改动；后续集成时应明确合并顺序，避免重复合并。
+- 不自动关闭、合并或删除任何 PR/分支。候选清单仅供所有者审查，不是删除授权。
 
 ## 活跃代码清理阶段性结果（2026-12-17）
 
