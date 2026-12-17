@@ -319,13 +319,17 @@ def _validate_legacy_account_binding(account_dir: Path, account_count: int) -> N
     if not isinstance(config, dict):
         raise ReaderSetupError("旧版微信读取配置格式无效；拒绝复用共享任务游标。")
 
+    # The old account configuration is relevant only when there is a shared
+    # cursor to preserve. Without that cursor, an explicit new account choice
+    # must not be blocked by stale CLI configuration.
+    if not state_path.exists():
+        return
+
     configured_db_dir = str(config.get("db_dir") or "").strip()
     if not configured_db_dir:
-        if account_count > 1:
-            raise ReaderSetupError(
-                "旧版读取配置没有固定 db_dir 且本机存在多个微信账号；无法确认旧游标归属。"
-            )
-        return
+        raise ReaderSetupError(
+            "旧版读取配置没有固定 db_dir，但存在共享任务游标；无法确认游标所属账号。"
+        )
 
     old_db_dir = Path(configured_db_dir).expanduser()
     if not old_db_dir.is_absolute():
