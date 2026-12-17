@@ -84,8 +84,13 @@ if (Test-Path -LiteralPath $destination) {
     throw "固定读取引擎目录不能是符号链接或目录联接。"
   }
 }
+if (Test-Path -LiteralPath $marker) {
+  if (!(Test-NoReparsePoint $marker)) {
+    throw "上游提交标记不能是符号链接或目录联接。"
+  }
+}
 $markerValid = $false
-if ((Test-Path -LiteralPath $marker -PathType Leaf) -and (Test-NoReparsePoint $marker)) {
+if (Test-Path -LiteralPath $marker -PathType Leaf) {
   $markerValid = ((Get-Content -LiteralPath $marker -Raw -ErrorAction SilentlyContinue).Trim() -eq $commit)
 }
 $installedSourceValid = Test-PinnedSource $destination
@@ -106,15 +111,8 @@ if (!(Test-Path -LiteralPath $serverDir -PathType Container) -or !$markerValid -
     if (!(Test-Path -LiteralPath $sourceServer -PathType Container)) {
       throw "下载的固定提交缺少 server 目录；拒绝安装。"
     }
-    foreach ($relativePath in $expectedGitBlobs.Keys) {
-      $filePath = Join-Path $sourceRoot ($relativePath -replace "/", "\")
-      if (!(Test-Path -LiteralPath $filePath -PathType Leaf)) {
-        throw "固定提交缺少文件：$relativePath"
-      }
-      $actualBlob = Get-GitBlobSha1 $filePath
-      if ($actualBlob -ne $expectedGitBlobs[$relativePath]) {
-        throw "固定提交文件校验失败：$relativePath"
-      }
+    if (!(Test-PinnedSource $sourceRoot)) {
+      throw "下载的固定提交源码完整性校验失败；拒绝安装。"
     }
     if (@($required | Where-Object { !(Test-Path -LiteralPath (Join-Path $sourceServer $_) -PathType Leaf) }).Count -gt 0) {
       throw "下载的固定提交缺少必需源码文件；拒绝安装。"
