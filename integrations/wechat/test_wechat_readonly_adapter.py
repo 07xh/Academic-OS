@@ -226,6 +226,10 @@ class HardenedPersistentDBCacheTests(unittest.TestCase):
             def mutate_once(source, call_number):
                 if call_number == 1:
                     source.write_bytes(b"encrypted-db-v2")
+                    # Windows runners may expose coarse filesystem timestamp
+                    # granularity; force a distinct mtime for this same-size rewrite.
+                    stat = source.stat()
+                    os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns + 5_000_000_000))
 
             crypto.mutate_source = mutate_once
             cache, crypto, source, wal, cache_dir = self._cache(Path(temp), crypto)
