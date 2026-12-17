@@ -785,10 +785,14 @@ class HardenedPersistentDBCache:
                     and self._wal_guard(wal_path, int(previous.get("wal_end", 32)))
                         == str(previous.get("wal_guard") or "")
                 )
-                tmp_path = out_path.with_name(
-                    out_path.name + f".building.{os.getpid()}.{threading.get_ident()}"
-                )
+                tmp_path: Path | None = None
                 try:
+                    with tempfile.NamedTemporaryFile(
+                        mode="w+b", dir=self._cache_dir,
+                        prefix=f"{out_path.name}.building.", suffix=".tmp",
+                        delete=False,
+                    ) as temporary:
+                        tmp_path = Path(temporary.name)
                     if can_increment:
                         shutil.copyfile(out_path, tmp_path)
                         _, wal_end = self._crypto.decrypt_wal(
@@ -804,10 +808,11 @@ class HardenedPersistentDBCache:
                             )
                 except Exception as exc:
                     changed = self._snapshot(db_path, wal_path) != before
-                    try:
-                        tmp_path.unlink(missing_ok=True)
-                    except OSError:
-                        pass
+                    if tmp_path is not None:
+                        try:
+                            tmp_path.unlink(missing_ok=True)
+                        except OSError:
+                            pass
                     if changed and attempt == 0:
                         previous = None
                         continue
@@ -815,6 +820,8 @@ class HardenedPersistentDBCache:
                         raise CacheSourceChangedError("微信数据库在解密期间持续变化；请稍后重试。") from exc
                     raise CacheIntegrityError("微信解密缓存构建失败；未推进同步游标。") from exc
 
+                if tmp_path is None:
+                    raise CacheIntegrityError("微信解密临时文件未能安全创建。")
                 wal_guard = self._wal_guard(wal_path, int(wal_end))
                 if self._snapshot(db_path, wal_path) != before:
                     try:
@@ -824,7 +831,7 @@ class HardenedPersistentDBCache:
                     if attempt == 0:
                         previous = None
                         continue
-                    raise CacheSourceChangedError("微信数据库在解密期间持续变化；请稍后重试。")
+                    raise CacheSourceChangedError("微信数据库在读取期间持续变化；请稍后重试。")
 
                 try:
                     with tmp_path.open("r+b") as stream:
