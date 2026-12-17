@@ -28,6 +28,16 @@ TRANSIENT_STATUSES = frozenset({
 })
 
 
+def _is_reparse_point(path: Path) -> bool:
+    try:
+        if path.is_symlink():
+            return True
+        is_junction = getattr(path, "is_junction", None)
+        return bool(is_junction and is_junction())
+    except OSError:
+        return True
+
+
 class AttachmentPreviewCache:
     """Cache bounded, redacted attachment previews by file identity."""
 
@@ -53,6 +63,8 @@ class AttachmentPreviewCache:
 
     def _identity(self, path: str | Path, extension: str) -> str:
         file_path = Path(path)
+        if _is_reparse_point(file_path) or _is_reparse_point(file_path.parent):
+            raise ValueError("attachment path cannot be a symbolic link or junction")
         canonical_path = os.path.normcase(os.path.realpath(os.fspath(file_path)))
         details = os.stat(canonical_path)
         if not S_ISREG(details.st_mode):
@@ -73,6 +85,12 @@ class AttachmentPreviewCache:
         return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
 
     def _load(self) -> None:
+        if (
+            _is_reparse_point(self.path)
+            or _is_reparse_point(self.path.parent)
+            or (self.path.exists() and not self.path.is_file())
+        ):
+            return
         try:
             with self.path.open("rb") as stream:
                 raw = stream.read(CACHE_MAX_FILE_BYTES + 1)
@@ -209,6 +227,12 @@ class AttachmentPreviewCache:
     def save(self) -> bool:
         if not self.dirty:
             return True
+        if (
+            _is_reparse_point(self.path)
+            or _is_reparse_point(self.path.parent)
+            or (self.path.exists() and not self.path.is_file())
+        ):
+            return False
         temporary = None
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
