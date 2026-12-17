@@ -64,6 +64,47 @@ class AttachmentPreviewCacheTests(TestCase):
             self.assertEqual(second_cache.hits, 1)
             self.assertEqual(second_cache.parses, 0)
 
+    def test_symlinked_attachment_is_rejected_before_extraction(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            target = root / "real.txt"
+            target.write_text("private target", encoding="utf-8")
+            link = root / "attachment.txt"
+            try:
+                link.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlink creation is unavailable")
+            calls = []
+            cache = AttachmentPreviewCache(
+                root / "cache.json", b"test-secret", seal=_seal, unseal=_unseal
+            )
+            with self.assertRaises(ValueError):
+                cache.get(
+                    link, "txt",
+                    lambda *_: calls.append(1) or {"status": "ok", "text": "unexpected"},
+                    _sanitise,
+                )
+            self.assertEqual(calls, [])
+
+    def test_symlinked_cache_file_is_not_read_or_overwritten(self):
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            target = root / "unrelated.json"
+            original = '{"unrelated":"do not overwrite"}'
+            target.write_text(original, encoding="utf-8")
+            cache_path = root / "cache.json"
+            try:
+                cache_path.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlink creation is unavailable")
+            cache = AttachmentPreviewCache(
+                cache_path, b"test-secret", seal=_seal, unseal=_unseal
+            )
+            self.assertFalse(cache.entries)
+            cache.dirty = True
+            self.assertFalse(cache.save())
+            self.assertEqual(target.read_text(encoding="utf-8"), original)
+
     def test_mtime_change_invalidates_cache(self):
         with TemporaryDirectory() as temp:
             root = Path(temp)
