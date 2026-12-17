@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from pathlib import Path
+from stat import S_ISREG
 import re
 import xml.etree.ElementTree as ET
 
@@ -46,25 +47,60 @@ def _xml_root(content: str):
         return None
 
 
-def _exact_local_file(db_storage_dir: str, sent_ts: int, filename: str) -> Path | None:
-    """只按 YYYY-MM/精确文件名定位，不模糊匹配其他文件。"""
+def _is_reparse_point(path: Path) -> bool:
+    try:
+        if path.is_symlink():
+            return True
+        is_junction = getattr(path, "is_junction", None)
+        return bool(is_junction and is_junction())
+    except OSError:
+        return True
+
+
+def _exact_local_file(db_storage_dir: str, sent_ts: int, filename: str, *,
+                      expected_size: int | None = None) -> Path | None:
+    """只在发送月和次月查找文件名精确匹配且大小相符的唯一文件。"""
     if not db_storage_dir or not filename or len(filename) > MAX_FILE_NAME_CHARS:
         return None
-    if filename in (".", "..") or "/" in filename or "\\" in filename:
+    if (
+        filename in (".", "..")
+        or "/" in filename
+        or "\\" in filename
+        or ":" in filename
+        or CONTROL_CHARS.search(filename)
+    ):
         return None
     try:
+        db_storage = Path(db_storage_dir).expanduser()
+        account_root = db_storage.parent
+        if _is_reparse_point(db_storage) or _is_reparse_point(account_root):
+            return None
         sent_date = datetime.fromtimestamp(int(sent_ts))
         year, month = sent_date.year, sent_date.month
         next_month = f"{year + 1:04d}-01" if month == 12 else f"{year:04d}-{month + 1:02d}"
+        matches = set()
         for month_name in (sent_date.strftime("%Y-%m"), next_month):
-            base = (Path(db_storage_dir).parent / "msg" / "file" / month_name).resolve()
+            base_path = account_root / "msg" / "file" / month_name
+            if any(
+                _is_reparse_point(part)
+                for part in (account_root / "msg", account_root / "msg" / "file", base_path)
+            ):
+                continue
+            candidate_path = base_path / filename
+            if _is_reparse_point(candidate_path):
+                continue
             try:
-                candidate = (base / filename).resolve(strict=True)
+                base = base_path.resolve(strict=True)
+                candidate = candidate_path.resolve(strict=True)
+                if candidate.parent != base:
+                    continue
+                info = candidate.stat()
             except FileNotFoundError:
                 continue
-            if candidate.parent == base and candidate.is_file():
-                return candidate
-        return None
+            if not S_ISREG(info.st_mode) or (expected_size is not None and info.st_size != expected_size):
+                continue
+            matches.add(candidate)
+        return matches.pop() if len(matches) == 1 else None
     except (OSError, ValueError, TypeError):
         return None
 
@@ -103,7 +139,9 @@ def parse_app_message(
     raw_size = _clean(attach.findtext("totallen") if attach is not None else "", 24)
     try:
         size_bytes = int(raw_size) if raw_size else None
-        if size_bytes is not None and not 0 <= size_bytes <= 2**53:
+        # WeChat may report totallen=0 when the attachment size is unknown.
+        # Do not let that placeholder reject an otherwise exact local file.
+        if size_bytes is not None and not 0 < size_bytes <= 2**53:
             size_bytes = None
     except ValueError:
         size_bytes = None
@@ -137,25 +175,21 @@ def parse_app_message(
         }
 
     if app_type == 6:
-        if not title:
+        filename = appmsg.findtext("title") or ""
+        if not filename.strip() or len(filename) > MAX_FILE_NAME_CHARS or CONTROL_CHARS.search(filename):
             return None
-        local_file = _exact_local_file(db_storage_dir, sent_ts, title)
         if not file_ext:
-            file_ext = Path(title).suffix.lstrip(".").lower()
+            file_ext = Path(filename).suffix.lstrip(".").lower()
         if not re.fullmatch(r"[A-Za-z0-9]{1,12}", file_ext or ""):
             file_ext = ""
-        if size_bytes is None and local_file is not None:
-            try:
-                size_bytes = local_file.stat().st_size
-            except OSError:
-                size_bytes = None
-        return {
+        card = {
             "kind": "file",
-            "name": title,
+            "name": filename,
             "extension": file_ext.lower(),
             "sizeBytes": size_bytes,
-            "localAvailable": local_file is not None,
+            "localAvailable": False,
         }
+        return enrich_local_attachment(card, db_storage_dir, sent_ts) if db_storage_dir else card
 
     if app_type in (5, 33, 36, 44):
         raw_url = _clean(appmsg.findtext("url"), 2048)
@@ -172,6 +206,32 @@ def parse_app_message(
         }
     return None
 
-def resolve_exact_local_file(db_dir: str, sent_ts: int, filename: str) -> Path | None:
-    """Expose the same exact-path resolver for local-only text extraction."""
-    return _exact_local_file(db_dir, sent_ts, filename)
+def resolve_exact_local_file(db_dir: str, sent_ts: int, filename: str, *,
+                             expected_size: int | None = None) -> Path | None:
+    """Resolve a unique local attachment without downloading the file."""
+    return _exact_local_file(db_dir, sent_ts, filename, expected_size=expected_size)
+
+
+def enrich_local_attachment(attachment: dict, db_dir: str, sent_ts: int, *, preview=None) -> dict:
+    """Fill local-only availability and optional preview without exporting the path."""
+    result = dict(attachment)
+    local_file = resolve_exact_local_file(db_dir, sent_ts, result["name"], expected_size=result.get("sizeBytes"))
+    result["localAvailable"] = local_file is not None
+    if local_file is not None and result.get("sizeBytes") is None:
+        try:
+            result["sizeBytes"] = local_file.stat().st_size
+        except OSError:
+            pass
+    if preview is not None:
+        result["textStatus"] = "local_missing"
+        if local_file is not None:
+            try:
+                extracted = preview(local_file, result.get("extension", ""))
+            except (OSError, ValueError, RuntimeError):
+                # An optional preview cannot replace or abort the file card.
+                result["textStatus"] = "read_error"
+            else:
+                result["textStatus"] = extracted["status"]
+                if extracted.get("text"):
+                    result["textPreview"] = extracted["text"]
+    return result
