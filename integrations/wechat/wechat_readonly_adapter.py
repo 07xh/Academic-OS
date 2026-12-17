@@ -85,7 +85,8 @@ def _state_root() -> Path:
     return Path.home() / ".local" / "share" / "academic-os" / "wechat-readonly"
 
 
-def _secure_directory(path: Path, *, recursive: bool = True) -> None:
+def _secure_directory(path: Path) -> None:
+    """Protect a cache directory and let its inheritable ACL secure existing/new children."""
     if _is_reparse_point(path) or any(_is_reparse_point(parent) for parent in path.parents):
         raise ReaderSetupError("微信本地缓存目录路径不能经过符号链接或目录联接。")
     path.mkdir(parents=True, exist_ok=True)
@@ -98,12 +99,14 @@ def _secure_directory(path: Path, *, recursive: bool = True) -> None:
             ).stdout.strip()
             if not identity:
                 raise RuntimeError("Windows 当前用户身份不可用")
+            # Do not use /T here. (OI)(CI) are directory inheritance flags;
+            # applying them recursively also targets files and can strip their
+            # effective read ACLs. Updating each protected directory lets its
+            # inherited ACEs propagate to existing and future children.
             command = [
                 "icacls", str(path), "/inheritance:r", "/grant:r",
                 f"{identity}:(OI)(CI)F", "SYSTEM:(OI)(CI)F",
             ]
-            if recursive:
-                command.extend(["/T", "/C"])
             result = subprocess.run(
                 command, capture_output=True, text=True, timeout=30
             )
@@ -915,14 +918,14 @@ class WeChatReadonlyAdapter:
         account_id, account_dir, account_count = _select_account(self.crypto)
         _validate_legacy_account_binding(account_dir, account_count)
         root = _state_root()
-        _secure_directory(root, recursive=False)
+        _secure_directory(root)
         with exclusive_process_lock(root / ".account-pin.lock"):
             _pin_account(root, account_id)
         accounts_root = root / "accounts"
         accounts_root.mkdir(parents=True, exist_ok=True)
         if _is_reparse_point(accounts_root):
             raise ReaderSetupError("微信账号缓存父目录不能是符号链接。")
-        _secure_directory(accounts_root, recursive=False)
+        _secure_directory(accounts_root)
         state_dir = accounts_root / _account_slug(account_dir.name)
         state_dir.mkdir(parents=True, exist_ok=True)
         if _is_reparse_point(state_dir):
