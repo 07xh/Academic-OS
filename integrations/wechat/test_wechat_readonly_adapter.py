@@ -104,6 +104,7 @@ class LegacyAccountBindingTests(unittest.TestCase):
                 json.dumps({"db_dir": str(old / "db_storage")}),
                 encoding="utf-8",
             )
+            (legacy / "xiaoxu-sync-state.json").write_text("{}", encoding="utf-8")
             with patch("wechat_readonly_adapter.Path.home", return_value=home):
                 with self.assertRaisesRegex(ReaderSetupError, "另一个账号"):
                     _validate_legacy_account_binding(selected, 2)
@@ -126,11 +127,28 @@ class LegacyAccountBindingTests(unittest.TestCase):
             legacy = home / ".wechat-cli"
             legacy.mkdir()
             (legacy / "config.json").write_text("{}", encoding="utf-8")
+            (legacy / "xiaoxu-sync-state.json").write_text("{}", encoding="utf-8")
             account = home / "wxid_a"
             (account / "db_storage").mkdir(parents=True)
             with patch("wechat_readonly_adapter.Path.home", return_value=home):
-                with self.assertRaisesRegex(ReaderSetupError, "多个微信账号"):
+                with self.assertRaisesRegex(ReaderSetupError, "共享任务游标"):
                     _validate_legacy_account_binding(account, 2)
+
+
+    def test_stale_legacy_config_does_not_block_new_account_without_shared_cursor(self):
+        with TemporaryDirectory() as temp:
+            home = Path(temp)
+            legacy = home / ".wechat-cli"
+            legacy.mkdir()
+            old = home / "wxid_old" / "db_storage"
+            old.mkdir(parents=True)
+            selected = home / "wxid_new"
+            (selected / "db_storage").mkdir(parents=True)
+            (legacy / "config.json").write_text(
+                json.dumps({"db_dir": str(old)}), encoding="utf-8"
+            )
+            with patch("wechat_readonly_adapter.Path.home", return_value=home):
+                _validate_legacy_account_binding(selected, 2)
 
 
 class UpstreamPinTests(unittest.TestCase):
