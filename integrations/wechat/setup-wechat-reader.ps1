@@ -40,15 +40,56 @@ $expectedGitBlobs = @{
 }
 
 
+function Test-NoReparsePoint([string]$Path) {
+  if (!(Test-Path -LiteralPath $Path)) { return $false }
+  $item = Get-Item -LiteralPath $Path -Force
+  return (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -eq 0)
+}
+
+function Test-PinnedSource([string]$Root) {
+  $server = Join-Path $Root "server"
+  if (!(Test-Path -LiteralPath $Root -PathType Container) -or
+      !(Test-NoReparsePoint $Root) -or
+      !(Test-Path -LiteralPath $server -PathType Container) -or
+      !(Test-NoReparsePoint $server)) {
+    return $false
+  }
+  foreach ($relativePath in $expectedGitBlobs.Keys) {
+    $filePath = Join-Path $Root ($relativePath -replace "/", "\")
+    if (!(Test-Path -LiteralPath $filePath -PathType Leaf) -or
+        !(Test-NoReparsePoint $filePath)) {
+      return $false
+    }
+    if ((Get-GitBlobSha1 $filePath) -ne $expectedGitBlobs[$relativePath]) {
+      return $false
+    }
+  }
+  return $true
+}
+
+
 if (!(Test-Path -LiteralPath $Python -PathType Leaf)) {
   throw "未找到 Python 3.12 虚拟环境：$Python"
 }
 if (!(Test-Path -LiteralPath $requirements -PathType Leaf)) {
   throw "未找到固定读取引擎依赖清单。"
 }
-$markerValid = (Test-Path -LiteralPath $marker -PathType Leaf) -and
-    ((Get-Content -LiteralPath $marker -Raw -ErrorAction SilentlyContinue).Trim() -eq $commit)
-if (!(Test-Path -LiteralPath $serverDir -PathType Container) -or !$markerValid -or
+if (Test-Path -LiteralPath $vendorRoot) {
+  if (!(Test-NoReparsePoint $vendorRoot)) {
+    throw "本机 vendor 根目录不能是符号链接或目录联接。"
+  }
+}
+if (Test-Path -LiteralPath $destination) {
+  if (!(Test-NoReparsePoint $destination)) {
+    throw "固定读取引擎目录不能是符号链接或目录联接。"
+  }
+}
+$markerValid = $false
+if ((Test-Path -LiteralPath $marker -PathType Leaf) -and (Test-NoReparsePoint $marker)) {
+  $markerValid = ((Get-Content -LiteralPath $marker -Raw -ErrorAction SilentlyContinue).Trim() -eq $commit)
+}
+$installedSourceValid = Test-PinnedSource $destination
+if (!(Test-Path -LiteralPath $serverDir -PathType Container) -or !$markerValid -or !$installedSourceValid -or
     @($required | Where-Object { !(Test-Path -LiteralPath (Join-Path $serverDir $_) -PathType Leaf) }).Count -gt 0) {
   New-Item -ItemType Directory -Path $vendorRoot -Force | Out-Null
   $tempRoot = Join-Path $env:TEMP ("wechat-readonly-" + [guid]::NewGuid().ToString("N"))
@@ -83,6 +124,9 @@ if (!(Test-Path -LiteralPath $serverDir -PathType Container) -or !$markerValid -
     }
     Move-Item -LiteralPath $sourceRoot -Destination $destination
     Set-Content -LiteralPath (Join-Path $destination "UPSTREAM_COMMIT.txt") -Value $commit -Encoding ASCII
+    if (!(Test-PinnedSource $destination)) {
+      throw "固定微信读取引擎安装后完整性校验失败。"
+    }
   } finally {
     if (Test-Path -LiteralPath $tempRoot) {
       Remove-Item -LiteralPath $tempRoot -Recurse -Force
