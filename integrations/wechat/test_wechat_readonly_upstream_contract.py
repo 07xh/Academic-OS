@@ -100,7 +100,7 @@ class PinnedUpstreamContractTests(unittest.TestCase):
             table = "Msg_" + hashlib.md5(chat_id.encode("utf-8")).hexdigest()
             sent = 1_798_000_000
             synthetic_cache_dir = state_dir / "db_cache"
-            synthetic_cache_dir.mkdir()
+            synthetic_cache_dir.mkdir(parents=True)
             contact_db = synthetic_cache_dir / "synthetic-contact.db"
             message_db = synthetic_cache_dir / "synthetic-message.db"
 
