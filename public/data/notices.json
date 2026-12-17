@@ -2,48 +2,55 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-12-16T19:56:32.257Z",
+  "lastSuccessAt": "2026-12-17T08:30:31.044Z",
   "sources": [
     {
       "id": "jwc",
       "name": "教务处通知",
-      "status": "ok",
+      "status": "error",
       "lastSuccessAt": "2026-12-16T19:56:32.257Z",
       "count": 8
     },
     {
       "id": "school",
       "name": "学校通知",
-      "status": "ok",
+      "status": "error",
       "lastSuccessAt": "2026-12-16T19:56:32.257Z",
       "count": 8
     },
     {
       "id": "student",
       "name": "学生工作处",
-      "status": "ok",
+      "status": "error",
       "lastSuccessAt": "2026-12-16T19:56:32.257Z",
       "count": 20
+    },
+    {
+      "id": "jwc-api",
+      "name": "教务处公开公告（代理兜底）",
+      "status": "ok",
+      "lastSuccessAt": "2026-12-17T08:30:31.044Z",
+      "count": 28
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-16T19:56:32.257Z",
+      "lastSuccessAt": "2026-12-17T08:30:31.044Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-16T19:56:32.257Z",
+      "lastSuccessAt": "2026-12-17T08:30:31.044Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-16T19:56:32.257Z",
+      "lastSuccessAt": "2026-12-17T08:30:31.044Z",
       "count": 10
     }
   ],
@@ -286,6 +293,15 @@
       "id": "ncwu-28b8cc24a9336464",
       "title": "关于举办第六届高校电气电子工程创新大赛的通知",
       "url": "https://www2.ncwu.edu.cn/gcxlzx/info/1027/2219.htm",
+      "date": null,
+      "sourceId": "gcxlzx",
+      "sourceName": "工程实践与创新中心通知",
+      "category": "校园"
+    },
+    {
+      "id": "ncwu-d4262532bbc57a72",
+      "title": "关于开展2026年创新创业实践学分系统集中导入并赋分的通知（第三批）",
+      "url": "https://www2.ncwu.edu.cn/gcxlzx/info/1027/2222.htm",
       "date": null,
       "sourceId": "gcxlzx",
       "sourceName": "工程实践与创新中心通知",
@@ -727,6 +743,15 @@
       "id": "ncwu-edeb95896b79f9ee",
       "title": "关于召开水利水电工程、农业水利工程、土木工程专业认证专家组现场考查专家见面会的通知 12-15",
       "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3040.htm",
+      "date": null,
+      "sourceId": "jwc-api",
+      "sourceName": "教务处公开公告（校序官方网页代理）",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-4223daa4fad8bf60",
+      "title": "关于召开水利水电工程、农业水利工程、土木工程专业认证专家组现场考查意见反馈会的通知 12-17",
+      "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3041.htm",
       "date": null,
       "sourceId": "jwc-api",
       "sourceName": "教务处公开公告（校序官方网页代理）",
