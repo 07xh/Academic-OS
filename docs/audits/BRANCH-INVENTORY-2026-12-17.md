@@ -65,9 +65,9 @@ GitHub API 分页读取了 6 页分支（前 5 页各 100 条，第 6 页 59 条
 
 ## 分支保护
 
-当前分支列表中所有 refs 的 `protected` 均为 `false`，包括 `main`。这意味着仓库没有通过 GitHub branch protection / ruleset 强制要求 PR、CI 或禁止 force-push 的保护层。
+当前分支列表中所有 refs 的 `protected` 均为 `false`，包括 `main`；仓库 Rulesets API 返回空列表。直接读取 `main` branch-protection 详情时，当前 GitHub 集成收到 403，因此不能从本次连接完整确认是否存在旧式 branch protection 规则。
 
-建议由仓库所有者单独评估为 `main` 启用保护规则（至少要求 PR、DORM OS CI 与 WeChat/TickTick CI 通过，并禁止直接 force-push）。本次不擅自修改规则，以免影响现有自动化与发布流程。
+建议由仓库所有者单独核实并评估为 `main` 启用保护规则（至少要求 PR、DORM OS CI 与 WeChat/TickTick CI 通过，并禁止直接 force-push）。本次不擅自修改规则，以免影响现有自动化与发布流程。
 
 ## 后续安全清理流程
 
