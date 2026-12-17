@@ -29,6 +29,21 @@ GitHub API 分页读取了 6 页分支（前 5 页各 100 条，第 6 页 59 条
 
 以上分类存在 API 快照时间差；未匹配不等于无用，也不等于可删除。
 
+## 可审查的删除候选（不是删除授权）
+
+在 559 个分支 refs 中，筛出 **321 个 Git 层面的删除候选**，同时满足：
+
+- 当前分支 HEAD 与一个已合并到 `main` 的 PR head SHA 完全相同；
+- 该 PR 的 base 是 `main`；
+- 分支不是任何开放 PR 的 head，也不是任何开放 PR 的 base；
+- 分支名不含 backup/archive/apk/release/qa/ci/snapshot/old/legacy/temp/tmp 等保留提示。
+
+其中 38 个分支名含 `ticktick` 或 `wechat`，先作为当前维护范围的历史引用保留审查，不建议优先删除；其余 283 个也只是候选，不代表用户已批准删除。
+
+完整逐分支清单：[`BRANCH-DELETE-CANDIDATES-2026-12-17.csv`](./BRANCH-DELETE-CANDIDATES-2026-12-17.csv)。每行包含分支名、HEAD SHA、已合并 PR 编号、合并时间和范围提示。该 CSV 是审查清单，不是自动删除脚本。
+
+即使 HEAD 已合并到 main，分支仍可能是用户有意保留的功能快照、历史回滚点或复现入口；删除前仍须逐项确认。
+
 ## 需要保留的分支类型
 
 1. **显式备份与归档**：例如 `archive/pre-trim-2026-12-14`、`backup/android-r35-before-upstream-rebase`、`backup/android-ui-before-reset-20261125`。这些分支应先保留，不能按“无 PR”删除。
