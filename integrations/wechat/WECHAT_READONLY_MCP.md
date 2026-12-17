@@ -8,6 +8,7 @@ Academic-OS 复用 [wechat-readonly-mcp](https://github.com/Sereneoned/wechat-re
 - 固定提交：cebb358dd78c089e8a392f449844f28eafcce363
 - 固定源码目录：%LOCALAPPDATA%\Academic-OS\vendor\wechat-readonly-mcp-cebb358dd78c\server
 - 上游许可证：MIT（随固定源码包保留）
+- 核心运行依赖固定：`pycryptodome==4.8.0`、`zstandard==0.26.0`
 
 只下载固定提交，不跟随上游 main 自动更新。升级时必须先审查上游变更、更新提交锁定值并通过本仓库测试。
 
@@ -36,6 +37,14 @@ Academic-OS 复用 [wechat-readonly-mcp](https://github.com/Sereneoned/wechat-re
     .\run.ps1 preview
 
 可以检查本机 xwechat_files 账号目录；不要把账号标识写入云端配置。切换到另一个账号目前不支持直接修改环境变量，因为任务游标仍是共享状态；必须先设计并执行独立游标迁移，不能直接删除绑定文件或复用旧游标。若账号目录不唯一或无法读取，采集器保留原游标。
+
+## 首次密钥发现行为（Windows）
+
+`reader-setup` 只下载固定源码并安装依赖，不会扫描微信账号、提取密钥或读取聊天内容。
+
+首次运行 `preview`、`audit` 或 `sync` 时，如果所选账号没有有效的本地 `all_keys.json`，且无法从路径匹配的旧版配置安全迁移密钥，上游固定引擎会发现 `Weixin.exe` 进程，并使用 `OpenProcess(0x0410)`（`PROCESS_QUERY_INFORMATION | PROCESS_VM_READ`）、`VirtualQueryEx` 和 `ReadProcessMemory` 读取进程内存中的数据库密钥材料，再用数据库页头校验候选密钥。
+
+这是只读进程内存访问，不是代码注入。当前固定提交的 Windows 路径未调用 `WriteProcessMemory`、`CreateRemoteThread`、`VirtualAllocEx` 或 `NtWriteVirtualMemory`。成功提取的密钥只写入账号隔离目录中的 `all_keys.json`；该目录 ACL 限制为当前 Windows 用户和 SYSTEM。若有效密钥文件已存在，则直接复用，不需要重新扫描进程。
 
 ## 本地持久化缓存
 
