@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import sqlite3
 import struct
+import subprocess
 import threading
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -163,7 +164,20 @@ class DirectorySecurityTests(unittest.TestCase):
 
             _secure_directory(directory)
 
-            self.assertEqual(secret_file.read_text(encoding="utf-8"), '{"synthetic":"value"}')
+            try:
+                actual = secret_file.read_text(encoding="utf-8")
+            except PermissionError:
+                if os.name == "nt":
+                    print("ACL diagnostic whoami:", subprocess.run(
+                        ["whoami"], capture_output=True, text=True, check=False
+                    ).stdout.strip())
+                    for target in (directory, secret_file):
+                        result = subprocess.run(
+                            ["icacls", str(target)], capture_output=True, text=True, check=False
+                        )
+                        print(f"ACL diagnostic {target.name}: {result.stdout.strip()} {result.stderr.strip()}")
+                raise
+            self.assertEqual(actual, '{"synthetic":"value"}')
 
     def test_new_sensitive_file_inherits_hardened_directory_access(self):
         with TemporaryDirectory() as temp:
