@@ -1,5 +1,6 @@
 """纯合成数据测试微信链接卡片和文件元数据解析。"""
 from datetime import datetime
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -145,6 +146,57 @@ class MessageEnrichmentTests(unittest.TestCase):
             self.assertTrue(result["localAvailable"])
             self.assertNotIn("localPath", result)
             self.assertNotIn(str(temp), str(result))
+
+    def test_reject_symlinked_attachment_file_even_when_target_is_inside_folder(self):
+        with TemporaryDirectory() as temp:
+            db_storage_dir = Path(temp) / "db_storage"
+            db_storage_dir.mkdir(parents=True)
+            month = datetime.fromtimestamp(self.ts).strftime("%Y-%m")
+            file_dir = db_storage_dir.parent / "msg" / "file" / month
+            file_dir.mkdir(parents=True)
+            target = file_dir / "different-file.txt"
+            target.write_text("not the named attachment", encoding="utf-8")
+            link = file_dir / "报告.txt"
+            try:
+                link.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlink creation is unavailable")
+            result = parse_app_message(
+                "<msg><appmsg><title>报告.txt</title><type>6</type></appmsg></msg>",
+                49, self.ts, str(db_storage_dir),
+            )
+            self.assertFalse(result["localAvailable"])
+
+    def test_reject_symlinked_month_directory(self):
+        with TemporaryDirectory() as temp:
+            db_storage_dir = Path(temp) / "db_storage"
+            db_storage_dir.mkdir(parents=True)
+            month = datetime.fromtimestamp(self.ts).strftime("%Y-%m")
+            file_root = db_storage_dir.parent / "msg" / "file"
+            file_root.mkdir(parents=True)
+            outside = Path(temp) / "outside"
+            outside.mkdir()
+            (outside / "报告.txt").write_text("outside account storage", encoding="utf-8")
+            month_link = file_root / month
+            try:
+                month_link.symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlink creation is unavailable")
+            result = parse_app_message(
+                "<msg><appmsg><title>报告.txt</title><type>6</type></appmsg></msg>",
+                49, self.ts, str(db_storage_dir),
+            )
+            self.assertFalse(result["localAvailable"])
+
+    def test_reject_windows_alternate_data_stream_filename(self):
+        with TemporaryDirectory() as temp:
+            db_storage_dir = Path(temp) / "db_storage"
+            db_storage_dir.mkdir(parents=True)
+            result = parse_app_message(
+                "<msg><appmsg><title>报告.txt:secret</title><type>6</type></appmsg></msg>",
+                49, self.ts, str(db_storage_dir),
+            )
+            self.assertFalse(result["localAvailable"])
 
     def test_reject_file_path_traversal(self):
         with TemporaryDirectory() as temp:
