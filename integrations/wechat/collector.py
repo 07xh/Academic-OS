@@ -33,7 +33,7 @@ import urllib.request
 from http_utils import NoRedirect
 from attachment_cache import AttachmentPreviewCache
 from attachment_text import extract_attachment_text
-from message_enrichment import parse_app_message, resolve_exact_local_file, redact_media_markup
+from message_enrichment import enrich_local_attachment, parse_app_message, redact_media_markup
 from task_subject import normalize_task_subject
 
 CHINA = timezone(timedelta(hours=8))
@@ -1296,7 +1296,7 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                                         yield {**common, "kind": "text", "text": body}
                                         continue
                                     parsed = parse_app_message(
-                                        body, local_type, int(ts), app.db_dir, extract_https_links
+                                        body, local_type, int(ts), link_extractor=extract_https_links
                                     )
                                     if not parsed:
                                         continue
@@ -1333,22 +1333,13 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
                                         }
                                     elif parsed["kind"] == "file":
                                         raw_filename = parsed.get("name", "")
-                                        local_file = resolve_exact_local_file(
-                                            app.db_dir, int(ts), raw_filename
-                                        )
-                                        parsed["localAvailable"] = local_file is not None
-                                        if local_file is not None:
-                                            extracted = attachment_cache.get(
-                                                local_file,
-                                                parsed.get("extension", ""),
-                                                extract_attachment_text,
+                                        parsed = enrich_local_attachment(
+                                            parsed, app.db_dir, int(ts),
+                                            preview=lambda path, extension: attachment_cache.get(
+                                                path, extension, extract_attachment_text,
                                                 lambda value: redact_message(value, 320),
-                                            )
-                                            parsed["textStatus"] = extracted["status"]
-                                            if extracted.get("text"):
-                                                parsed["textPreview"] = extracted["text"]
-                                        else:
-                                            parsed["textStatus"] = "local_missing"
+                                            ),
+                                        )
                                         parsed["name"] = redact_message(raw_filename, 180)
                                         yield {**common, "kind": "file", "attachment": parsed}
                                     else:
