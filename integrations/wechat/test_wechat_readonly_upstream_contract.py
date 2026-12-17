@@ -148,7 +148,7 @@ class PinnedUpstreamContractTests(unittest.TestCase):
                 patch.dict(
                     os.environ,
                     {
-                        "WECHAT_READONLY_SOURCE_DIR": source_dir,
+                        "WECHAT_READONLY_SOURCE_DIR": str(source_dir),
                         "WECHAT_ACCOUNT": "",
                     },
                     clear=False,
