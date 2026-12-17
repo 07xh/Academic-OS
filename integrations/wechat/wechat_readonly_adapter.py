@@ -689,18 +689,23 @@ class HardenedPersistentDBCache:
             "schema": "academic-os-wechat-cache-v1",
             "entries": self._meta,
         }
-        tmp = self._meta_file.with_name(self._meta_file.name + f".{os.getpid()}.{threading.get_ident()}.tmp")
+        tmp: Path | None = None
         try:
-            with tmp.open("w", encoding="utf-8") as stream:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=self._cache_dir,
+                prefix=f"{self._meta_file.name}.", suffix=".tmp", delete=False,
+            ) as stream:
+                tmp = Path(stream.name)
                 json.dump(payload, stream, ensure_ascii=False, separators=(",", ":"))
                 stream.flush()
                 os.fsync(stream.fileno())
             os.replace(tmp, self._meta_file)
         finally:
-            try:
-                tmp.unlink(missing_ok=True)
-            except OSError:
-                pass
+            if tmp is not None:
+                try:
+                    tmp.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     def _wal_guard(self, wal_path: Path, end_offset: int) -> str:
         if end_offset <= 0 or not wal_path.is_file():
