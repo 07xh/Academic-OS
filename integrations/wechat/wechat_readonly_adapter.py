@@ -451,7 +451,7 @@ def _migrate_legacy_keys(state_dir: Path, account_dir: Path, crypto) -> bool:
 def _pin_account(root: Path, account_id: str) -> None:
     """Bind the existing shared cursor store to one local WeChat account."""
     pin_path = root / "active_account.json"
-    if pin_path.is_symlink() or (pin_path.exists() and not pin_path.is_file()):
+    if _is_reparse_point(pin_path) or (pin_path.exists() and not pin_path.is_file()):
         raise ReaderSetupError("本机微信账号绑定文件必须是普通文件。")
     if pin_path.exists():
         try:
@@ -556,9 +556,15 @@ class HardenedPersistentDBCache:
     def __init__(self, all_keys: dict[str, Any], db_dir: str | Path,
                  cache_dir: str | Path, crypto) -> None:
         self._all_keys = all_keys or {}
-        self._db_dir = Path(db_dir).resolve()
-        self._cache_dir = Path(cache_dir).resolve()
+        raw_db_dir = Path(db_dir)
+        raw_cache_dir = Path(cache_dir)
+        if _is_reparse_point(raw_db_dir) or _is_reparse_point(raw_cache_dir):
+            raise CacheIntegrityError("微信数据库或解密缓存目录不能是符号链接或目录联接。")
+        self._db_dir = raw_db_dir.resolve()
+        self._cache_dir = raw_cache_dir.resolve()
         self._cache_dir.mkdir(parents=True, exist_ok=True)
+        if _is_reparse_point(self._cache_dir):
+            raise CacheIntegrityError("微信解密缓存目录不能是符号链接或目录联接。")
         self._meta_file = self._cache_dir / "_academic_os_mtimes.json"
         self._crypto = crypto
         self._lock = threading.RLock()
@@ -665,7 +671,7 @@ class HardenedPersistentDBCache:
             expected = self._cache_path(key)
             if os.path.normcase(os.path.abspath(entry["path"])) != os.path.normcase(os.path.abspath(expected)):
                 continue
-            if expected.is_symlink():
+            if _is_reparse_point(expected):
                 continue
             self._meta[key] = entry
 
