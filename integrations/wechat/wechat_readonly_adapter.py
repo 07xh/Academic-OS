@@ -50,6 +50,16 @@ def _git_blob_sha1(path: Path) -> str:
     return hashlib.sha1(header + data).hexdigest()
 
 
+def _is_reparse_point(path: Path) -> bool:
+    try:
+        if path.is_symlink():
+            return True
+        is_junction = getattr(path, "is_junction", None)
+        return bool(is_junction and is_junction())
+    except OSError:
+        return True
+
+
 class ReaderSetupError(RuntimeError):
     """The pinned local reader or a unique WeChat account is unavailable."""
 
@@ -76,9 +86,11 @@ def _state_root() -> Path:
 
 
 def _secure_directory(path: Path, *, recursive: bool = True) -> None:
+    if _is_reparse_point(path) or any(_is_reparse_point(parent) for parent in path.parents):
+        raise ReaderSetupError("微信本地缓存目录路径不能经过符号链接或目录联接。")
     path.mkdir(parents=True, exist_ok=True)
-    if path.is_symlink():
-        raise ReaderSetupError("微信本地缓存目录不能是符号链接。")
+    if _is_reparse_point(path):
+        raise ReaderSetupError("微信本地缓存目录不能是符号链接或目录联接。")
     if os.name == "nt":
         try:
             identity = subprocess.run(
@@ -112,8 +124,10 @@ def _secure_directory(path: Path, *, recursive: bool = True) -> None:
 def exclusive_process_lock(path: str | Path):
     """Cross-process, non-blocking account lock; the lock file is never deleted."""
     lock_path = Path(path)
+    if _is_reparse_point(lock_path.parent):
+        raise ReaderSetupError("微信读取进程锁父目录不能是符号链接或目录联接。")
     lock_path.parent.mkdir(parents=True, exist_ok=True)
-    if lock_path.is_symlink() or (lock_path.exists() and not lock_path.is_file()):
+    if _is_reparse_point(lock_path) or (lock_path.exists() and not lock_path.is_file()):
         raise ReaderSetupError("微信读取进程锁路径无效；拒绝绕过并发保护。")
     with lock_path.open("a+b") as stream:
         if os.name == "nt":
@@ -159,17 +173,18 @@ def _load_reader_modules():
     try:
         marker_valid = (
             marker.is_file()
-            and not marker.is_symlink()
+            and not _is_reparse_point(marker)
             and marker.read_text(encoding="ascii").strip() == UPSTREAM_COMMIT
         )
     except (OSError, UnicodeDecodeError):
         marker_valid = False
     if (
         not server_dir.is_dir()
-        or server_dir.is_symlink()
+        or _is_reparse_point(server_dir)
+        or _is_reparse_point(server_dir.parent)
         or server_dir.parent.name != expected_dir
         or not marker_valid
-        or any(not (server_dir / name).is_file() or (server_dir / name).is_symlink() for name in required)
+        or any(not (server_dir / name).is_file() or _is_reparse_point(server_dir / name) for name in required)
     ):
         raise ReaderSetupError("本机 wechat-readonly-mcp 源码版本或文件不匹配；运行 run.ps1 reader-setup 修复。")
 
@@ -178,7 +193,7 @@ def _load_reader_modules():
         source_file = source_root / Path(relative_path)
         try:
             if (
-                source_file.is_symlink()
+                _is_reparse_point(source_file)
                 or not source_file.is_file()
                 or not source_file.resolve().is_relative_to(source_root)
                 or _git_blob_sha1(source_file) != expected_sha
@@ -231,8 +246,8 @@ def _select_account(crypto) -> tuple[str, Path, int]:
     requested = os.environ.get("WECHAT_ACCOUNT", "").strip().casefold()
     if not requested and len(accounts) > 1:
         pin_path = _state_root() / "active_account.json"
-        if pin_path.is_symlink():
-            raise ReaderSetupError("本机微信账号绑定文件不能是符号链接。")
+        if _is_reparse_point(pin_path):
+            raise ReaderSetupError("本机微信账号绑定文件不能是符号链接或目录联接。")
         if pin_path.is_file():
             try:
                 raw = pin_path.read_bytes()
@@ -271,9 +286,9 @@ def _select_account(crypto) -> tuple[str, Path, int]:
     db_storage = account_dir / "db_storage"
     if (
         not account_id
-        or account_dir.is_symlink()
+        or _is_reparse_point(account_dir)
         or not account_dir.is_dir()
-        or db_storage.is_symlink()
+        or _is_reparse_point(db_storage)
         or not db_storage.is_dir()
     ):
         raise ReaderSetupError("选定的微信账号目录不完整；未读取任何消息。")
@@ -285,7 +300,7 @@ def _validate_legacy_account_binding(account_dir: Path, account_count: int) -> N
     legacy_root = Path.home() / ".wechat-cli"
     config_path = legacy_root / "config.json"
     state_path = legacy_root / "xiaoxu-sync-state.json"
-    if legacy_root.is_symlink() or config_path.is_symlink() or state_path.is_symlink():
+    if any(_is_reparse_point(path) for path in (legacy_root, config_path, state_path)):
         raise ReaderSetupError("旧版微信配置或同步游标不能是符号链接；拒绝复用共享状态。")
     if not config_path.is_file():
         if state_path.exists():
@@ -333,14 +348,14 @@ def _account_slug(value: str) -> str:
 def _migrate_legacy_keys(state_dir: Path, account_dir: Path, crypto) -> bool:
     """Copy an existing legacy key map only when its configured DB path matches this account."""
     destination = state_dir / "all_keys.json"
-    if destination.is_symlink():
-        raise ReaderSetupError("新微信账号密钥文件不能是符号链接。")
+    if _is_reparse_point(destination):
+        raise ReaderSetupError("新微信账号密钥文件不能是符号链接或目录联接。")
     if destination.exists():
         return False
 
     legacy_root = Path.home() / ".wechat-cli"
     config_path = legacy_root / "config.json"
-    if legacy_root.is_symlink() or not config_path.is_file() or config_path.is_symlink():
+    if _is_reparse_point(legacy_root) or not config_path.is_file() or _is_reparse_point(config_path):
         return False
     try:
         raw_config = config_path.read_bytes()
@@ -370,7 +385,7 @@ def _migrate_legacy_keys(state_dir: Path, account_dir: Path, crypto) -> bool:
     if not keys_path.is_absolute():
         keys_path = legacy_root / keys_path
     try:
-        if keys_path.is_symlink():
+        if _is_reparse_point(keys_path):
             return False
         keys_path = keys_path.resolve(strict=True)
         if not keys_path.is_relative_to(legacy_root.resolve()) or not keys_path.is_file():
@@ -479,7 +494,7 @@ def _load_legacy_message_key_names(current_db_dir: str | Path) -> dict[str, str]
     """Read only old key-path names so message HMAC identities can survive migration."""
     legacy_root = Path.home() / ".wechat-cli"
     config_path = legacy_root / "config.json"
-    if legacy_root.is_symlink() or config_path.is_symlink():
+    if _is_reparse_point(legacy_root) or _is_reparse_point(config_path):
         return {}
     try:
         raw_config = config_path.read_bytes()
@@ -507,7 +522,7 @@ def _load_legacy_message_key_names(current_db_dir: str | Path) -> dict[str, str]
     if not keys_path.is_absolute():
         keys_path = config_path.parent / keys_path
     try:
-        if keys_path.is_symlink():
+        if _is_reparse_point(keys_path):
             return {}
         keys_path = keys_path.resolve(strict=True)
         if not keys_path.is_relative_to(legacy_root.resolve()):
@@ -572,7 +587,12 @@ class HardenedPersistentDBCache:
         parts = normalized.split("/")
         if normalized.startswith("/") or any(part in ("", ".", "..") for part in parts):
             return None
-        candidate = (self._db_dir.joinpath(*parts)).resolve()
+        candidate_path = self._db_dir
+        for part in parts:
+            candidate_path = candidate_path / part
+            if _is_reparse_point(candidate_path):
+                return None
+        candidate = candidate_path.resolve()
         try:
             if not candidate.is_relative_to(self._db_dir):
                 return None
@@ -598,7 +618,7 @@ class HardenedPersistentDBCache:
         return type(value) is int and 0 <= value <= maximum
 
     def _load_meta(self) -> None:
-        if self._meta_file.is_symlink() or (
+        if _is_reparse_point(self._cache_dir) or _is_reparse_point(self._meta_file) or (
             self._meta_file.exists() and not self._meta_file.is_file()
         ):
             return
@@ -702,10 +722,10 @@ class HardenedPersistentDBCache:
             if db_path is None or not db_path.is_file():
                 return None
             wal_path = Path(str(db_path) + "-wal")
-            if wal_path.is_symlink():
+            if _is_reparse_point(wal_path):
                 raise CacheIntegrityError("微信 WAL 路径不能是符号链接；拒绝读取。")
             out_path = self._cache_path(rel_key)
-            if out_path.is_symlink():
+            if _is_reparse_point(out_path):
                 raise CacheIntegrityError("微信解密缓存路径被替换为符号链接；拒绝读取。")
             previous = self._meta.get(rel_key)
             try:
@@ -873,12 +893,12 @@ class WeChatReadonlyAdapter:
             _pin_account(root, account_id)
         accounts_root = root / "accounts"
         accounts_root.mkdir(parents=True, exist_ok=True)
-        if accounts_root.is_symlink():
+        if _is_reparse_point(accounts_root):
             raise ReaderSetupError("微信账号缓存父目录不能是符号链接。")
         _secure_directory(accounts_root, recursive=False)
         state_dir = accounts_root / _account_slug(account_dir.name)
         state_dir.mkdir(parents=True, exist_ok=True)
-        if state_dir.is_symlink():
+        if _is_reparse_point(state_dir):
             raise ReaderSetupError("微信账号缓存目录不能是符号链接。")
 
         self._lock_context = exclusive_process_lock(state_dir / ".reader.lock")
@@ -891,10 +911,18 @@ class WeChatReadonlyAdapter:
                 account_dir=str(account_dir),
                 account=account_id,
             )
-            state_path = Path(self.store.state_dir).resolve()
-            cache_path = Path(self.store.cache_dir).resolve()
-            store_account = Path(self.store.account_dir).resolve()
-            store_db = Path(self.store.db_dir).resolve()
+            raw_state_path = Path(self.store.state_dir)
+            raw_cache_path = Path(self.store.cache_dir)
+            raw_account_path = Path(self.store.account_dir)
+            raw_db_path = Path(self.store.db_dir)
+            if any(_is_reparse_point(path) for path in (
+                raw_state_path, raw_cache_path, raw_account_path, raw_db_path
+            )):
+                raise ReaderSetupError("上游读取引擎账号或缓存路径不能是符号链接或目录联接。")
+            state_path = raw_state_path.resolve()
+            cache_path = raw_cache_path.resolve()
+            store_account = raw_account_path.resolve()
+            store_db = raw_db_path.resolve()
             if (
                 store_account != account_dir.resolve()
                 or store_db != (account_dir / "db_storage").resolve()
