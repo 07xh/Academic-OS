@@ -112,6 +112,23 @@ def _secure_directory(path: Path) -> None:
             )
             if result.returncode != 0:
                 raise RuntimeError(result.stderr.strip() or result.stdout.strip())
+            # Remove explicit broad-group grants that may have been placed on
+            # pre-existing directories before they were moved into this store.
+            # The current user and SYSTEM already have direct full-control ACEs.
+            remove_broad_grants = [
+                "icacls", str(path), "/remove:g",
+                "*S-1-5-32-544",  # BUILTIN\\Administrators
+                "*S-1-5-32-545",  # BUILTIN\\Users
+                "*S-1-5-11",       # Authenticated Users
+                "*S-1-1-0",        # Everyone
+                "*S-1-3-0",        # CREATOR OWNER
+                "*S-1-3-4",        # OWNER RIGHTS
+            ]
+            removed = subprocess.run(
+                remove_broad_grants, capture_output=True, text=True, timeout=30
+            )
+            if removed.returncode != 0:
+                raise RuntimeError(removed.stderr.strip() or removed.stdout.strip())
         except Exception as exc:
             raise ReaderSetupError(
                 "无法将微信解密缓存 ACL 限制为当前 Windows 用户和 SYSTEM；已停止读取。"
