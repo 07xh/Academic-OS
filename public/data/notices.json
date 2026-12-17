@@ -2,55 +2,48 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-12-17T08:30:31.044Z",
+  "lastSuccessAt": "2026-12-17T16:38:53.691Z",
   "sources": [
     {
       "id": "jwc",
       "name": "教务处通知",
-      "status": "error",
-      "lastSuccessAt": "2026-12-16T19:56:32.257Z",
+      "status": "ok",
+      "lastSuccessAt": "2026-12-17T16:38:53.691Z",
       "count": 8
     },
     {
       "id": "school",
       "name": "学校通知",
-      "status": "error",
-      "lastSuccessAt": "2026-12-16T19:56:32.257Z",
+      "status": "ok",
+      "lastSuccessAt": "2026-12-17T16:38:53.691Z",
       "count": 8
     },
     {
       "id": "student",
       "name": "学生工作处",
-      "status": "error",
-      "lastSuccessAt": "2026-12-16T19:56:32.257Z",
-      "count": 20
-    },
-    {
-      "id": "jwc-api",
-      "name": "教务处公开公告（代理兜底）",
       "status": "ok",
-      "lastSuccessAt": "2026-12-17T08:30:31.044Z",
-      "count": 28
+      "lastSuccessAt": "2026-12-17T16:38:53.691Z",
+      "count": 20
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-17T08:30:31.044Z",
+      "lastSuccessAt": "2026-12-17T16:38:53.691Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-17T08:30:31.044Z",
+      "lastSuccessAt": "2026-12-17T16:38:53.691Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-17T08:30:31.044Z",
+      "lastSuccessAt": "2026-12-17T16:38:53.691Z",
       "count": 10
     }
   ],
@@ -149,6 +142,15 @@
       "id": "ncwu-2b49f17a19801a19",
       "title": "华北水利水电大学电气工程学院海冠“电气梦”专项奖学金评选方案",
       "url": "https://www2.ncwu.edu.cn/dianqi/info/1008/3624.htm",
+      "date": null,
+      "sourceId": "dianqi",
+      "sourceName": "电气工程学院通知",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-7f0d488bd3d8dc8c",
+      "title": "关于举办第六届高校电气电子工程创新大赛河南省赛的通知",
+      "url": "https://www2.ncwu.edu.cn/dianqi/info/1008/3629.htm",
       "date": null,
       "sourceId": "dianqi",
       "sourceName": "电气工程学院通知",
