@@ -2,55 +2,48 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-12-18T16:17:28.192Z",
+  "lastSuccessAt": "2026-12-19T07:58:29.070Z",
   "sources": [
     {
       "id": "jwc",
       "name": "教务处通知",
-      "status": "error",
-      "lastSuccessAt": "2026-12-17T16:38:53.691Z",
+      "status": "ok",
+      "lastSuccessAt": "2026-12-19T07:58:29.070Z",
       "count": 8
     },
     {
       "id": "school",
       "name": "学校通知",
-      "status": "error",
-      "lastSuccessAt": "2026-12-17T16:38:53.691Z",
-      "count": 8
+      "status": "ok",
+      "lastSuccessAt": "2026-12-19T07:58:29.070Z",
+      "count": 7
     },
     {
       "id": "student",
       "name": "学生工作处",
-      "status": "error",
-      "lastSuccessAt": "2026-12-17T16:38:53.691Z",
-      "count": 20
-    },
-    {
-      "id": "jwc-api",
-      "name": "教务处公开公告（代理兜底）",
       "status": "ok",
-      "lastSuccessAt": "2026-12-18T16:17:28.192Z",
-      "count": 28
+      "lastSuccessAt": "2026-12-19T07:58:29.070Z",
+      "count": 20
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-18T16:17:28.192Z",
+      "lastSuccessAt": "2026-12-19T07:58:29.070Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-18T16:17:28.192Z",
+      "lastSuccessAt": "2026-12-19T07:58:29.070Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-18T16:17:28.192Z",
+      "lastSuccessAt": "2026-12-19T07:58:29.070Z",
       "count": 10
     }
   ],
@@ -1091,6 +1084,15 @@
       "category": "校园"
     },
     {
+      "id": "ncwu-6cc26c6f00c54479",
+      "title": "关于召开水利水电工程、农业水利工程、土木工程专业认证专家组现场考查意见反馈会的通知",
+      "url": "https://www.ncwu.edu.cn/info/1063/23700.htm",
+      "date": null,
+      "sourceId": "school",
+      "sourceName": "学校通知",
+      "category": "校园"
+    },
+    {
       "id": "ncwu-e37bb27a76c39d66",
       "title": "关于加强2027年全国硕士研究生招生考试期间学生管理工作的通知",
       "url": "https://www.ncwu.edu.cn/info/1064/23687.htm",
@@ -1652,6 +1654,24 @@
       "id": "ncwu-dbe513882bfdf291",
       "title": "关于启动甘肃会宁地震受灾学生专项临时困难补助及寒假返乡路费资助申请的通知",
       "url": "https://www2.ncwu.edu.cn/xsc/info/1013/4183.htm",
+      "date": null,
+      "sourceId": "student",
+      "sourceName": "学生工作处",
+      "category": "学生事务"
+    },
+    {
+      "id": "ncwu-01802692a6e6bdb6",
+      "title": "关于推荐刘贝贝等39名同志为2026年度“学生管理工作先进个人”的公示",
+      "url": "https://www2.ncwu.edu.cn/xsc/info/1013/4184.htm",
+      "date": null,
+      "sourceId": "student",
+      "sourceName": "学生工作处",
+      "category": "学生事务"
+    },
+    {
+      "id": "ncwu-956433d1d910533c",
+      "title": "关于我校2026年“读懂中国”活动拟表彰名单公示的通知",
+      "url": "https://www2.ncwu.edu.cn/xsc/info/1013/4185.htm",
       "date": null,
       "sourceId": "student",
       "sourceName": "学生工作处",
