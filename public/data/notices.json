@@ -2,7 +2,7 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-12-20T20:07:35.942Z",
+  "lastSuccessAt": "2026-12-21T09:00:06.395Z",
   "sources": [
     {
       "id": "jwc",
@@ -14,43 +14,36 @@
     {
       "id": "school",
       "name": "学校通知",
-      "status": "error",
-      "lastSuccessAt": "2026-12-20T15:42:30.766Z",
+      "status": "ok",
+      "lastSuccessAt": "2026-12-21T09:00:06.395Z",
       "count": 7
     },
     {
       "id": "student",
       "name": "学生工作处",
-      "status": "error",
-      "lastSuccessAt": "2026-12-20T15:42:30.766Z",
-      "count": 20
-    },
-    {
-      "id": "jwc-api",
-      "name": "教务处公开公告（代理兜底）",
       "status": "ok",
-      "lastSuccessAt": "2026-12-20T20:07:35.942Z",
-      "count": 28
+      "lastSuccessAt": "2026-12-21T09:00:06.395Z",
+      "count": 20
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-20T20:07:35.942Z",
+      "lastSuccessAt": "2026-12-21T09:00:06.395Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-20T20:07:35.942Z",
+      "lastSuccessAt": "2026-12-21T09:00:06.395Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-20T20:07:35.942Z",
+      "lastSuccessAt": "2026-12-21T09:00:06.395Z",
       "count": 10
     }
   ],
@@ -158,6 +151,15 @@
       "id": "ncwu-7f0d488bd3d8dc8c",
       "title": "关于举办第六届高校电气电子工程创新大赛河南省赛的通知",
       "url": "https://www2.ncwu.edu.cn/dianqi/info/1008/3629.htm",
+      "date": null,
+      "sourceId": "dianqi",
+      "sourceName": "电气工程学院通知",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-cb83a1aea3c7ea6e",
+      "title": "华北水利水电大学电气工程学院海冠“电气梦”专项奖学金公示",
+      "url": "https://www2.ncwu.edu.cn/dianqi/info/1008/3634.htm",
       "date": null,
       "sourceId": "dianqi",
       "sourceName": "电气工程学院通知",
@@ -1091,6 +1093,15 @@
       "category": "校园"
     },
     {
+      "id": "ncwu-dc1a7ba1bbd80fc1",
+      "title": "关于做好我校2026年度送温暖救助申报工作的通知",
+      "url": "https://www.ncwu.edu.cn/info/1062/23716.htm",
+      "date": null,
+      "sourceId": "school",
+      "sourceName": "学校通知",
+      "category": "校园"
+    },
+    {
       "id": "ncwu-420925de2fff708d",
       "title": "关于召开水利水电工程、农业水利工程、土木工程专业认证专家组现场考查专家见面会的通知",
       "url": "https://www.ncwu.edu.cn/info/1063/23685.htm",
@@ -1238,6 +1249,15 @@
       "id": "ncwu-274c5e6ca363d9a7",
       "title": "关于2026年年终财务决算工作的温馨提示",
       "url": "https://www.ncwu.edu.cn/info/1088/23581.htm",
+      "date": null,
+      "sourceId": "school",
+      "sourceName": "学校通知",
+      "category": "校园"
+    },
+    {
+      "id": "ncwu-162f40982501fea5",
+      "title": "关于2026届硕士、博士研究生学位论文下半年提交通知",
+      "url": "https://www.ncwu.edu.cn/info/1091/23717.htm",
       "date": null,
       "sourceId": "school",
       "sourceName": "学校通知",
