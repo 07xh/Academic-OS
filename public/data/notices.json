@@ -2,7 +2,7 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-12-21T19:50:18.863Z",
+  "lastSuccessAt": "2026-12-22T08:59:25.190Z",
   "sources": [
     {
       "id": "jwc",
@@ -21,29 +21,36 @@
     {
       "id": "student",
       "name": "学生工作处",
-      "status": "ok",
+      "status": "error",
       "lastSuccessAt": "2026-12-21T19:50:18.863Z",
       "count": 20
+    },
+    {
+      "id": "jwc-api",
+      "name": "教务处公开公告（代理兜底）",
+      "status": "ok",
+      "lastSuccessAt": "2026-12-22T08:59:25.190Z",
+      "count": 28
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-21T19:50:18.863Z",
+      "lastSuccessAt": "2026-12-22T08:59:25.190Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-21T19:50:18.863Z",
+      "lastSuccessAt": "2026-12-22T08:59:25.190Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-21T19:50:18.863Z",
+      "lastSuccessAt": "2026-12-22T08:59:25.190Z",
       "count": 10
     }
   ],
@@ -322,6 +329,15 @@
       "id": "ncwu-e3272189e472921a",
       "title": "关于举办2027年华北水利水电大学第五届大学生光电设计竞赛的通知",
       "url": "https://www2.ncwu.edu.cn/gcxlzx/info/1027/2225.htm",
+      "date": null,
+      "sourceId": "gcxlzx",
+      "sourceName": "工程实践与创新中心通知",
+      "category": "校园"
+    },
+    {
+      "id": "ncwu-9d1097a0b5448e97",
+      "title": "关于开展2026年创新创业实践学分系统集中导入并赋分的通知（第四批）",
+      "url": "https://www2.ncwu.edu.cn/gcxlzx/info/1027/2226.htm",
       "date": null,
       "sourceId": "gcxlzx",
       "sourceName": "工程实践与创新中心通知",
@@ -772,6 +788,33 @@
       "id": "ncwu-4223daa4fad8bf60",
       "title": "关于召开水利水电工程、农业水利工程、土木工程专业认证专家组现场考查意见反馈会的通知 12-17",
       "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3041.htm",
+      "date": null,
+      "sourceId": "jwc-api",
+      "sourceName": "教务处公开公告（校序官方网页代理）",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-e44cbab888ba5d94",
+      "title": "关于2026-2027学年第二学期本科生网上选课的通知 12-21",
+      "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3042.htm",
+      "date": null,
+      "sourceId": "jwc-api",
+      "sourceName": "教务处公开公告（校序官方网页代理）",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-b60f0c8ee5331969",
+      "title": "关于进行2026年度教研成果登记及计分的通知 12-21",
+      "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3043.htm",
+      "date": null,
+      "sourceId": "jwc-api",
+      "sourceName": "教务处公开公告（校序官方网页代理）",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-b71309f55394fc17",
+      "title": "关于报送我校2027年转专业实施细则的通知 12-22",
+      "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3046.htm",
       "date": null,
       "sourceId": "jwc-api",
       "sourceName": "教务处公开公告（校序官方网页代理）",
