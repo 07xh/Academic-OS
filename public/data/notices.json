@@ -2,7 +2,7 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-12-22T17:35:07.533Z",
+  "lastSuccessAt": "2026-12-23T08:50:50.822Z",
   "sources": [
     {
       "id": "jwc",
@@ -21,29 +21,36 @@
     {
       "id": "student",
       "name": "学生工作处",
-      "status": "ok",
+      "status": "error",
       "lastSuccessAt": "2026-12-22T17:35:07.533Z",
       "count": 20
+    },
+    {
+      "id": "jwc-api",
+      "name": "教务处公开公告（代理兜底）",
+      "status": "ok",
+      "lastSuccessAt": "2026-12-23T08:50:50.822Z",
+      "count": 29
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-22T17:35:07.533Z",
+      "lastSuccessAt": "2026-12-23T08:50:50.822Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-22T17:35:07.533Z",
+      "lastSuccessAt": "2026-12-23T08:50:50.822Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-22T17:35:07.533Z",
+      "lastSuccessAt": "2026-12-23T08:50:50.822Z",
       "count": 10
     }
   ],
@@ -808,6 +815,15 @@
       "id": "ncwu-b71309f55394fc17",
       "title": "关于报送我校2027年转专业实施细则的通知 12-22",
       "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3046.htm",
+      "date": null,
+      "sourceId": "jwc-api",
+      "sourceName": "教务处公开公告（校序官方网页代理）",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-02a6a6ed7a93f767",
+      "title": "关于做好2027年春季学期教材选用工作的通知 12-23",
+      "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3051.htm",
       "date": null,
       "sourceId": "jwc-api",
       "sourceName": "教务处公开公告（校序官方网页代理）",
