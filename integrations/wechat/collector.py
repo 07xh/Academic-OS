@@ -1,18 +1,17 @@
 """Windows 本地微信读取桥接（个人授权场景）。
 
-复用已安装 wechat-cli-plus 0.2.4 的 AppContext/resolve_chat_context/_query_messages。
-本脚本不实现微信解密、不调用微信发送接口、不扫描未选择的群。
-微信读取、筛选和滴答任务同步留在本机；WeChat Cloud 只提供独立设备配对、
-策略轮询和运行状态管理，不接收聊天正文。
+复用固定提交的 wechat-readonly-mcp 读取引擎；Academic-OS 只负责群白名单、
+任务规则、游标和滴答同步。本脚本不调用微信发送接口、不扫描未选择的群。
+解密数据库仅保存在当前 Windows 用户 ACL 保护的本机缓存，不上传云端。
+WeChat Cloud 只提供独立设备配对、策略轮询和运行状态管理，不接收聊天正文。
 
-运行环境：Python 3.12 虚拟环境，PYTHONPATH 仅包含微信工具 tool。
+运行环境：Python 3.12 虚拟环境；读取引擎由 reader-setup 安装到本机固定目录。
 """
 from __future__ import annotations
 
 import argparse
 import base64
 import ctypes
-from contextlib import closing
 from ctypes import wintypes
 from datetime import date, datetime, timedelta, timezone
 import getpass
@@ -23,7 +22,6 @@ import os
 from pathlib import Path
 import re
 import secrets
-import sqlite3
 import sys
 import time
 import urllib.error
@@ -33,7 +31,7 @@ import urllib.request
 from http_utils import NoRedirect
 from attachment_cache import AttachmentPreviewCache
 from attachment_text import extract_attachment_text
-from message_enrichment import parse_app_message, resolve_exact_local_file, redact_media_markup
+from message_enrichment import enrich_local_attachment, parse_app_message, redact_media_markup
 from task_subject import normalize_task_subject
 
 CHINA = timezone(timedelta(hours=8))
@@ -1133,239 +1131,50 @@ def extract_groups(config: dict, secret: bytes, cursors: dict, *,
             seal=sealed,
             unseal=opened,
         )
-        # 复用已安装的 wechat-cli-plus 及其联系人/Name2Id 解析。
-        # 读取全部新增文字消息和支持的文件/链接卡片，之后才执行本地任务规则。
-        from cache_safety import (
-            CacheBusyError, CacheCleanupError, CacheSourceChangedError,
-            ephemeral_cache_lock, install_upstream_cache,
+        from wechat_readonly_adapter import (
+            CacheBusyError,
+            CacheIntegrityError,
+            CacheSourceChangedError,
+            ReaderSetupError,
+            WeChatReadonlyAdapter,
         )
-        from wechat_cli.core.config import load_config as load_wechat_config
-        from wechat_cli.core.context import AppContext
-        from wechat_cli.core.db_cache import DBCache
-        from wechat_cli.core.contacts import get_contact_names
-        from wechat_cli.core.messages import (
-            _is_safe_msg_table_name, _iter_table_contexts, _query_messages, _load_name2id_maps,
-            _resolve_sender_label, decompress_content, _parse_message_content,
-            resolve_chat_context,
-        )
-        from wechat_cli.main import _VERSION as WECHAT_CLI_VERSION
 
-        if WECHAT_CLI_VERSION != "0.2.4":
-            raise BridgeError(
-                f"微信读取器版本不兼容：需要 0.2.4，当前为 {WECHAT_CLI_VERSION}"
+        def attachment_preview(path, extension):
+            return attachment_cache.get(
+                path,
+                extension,
+                extract_attachment_text,
+                lambda value: redact_message(value, 320),
             )
-        cache_dir = install_upstream_cache(load_wechat_config()["db_dir"])
+
         try:
-            with ephemeral_cache_lock(cache_dir):
-                app = AppContext()
-                # Do not use the upstream persistent plaintext contact DB from prior runs.
-                app.decrypted_dir = os.fspath(cache_dir / "_disabled_legacy_plaintext")
-                names = get_contact_names(app.cache, app.decrypted_dir)
-
-                def message_shard(table):
-                    cache_path = Path(table["db_path"])
-                    if cache_path.parent == cache_dir:
-                        # Keep existing source keys stable across the cache path migration.
-                        cache_path = Path(DBCache.CACHE_DIR) / cache_path.name
-                    return str(cache_path) + "/" + table["table_name"]
-
-                def quoted_origin(ctx, tables, ref_id, reply_ts, depth=0):
-                    rows = []
-                    fields = "local_id, local_type, create_time, real_sender_id, message_content, WCDB_CT_message_content"
-                    for table in tables:
-                        name = table["table_name"]
-                        if not _is_safe_msg_table_name(name):
-                            raise BridgeError("微信消息表名称无效")
-                        with closing(sqlite3.connect(table["db_path"])) as con:
-                            if "server_id" not in {column[1] for column in con.execute(f"PRAGMA table_info([{name}])")}:
-                                continue
-                            for row in con.execute(
-                                f"SELECT {fields} FROM [{name}] WHERE server_id=? AND create_time<=? LIMIT 2",
-                                (ref_id, reply_ts),
-                            ):
-                                rows.append((table, row))
-                    if len(rows) != 1:
-                        return None
-                    table, row = rows[0]
-                    local_id, typ, original_ts, sender_id, _, _ = row
-                    quoted_ts = int(original_ts)
-                    kind = int(typ) & 0xFFFFFFFF
-
-                    def plain_text(value):
-                        _, field_type, _, _, raw, compression = value
-                        body = decompress_content(raw, compression)
-                        if not isinstance(body, str):
-                            return "", ""
-                        return _parse_message_content(body, field_type, True)
-
-                    if kind == 49 and depth < 4:
-                        _, xml = plain_text(row)
-                        parent = parse_app_message(xml, typ, original_ts)
-                        parent_id = (parent or {}).get("quotedServerId")
-                        if parent_id and parent_id != ref_id:
-                            resolved = quoted_origin(ctx, tables, parent_id, original_ts, depth + 1)
-                            if resolved is not None:
-                                return {**resolved, "quotedTs": quoted_ts}
-                    inferred = kind != 1
-                    if not inferred:
-                        sender_from_content, text = plain_text(row)
-                    else:
-                        # Materials are related only when the same author posted one
-                        # identifiable notice nearby. Neither media nor attachments are downloaded.
-                        if kind not in (3, 49) or not sender_id:
-                            return None
-                        span = config_rules.get("associationSeconds", RESOURCE_ASSOCIATION_SECONDS)
-                        name = table["table_name"]
-                        with closing(sqlite3.connect(table["db_path"])) as con:
-                            nearby = list(con.execute(
-                                f"SELECT {fields} FROM [{name}] WHERE (local_type & 4294967295)=1 "
-                                "AND real_sender_id=? AND create_time BETWEEN ? AND ? LIMIT 80",
-                                (sender_id, original_ts - span, min(original_ts, reply_ts - 1)),
-                            ))
-                        if len(nearby) == 80:
-                            return None
-                        matches = []
-                        for candidate in nearby:
-                            sender_from_content, text = plain_text(candidate)
-                            if classify(text, candidate[2], config_rules):
-                                matches.append((candidate, sender_from_content, text))
-                        if len(matches) != 1:
-                            return None
-                        row, sender_from_content, text = matches[0]
-                        local_id, _, original_ts, sender_id, _, _ = row
-                    if not text:
-                        return None
-                    with closing(sqlite3.connect(table["db_path"])) as con:
-                        mappings = _load_name2id_maps(con)
-                    author = _resolve_sender_label(
-                        sender_id, sender_from_content, True, ctx["username"], ctx["display_name"],
-                        names, mappings, app.display_name_fn
-                    )
-                    return {
-                        "sourceKey": fingerprint(secret, "msg", ctx["display_name"], message_shard(table),
-                                                 int(local_id), int(original_ts)),
-                        "sentTs": int(original_ts), "quotedTs": quoted_ts, "inferred": inferred,
-                        "senderName": _public_sender_name(author),
-                        "text": redact_message(text, 2000),
-                        "links": extract_https_links(text),
-                    }
-
-                def reader(chat, cutoff):
-                    ctx = resolve_chat_context(chat, app.msg_db_keys, app.cache, app.decrypted_dir)
-                    if not ctx or not ctx["is_group"] or ctx["display_name"] != chat or not ctx["db_path"]:
-                        raise BridgeError("所选群不存在、名称不唯一或没有可读历史；请在电脑上核对群名称")
-                    total = 0
-                    tables = list(_iter_table_contexts(ctx))
-                    for table in tables:
-                        with closing(sqlite3.connect(table["db_path"])) as con:
-                            id_to_username = _load_name2id_maps(con)
-                            offset = 0
-                            while True:
-                                rows = _query_messages(con, table["table_name"], start_ts=cutoff,
-                                                       limit=PAGE, offset=offset)
-                                total += sum(
-                                    1 for row in rows
-                                    if (int(row[1]) & 0xFFFFFFFF) in (1, 49)
-                                )
-                                if total > MAX_ROWS_PER_CHAT:
-                                    raise BridgeError("某个群消息量超过本轮安全上限；未推进游标，避免漏消息")
-                                for local_id, local_type, ts, sender_id, content, ct in rows:
-                                    base_type = int(local_type) & 0xFFFFFFFF
-                                    if base_type not in (1, 49):
-                                        continue
-                                    raw = decompress_content(content, ct)
-                                    if not isinstance(raw, str):
-                                        continue
-                                    sender_from_content, body = _parse_message_content(raw, local_type, True)
-                                    try:
-                                        sender_row_id = int(sender_id)
-                                    except (TypeError, ValueError):
-                                        sender_row_id = -1
-                                    sender_identity = id_to_username.get(sender_row_id, "") or sender_from_content
-                                    sender_label = _resolve_sender_label(
-                                        sender_row_id, sender_from_content, True, ctx["username"],
-                                        ctx["display_name"], names, id_to_username, app.display_name_fn
-                                    )
-                                    sender_name = _public_sender_name(sender_label)
-                                    shard = message_shard(table)
-                                    common = {
-                                        "shard": shard, "localId": int(local_id), "sentTs": int(ts),
-                                        "senderName": sender_name, "senderIdentity": sender_identity,
-                                    }
-                                    if base_type == 1:
-                                        yield {**common, "kind": "text", "text": body}
-                                        continue
-                                    parsed = parse_app_message(
-                                        body, local_type, int(ts), app.db_dir, extract_https_links
-                                    )
-                                    if not parsed:
-                                        continue
-                                    if parsed.get("title"):
-                                        title_limit = 180
-                                        parsed["title"] = redact_message(parsed["title"], title_limit)
-                                    if parsed.get("description"):
-                                        parsed["description"] = redact_message(parsed["description"], 300)
-                                    if parsed["kind"] == "text":
-                                        quoted_text = redact_message(parsed.get("quotedText") or "", 160)
-                                        quoted_sender = _public_sender_name(parsed.get("quotedSenderName") or "")
-                                        quoted_id = parsed.get("quotedServerId")
-                                        anchor = quoted_origin(ctx, tables, quoted_id, int(ts)) if quoted_id else None
-                                        # Build the quote from the sanitized parser fields only.
-                                        rendered = parsed.get("title") or ""
-                                        if parsed.get("quotedMedia"):
-                                            rendered += " ↳ 引用：" + parsed["quotedMedia"]
-                                        elif quoted_text:
-                                            label = f" {quoted_sender}" if quoted_sender else ""
-                                            rendered += f" ↳ 回复{label}：{quoted_text}"
-                                        yield {
-                                            **common,
-                                            "kind": "text",
-                                            "text": parsed.get("title") or "",
-                                            "quotedText": quoted_text,
-                                            "quotedSentTs": parsed.get("quotedSentTs"),
-                                            "quotedSenderName": quoted_sender,
-                                            "quotedLookup": bool(quoted_id),
-                                            "quotedAnchor": anchor,
-                                            "quotedMedia": parsed.get("quotedMedia", ""),
-                                            "displayText": redact_message(
-                                                rendered or parsed.get("title") or "", 1600
-                                            ),
-                                        }
-                                    elif parsed["kind"] == "file":
-                                        raw_filename = parsed.get("name", "")
-                                        local_file = resolve_exact_local_file(
-                                            app.db_dir, int(ts), raw_filename
-                                        )
-                                        parsed["localAvailable"] = local_file is not None
-                                        if local_file is not None:
-                                            extracted = attachment_cache.get(
-                                                local_file,
-                                                parsed.get("extension", ""),
-                                                extract_attachment_text,
-                                                lambda value: redact_message(value, 320),
-                                            )
-                                            parsed["textStatus"] = extracted["status"]
-                                            if extracted.get("text"):
-                                                parsed["textPreview"] = extracted["text"]
-                                        else:
-                                            parsed["textStatus"] = "local_missing"
-                                        parsed["name"] = redact_message(raw_filename, 180)
-                                        yield {**common, "kind": "file", "attachment": parsed}
-                                    else:
-                                        yield {**common, "kind": "link", "linkCard": parsed}
-                                if len(rows) < PAGE:
-                                    break
-                                offset += len(rows)
+            with WeChatReadonlyAdapter(
+                parse_app_message=parse_app_message,
+                enrich_local_attachment=enrich_local_attachment,
+                attachment_preview=attachment_preview,
+                extract_https_links=extract_https_links,
+                classify_message=classify,
+                fingerprint=fingerprint,
+                redact_message=redact_message,
+                public_sender_name=_public_sender_name,
+                bridge_error=BridgeError,
+                secret=secret,
+                config_rules=config_rules,
+                max_rows=MAX_ROWS_PER_CHAT,
+                page_size=PAGE,
+            ) as adapter:
                 records, next_cursors, summary = extract_groups(
-                    config, secret, cursors, reader=reader, now_ts=now_ts
+                    config, secret, cursors, reader=adapter.reader, now_ts=now_ts
                 )
                 cache_saved = attachment_cache.save()
+        except ReaderSetupError as exc:
+            raise BridgeError(str(exc)) from exc
         except CacheBusyError as exc:
             raise BridgeError("本机已有微信数据库读取正在运行；本轮未采集。") from exc
-        except CacheCleanupError as exc:
-            raise BridgeError("本机解密缓存未能完整清理；本轮未继续同步。") from exc
         except CacheSourceChangedError as exc:
             raise BridgeError("微信数据库在读取期间持续变化；本轮未推进游标，请稍后重试。") from exc
+        except CacheIntegrityError as exc:
+            raise BridgeError("本机微信解密缓存校验失败；本轮未推进游标。") from exc
 
         if attachment_cache.hits or attachment_cache.parses:
             summary.append(

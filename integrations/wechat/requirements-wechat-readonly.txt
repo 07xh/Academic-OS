@@ -1,0 +1,6 @@
+# Core WeChat Readonly MCP runtime dependencies.
+# Exact versions are the pair exercised by the Linux and Windows synthetic contract CI.
+# The upstream source commit and its imported module hashes are pinned separately.
+# Optional document extraction remains in requirements-attachments.txt.
+pycryptodome==4.8.0
+zstandard==0.26.0
