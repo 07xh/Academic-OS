@@ -22,6 +22,19 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Run TickTick MCP tests
+      - name: Run TickTick, attachment, and collector tests
         working-directory: integrations/wechat
-        run: python -m unittest test_ticktick_mcp.py -v
+        run: python -m unittest test_ticktick_mcp.py test_attachment_text.py test_attachment_cache.py test_message_enrichment.py test_collector.py -v
+
+  windows-attachment-tests:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run local attachment tests on Windows
+        working-directory: integrations/wechat
+        run: python -m unittest test_attachment_text.py test_attachment_cache.py test_message_enrichment.py -v
