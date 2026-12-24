@@ -2,55 +2,48 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-12-24T08:55:21.309Z",
+  "lastSuccessAt": "2026-12-24T17:18:30.584Z",
   "sources": [
     {
       "id": "jwc",
       "name": "教务处通知",
-      "status": "error",
-      "lastSuccessAt": "2026-12-20T15:42:30.766Z",
+      "status": "ok",
+      "lastSuccessAt": "2026-12-24T17:18:30.584Z",
       "count": 8
     },
     {
       "id": "school",
       "name": "学校通知",
-      "status": "error",
-      "lastSuccessAt": "2026-12-21T09:00:06.395Z",
+      "status": "ok",
+      "lastSuccessAt": "2026-12-24T17:18:30.584Z",
       "count": 7
     },
     {
       "id": "student",
       "name": "学生工作处",
-      "status": "error",
-      "lastSuccessAt": "2026-12-22T17:35:07.533Z",
-      "count": 20
-    },
-    {
-      "id": "jwc-api",
-      "name": "教务处公开公告（代理兜底）",
       "status": "ok",
-      "lastSuccessAt": "2026-12-24T08:55:21.309Z",
-      "count": 29
+      "lastSuccessAt": "2026-12-24T17:18:30.584Z",
+      "count": 20
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-24T08:55:21.309Z",
+      "lastSuccessAt": "2026-12-24T17:18:30.584Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-24T08:55:21.309Z",
+      "lastSuccessAt": "2026-12-24T17:18:30.584Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-24T08:55:21.309Z",
+      "lastSuccessAt": "2026-12-24T17:18:30.584Z",
       "count": 10
     }
   ],
@@ -491,6 +484,24 @@
       "id": "ncwu-637eae454915cf8c",
       "title": "关于2026年12月全国大学英语四六级考试注意事项的通知",
       "url": "https://www.ncwu.edu.cn/info/1063/23615.htm",
+      "date": null,
+      "sourceId": "jwc",
+      "sourceName": "教务处通知",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-420925de2fff708d",
+      "title": "关于召开水利水电工程、农业水利工程、土木工程专业认证专家组现场考查专家见面会的通知",
+      "url": "https://www.ncwu.edu.cn/info/1063/23685.htm",
+      "date": null,
+      "sourceId": "jwc",
+      "sourceName": "教务处通知",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-6cc26c6f00c54479",
+      "title": "关于召开水利水电工程、农业水利工程、土木工程专业认证专家组现场考查意见反馈会的通知",
+      "url": "https://www.ncwu.edu.cn/info/1063/23700.htm",
       "date": null,
       "sourceId": "jwc",
       "sourceName": "教务处通知",
@@ -1127,6 +1138,15 @@
       "category": "校园"
     },
     {
+      "id": "ncwu-d8db4a6a930997d8",
+      "title": "关于2027年元旦放假及值班安排的通知",
+      "url": "https://www.ncwu.edu.cn/info/1061/23742.htm",
+      "date": null,
+      "sourceId": "school",
+      "sourceName": "学校通知",
+      "category": "校园"
+    },
+    {
       "id": "ncwu-d1e172269cc95a3f",
       "title": "关于举办“知校爱校安全行”知识竞答暨健步走活动的通知",
       "url": "https://www.ncwu.edu.cn/info/1062/23580.htm",
@@ -1154,18 +1174,27 @@
       "category": "校园"
     },
     {
-      "id": "ncwu-420925de2fff708d",
-      "title": "关于召开水利水电工程、农业水利工程、土木工程专业认证专家组现场考查专家见面会的通知",
-      "url": "https://www.ncwu.edu.cn/info/1063/23685.htm",
+      "id": "ncwu-a745fe93e00ef829",
+      "title": "关于2026-2027学年第二学期本科生网上选课的通知",
+      "url": "https://www.ncwu.edu.cn/info/1063/23732.htm",
       "date": null,
       "sourceId": "school",
       "sourceName": "学校通知",
       "category": "校园"
     },
     {
-      "id": "ncwu-6cc26c6f00c54479",
-      "title": "关于召开水利水电工程、农业水利工程、土木工程专业认证专家组现场考查意见反馈会的通知",
-      "url": "https://www.ncwu.edu.cn/info/1063/23700.htm",
+      "id": "ncwu-2f5ce99376d15c9c",
+      "title": "关于进行2026年度教研成果登记及计分的通知",
+      "url": "https://www.ncwu.edu.cn/info/1063/23733.htm",
+      "date": null,
+      "sourceId": "school",
+      "sourceName": "学校通知",
+      "category": "校园"
+    },
+    {
+      "id": "ncwu-b56791f09e10402a",
+      "title": "关于做好2027年春季学期教材选用工作的通知",
+      "url": "https://www.ncwu.edu.cn/info/1063/23743.htm",
       "date": null,
       "sourceId": "school",
       "sourceName": "学校通知",
@@ -1247,6 +1276,15 @@
       "id": "ncwu-dfabe8625e929c30",
       "title": "关于报送2027年度教师岗位进修计划等事项的通知",
       "url": "https://www.ncwu.edu.cn/info/1065/23588.htm",
+      "date": null,
+      "sourceId": "school",
+      "sourceName": "学校通知",
+      "category": "校园"
+    },
+    {
+      "id": "ncwu-5dd11dd7d4c24558",
+      "title": "关于做好2027年度高等学校教师资格考试有关工作的通知",
+      "url": "https://www.ncwu.edu.cn/info/1065/23731.htm",
       "date": null,
       "sourceId": "school",
       "sourceName": "学校通知",
@@ -1778,6 +1816,24 @@
       "id": "ncwu-b3fef570df067540",
       "title": "关于我校2025年“自强助学金”初评结果公示的通知",
       "url": "https://www2.ncwu.edu.cn/xsc/info/1013/4187.htm",
+      "date": null,
+      "sourceId": "student",
+      "sourceName": "学生工作处",
+      "category": "学生事务"
+    },
+    {
+      "id": "ncwu-ced15d93b8cfe1a3",
+      "title": "关于开展2026年度学生资助管理工作绩效评价的通知",
+      "url": "https://www2.ncwu.edu.cn/xsc/info/1013/4192.htm",
+      "date": null,
+      "sourceId": "student",
+      "sourceName": "学生工作处",
+      "category": "学生事务"
+    },
+    {
+      "id": "ncwu-35e96421e7ba78ac",
+      "title": "华北水利水电大学2026-2027学年第二学期校方责任保险、附加校方无过失责任险服务项目竞争性磋商公告",
+      "url": "https://www2.ncwu.edu.cn/xsc/info/1013/4193.htm",
       "date": null,
       "sourceId": "student",
       "sourceName": "学生工作处",
