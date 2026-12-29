@@ -2,7 +2,7 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-12-28T20:51:00.041Z",
+  "lastSuccessAt": "2026-12-29T09:41:08.769Z",
   "sources": [
     {
       "id": "jwc",
@@ -29,28 +29,28 @@
       "id": "jwc-api",
       "name": "教务处公开公告（代理兜底）",
       "status": "ok",
-      "lastSuccessAt": "2026-12-28T20:51:00.041Z",
+      "lastSuccessAt": "2026-12-29T09:41:08.769Z",
       "count": 29
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-28T20:51:00.041Z",
+      "lastSuccessAt": "2026-12-29T09:41:08.769Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-28T20:51:00.041Z",
+      "lastSuccessAt": "2026-12-29T09:41:08.769Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-28T20:51:00.041Z",
+      "lastSuccessAt": "2026-12-29T09:41:08.769Z",
       "count": 10
     }
   ],
@@ -851,6 +851,15 @@
       "id": "ncwu-106387edea9ce4cc",
       "title": "关于2026级汪胡桢实验班及数学基地班校内选拔的通知 12-26",
       "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3053.htm",
+      "date": null,
+      "sourceId": "jwc-api",
+      "sourceName": "教务处公开公告（校序官方网页代理）",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-48500c3235efff21",
+      "title": "关于严肃考风考纪和考试工作的通知 12-29",
+      "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3055.htm",
       "date": null,
       "sourceId": "jwc-api",
       "sourceName": "教务处公开公告（校序官方网页代理）",
