@@ -2,19 +2,19 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-12-31T09:30:18.907Z",
+  "lastSuccessAt": "2026-12-31T17:56:10.531Z",
   "sources": [
     {
       "id": "jwc",
       "name": "教务处通知",
-      "status": "ok",
+      "status": "error",
       "lastSuccessAt": "2026-12-31T09:30:18.907Z",
       "count": 8
     },
     {
       "id": "school",
       "name": "学校通知",
-      "status": "ok",
+      "status": "error",
       "lastSuccessAt": "2026-12-31T09:30:18.907Z",
       "count": 8
     },
@@ -26,24 +26,31 @@
       "count": 20
     },
     {
+      "id": "jwc-api",
+      "name": "教务处公开公告（代理兜底）",
+      "status": "ok",
+      "lastSuccessAt": "2026-12-31T17:56:10.531Z",
+      "count": 30
+    },
+    {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-31T09:30:18.907Z",
+      "lastSuccessAt": "2026-12-31T17:56:10.531Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-31T09:30:18.907Z",
+      "lastSuccessAt": "2026-12-31T17:56:10.531Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-31T09:30:18.907Z",
+      "lastSuccessAt": "2026-12-31T17:56:10.531Z",
       "count": 10
     }
   ],
@@ -889,6 +896,33 @@
       "id": "ncwu-48500c3235efff21",
       "title": "关于严肃考风考纪和考试工作的通知 12-29",
       "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3055.htm",
+      "date": null,
+      "sourceId": "jwc-api",
+      "sourceName": "教务处公开公告（校序官方网页代理）",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-abaf912b9bbb64f0",
+      "title": "2027年3月（第79次）全国计算机等级考试报名通知 12-31",
+      "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3057.htm",
+      "date": null,
+      "sourceId": "jwc-api",
+      "sourceName": "教务处公开公告（校序官方网页代理）",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-6e443ae61efa7b1b",
+      "title": "关于推荐河南省教材委员会专家成员及专家委员会专家人选的通知 12-31",
+      "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3058.htm",
+      "date": null,
+      "sourceId": "jwc-api",
+      "sourceName": "教务处公开公告（校序官方网页代理）",
+      "category": "教学"
+    },
+    {
+      "id": "ncwu-86afd96e305184d7",
+      "title": "关于我校2026年度创新实验班考核工作的通知 12-31",
+      "url": "https://www2.ncwu.edu.cn/jiaowu/info/1008/3059.htm",
       "date": null,
       "sourceId": "jwc-api",
       "sourceName": "教务处公开公告（校序官方网页代理）",
