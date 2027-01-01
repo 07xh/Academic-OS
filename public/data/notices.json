@@ -2,48 +2,55 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2027-01-01T09:51:37.469Z",
+  "lastSuccessAt": "2027-01-01T18:16:34.209Z",
   "sources": [
     {
       "id": "jwc",
       "name": "教务处通知",
-      "status": "ok",
+      "status": "error",
       "lastSuccessAt": "2027-01-01T09:51:37.469Z",
       "count": 8
     },
     {
       "id": "school",
       "name": "学校通知",
-      "status": "ok",
+      "status": "error",
       "lastSuccessAt": "2027-01-01T09:51:37.469Z",
       "count": 8
     },
     {
       "id": "student",
       "name": "学生工作处",
-      "status": "ok",
+      "status": "error",
       "lastSuccessAt": "2027-01-01T09:51:37.469Z",
       "count": 20
+    },
+    {
+      "id": "jwc-api",
+      "name": "教务处公开公告（代理兜底）",
+      "status": "ok",
+      "lastSuccessAt": "2027-01-01T18:16:34.209Z",
+      "count": 30
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2027-01-01T09:51:37.469Z",
+      "lastSuccessAt": "2027-01-01T18:16:34.209Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2027-01-01T09:51:37.469Z",
+      "lastSuccessAt": "2027-01-01T18:16:34.209Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2027-01-01T09:51:37.469Z",
+      "lastSuccessAt": "2027-01-01T18:16:34.209Z",
       "count": 10
     }
   ],
