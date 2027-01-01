@@ -2,55 +2,48 @@
   "schema": "xiaoxu/notices-v1",
   "school": "4141010078",
   "mode": "auto",
-  "lastSuccessAt": "2026-12-31T17:56:10.531Z",
+  "lastSuccessAt": "2027-01-01T09:51:37.469Z",
   "sources": [
     {
       "id": "jwc",
       "name": "教务处通知",
-      "status": "error",
-      "lastSuccessAt": "2026-12-31T09:30:18.907Z",
+      "status": "ok",
+      "lastSuccessAt": "2027-01-01T09:51:37.469Z",
       "count": 8
     },
     {
       "id": "school",
       "name": "学校通知",
-      "status": "error",
-      "lastSuccessAt": "2026-12-31T09:30:18.907Z",
+      "status": "ok",
+      "lastSuccessAt": "2027-01-01T09:51:37.469Z",
       "count": 8
     },
     {
       "id": "student",
       "name": "学生工作处",
-      "status": "error",
-      "lastSuccessAt": "2026-12-27T16:59:02.654Z",
-      "count": 20
-    },
-    {
-      "id": "jwc-api",
-      "name": "教务处公开公告（代理兜底）",
       "status": "ok",
-      "lastSuccessAt": "2026-12-31T17:56:10.531Z",
-      "count": 30
+      "lastSuccessAt": "2027-01-01T09:51:37.469Z",
+      "count": 20
     },
     {
       "id": "dianqi",
       "name": "电气工程学院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-31T17:56:10.531Z",
+      "lastSuccessAt": "2027-01-01T09:51:37.469Z",
       "count": 10
     },
     {
       "id": "gcxlzx",
       "name": "工程实践与创新中心通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-31T17:56:10.531Z",
+      "lastSuccessAt": "2027-01-01T09:51:37.469Z",
       "count": 10
     },
     {
       "id": "qysy",
       "name": "清源书院通知",
       "status": "ok",
-      "lastSuccessAt": "2026-12-31T17:56:10.531Z",
+      "lastSuccessAt": "2027-01-01T09:51:37.469Z",
       "count": 10
     }
   ],
@@ -1976,6 +1969,15 @@
       "id": "ncwu-bb01be1816bd67f7",
       "title": "关于2026年暑期“国家资助和助学贷款政策下乡行”学生资助实践活动结项结果的公示",
       "url": "https://www2.ncwu.edu.cn/xsc/info/1013/4195.htm",
+      "date": null,
+      "sourceId": "student",
+      "sourceName": "学生工作处",
+      "category": "学生事务"
+    },
+    {
+      "id": "ncwu-05a6626cf4816fd7",
+      "title": "关于推荐2026年普通高等学校学生工作典型案例征集活动结果的公示",
+      "url": "https://www2.ncwu.edu.cn/xsc/info/1013/4198.htm",
       "date": null,
       "sourceId": "student",
       "sourceName": "学生工作处",
